@@ -24,10 +24,20 @@ imhdus = (fits.ImageHDU, fits.PrimaryHDU, fits.CompImageHDU,
 def string_to_header_key(string: str) -> str:
     """Convert a string to a header key following FITS standard.
 
+    Standard FITS keywords (up to eight characters matching the FITS keyword
+    character set) are uppercased. Leading ``'HIERARCH '`` prefixes are
+    stripped case-insensitively; other strings are returned unchanged so
+    Astropy can format them as HIERARCH cards when needed.
+
     Parameters
     ----------
     string
         String to convert to header key.
+
+    Returns
+    -------
+    key
+        Normalized FITS keyword string.
 
     Examples
     --------

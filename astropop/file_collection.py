@@ -35,26 +35,26 @@ def list_fits_files(
     glob_include: str | None=None,
     glob_exclude: str | None=None,
 ) -> list[str]:
-    """List FITS files recursively, optionally including compressed extensions.
+    """List FITS files recursively under ``location``.
 
     Parameters
     ----------
     location
         Main directory to look for the files. Files will be listed recursively.
     fits_extensions
-        FITS file name extension to be used. Default is None, wich means
-        that the default extensions will be used, like '.fits' and '.fit'.
+        FITS filename extensions to search for. Default is `None`, which uses
+        ``['.fits', '.fts', '.fit', '.fz']``.
     glob_include
-        Shell-style pattern matched against full discovered paths to include.
-        Default is None. Used when scanning ``location``.
+        Shell-style pattern (or sequence of patterns) matched against full
+        discovered paths to include. Default is `None`.
     glob_exclude
-        Shell-style pattern matched against full discovered paths to exclude.
-        Default is None. Used when scanning ``location``.
+        Shell-style pattern (or sequence of patterns) matched against full
+        discovered paths to exclude. Default is `None`.
 
     Returns
     -------
     result
-        List of files found.
+        Sorted list of matching file paths.
 
     Examples
     --------
@@ -104,7 +104,7 @@ _files_col = '__file'
 
 
 class FitsFileGroup():
-    """Easy handle groups of fits files.
+    """Manage and filter groups of FITS files by header keywords.
 
     Parameters
     ----------
@@ -128,11 +128,21 @@ class FitsFileGroup():
         Shell-style pattern matched against full discovered paths to exclude.
         Default is None. Used when scanning ``location``.
     fits_ext : str, optional
-        FITS file name extension to be used. Default is None, wich means
-        that the default extensions will be used.
+        FITS filename extensions to search for. Default is None, which uses
+        ``['.fits', '.fts', '.fit', '.fz']`` (plus compressed variants when
+        ``compression=True``).
     show_progress_bar : bool, optional
         If True, show a progress bar while reading the files. Default is
-        False. Requires ``tqdm`` module. May not be compatible with every mod.
+        False. Requires ``tqdm`` module.
+    update : bool, optional
+        If True, rebuild an existing SQLite database table immediately upon
+        initialization. Default is False.
+
+    Raises
+    ------
+    ValueError
+        If both ``location`` and ``files`` are specified, or if an unknown
+        keyword argument is passed.
 
     Examples
     --------
@@ -278,19 +288,21 @@ class FitsFileGroup():
         return len(self._table)
 
     def filtered(self, keywords: _t.Mapping[str, object]) -> FitsFileGroup:
-        """Create a new FitsFileGroup with only filtered files.
+        """Create a new `FitsFileGroup` with only files matching all keyword values.
+
+        Header keyword matching is case-insensitive and combines multiple
+        entries with logical AND. If any requested keyword is absent from the
+        indexed summary table, an empty `FitsFileGroup` is returned.
 
         Parameters
         ----------
         keywords
-            Dictionary with the keywords to be used to filter the files.
-            The keys are the column names and the values are the values
-            to be used to filter the files.
+            Mapping of header keyword names to required values.
 
         Returns
         -------
         result
-            A new FitsFileGroup with only the files that match the
+            A new `FitsFileGroup` with only the files that match the
             keywords.
         """
         try:
@@ -336,7 +348,22 @@ class FitsFileGroup():
         location: _PathLike | None=None,
         compression: bool=False,
     ) -> None:
-        """Update the database with the current files."""
+        """Rebuild the database index from the selected FITS files.
+
+        Unreadable files are logged and skipped rather than aborting the scan.
+
+        Parameters
+        ----------
+        files
+            Explicit list of FITS files to index. Mutually exclusive with
+            ``location``.
+        location
+            Directory to scan for FITS files when ``files`` is not provided.
+            Defaults to the group's stored ``location``.
+        compression
+            If `True`, include compressed FITS extensions when scanning a
+            directory. Defaults to the group's stored ``compression`` setting.
+        """
         if _headers in self._db.table_names:
             self._db.drop_table(_headers)
 
@@ -361,9 +388,10 @@ class FitsFileGroup():
         Parameters
         ----------
         keyword
-            Name of the keyword to be used to filter the files.
+            Header keyword or summary column name.
         unique
-            If unique, only unique values returned.
+            If True, return only unique values via `set` (file order is not
+            preserved).
 
         Returns
         -------
@@ -389,13 +417,13 @@ class FitsFileGroup():
         self._table.add_column(name, data=values)
 
     def add_file(self, file: _PathLike) -> None:
-        """Add a new file to the group.
+        """Add a FITS file to the group and index its header.
 
         Parameters
         ----------
         file
-            File name with absolute path or relative to the filegroup
-            location.
+            Path to the FITS file. For a disk-backed database, the path is
+            stored relative to the database directory.
         """
         header = fits.open(file)[self._ext].header
         logger.debug('reading file %s', file)
@@ -411,13 +439,17 @@ class FitsFileGroup():
         self._table.add_rows(hdr, add_columns=True)
 
     def remove_file(self, file: _PathLike) -> None:
-        """Remove a file from the group.
+        """Remove a file from the group's database index without deleting it from disk.
 
         Parameters
         ----------
         file
-            If string, the file name with absolute path or relative to the
-            filegroup location. If int, the index of the file.
+            File path or zero-based integer row index of the file in the group.
+
+        Raises
+        ------
+        ValueError
+            If a specified file path is not present in the group.
         """
         if isinstance(file, int):
             index = file
@@ -519,7 +551,20 @@ class FitsFileGroup():
         ext: _Extension | None=None,
         **kwargs: _t.Any,
     ) -> _t.Iterator[_ImageHDU]:
-        """Read the files and iterate over their HDUs."""
+        """Read the files and iterate over their FITS HDUs.
+
+        Parameters
+        ----------
+        ext
+            FITS extension to load. Defaults to the group's ``ext``.
+        **kwargs
+            Additional keyword arguments forwarded to `astropy.io.fits.open`.
+
+        Yields
+        ------
+        hdu
+            Target HDU from each indexed file.
+        """
         return self._intern_yelder(ext=ext, ret_type='hdu', **kwargs)
 
     def headers(
@@ -527,7 +572,20 @@ class FitsFileGroup():
         ext: _Extension | None=None,
         **kwargs: _t.Any,
     ) -> _t.Iterator[fits.Header]:
-        """Read the files and iterate over their headers."""
+        """Read the files and iterate over their FITS headers.
+
+        Parameters
+        ----------
+        ext
+            FITS extension to load. Defaults to the group's ``ext``.
+        **kwargs
+            Additional keyword arguments forwarded to `astropy.io.fits.open`.
+
+        Yields
+        ------
+        header
+            Header of the selected extension from each indexed file.
+        """
         return self._intern_yelder(ext=ext, ret_type='header', **kwargs)
 
     def data(
@@ -535,7 +593,20 @@ class FitsFileGroup():
         ext: _Extension | None=None,
         **kwargs: _t.Any,
     ) -> _t.Iterator[_npt.NDArray | None]:
-        """Read the files and iterate over their data."""
+        """Read the files and iterate over their data arrays.
+
+        Parameters
+        ----------
+        ext
+            FITS extension to load. Defaults to the group's ``ext``.
+        **kwargs
+            Additional keyword arguments forwarded to `astropy.io.fits.open`.
+
+        Yields
+        ------
+        data
+            Data array of the selected extension from each indexed file.
+        """
         return self._intern_yelder(ext=ext, ret_type='data', **kwargs)
 
     def framedata(
@@ -543,5 +614,19 @@ class FitsFileGroup():
         ext: _Extension | None=None,
         **kwargs: _t.Any,
     ) -> _t.Iterator[FrameData]:
-        """Read the files and iterate over their data."""
+        """Read the files and iterate over their `~astropop.framedata.FrameData` objects.
+
+        Parameters
+        ----------
+        ext
+            FITS extension to load. Defaults to the group's ``ext``.
+        **kwargs
+            Additional keyword arguments forwarded to
+            `~astropop.framedata.check_framedata`.
+
+        Yields
+        ------
+        frame
+            Loaded `~astropop.framedata.FrameData` for each indexed file.
+        """
         return self._intern_yelder(ext=ext, ret_type='framedata', **kwargs)
