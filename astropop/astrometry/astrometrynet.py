@@ -491,7 +491,7 @@ class AstrometricSolution():
 
 
 class AstrometrySolver():
-    """Solve image or source-list astrometry with a local Astrometry.net command.
+    """Solve image or source-list astrometry with a local Astrometry.net command [1]_.
 
     Parameters
     ----------

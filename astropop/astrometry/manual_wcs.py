@@ -57,7 +57,7 @@ def wcs_from_coords(
     Returns
     -------
     wcs
-        Two-dimensional TAN projection with the supplied reference pixel,
+        Two-dimensional TAN projection [1]_ with the supplied reference pixel,
         reference sky position, scale and orientation.
 
     Notes
