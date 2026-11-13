@@ -478,9 +478,8 @@ Statistical functions
 ~~~~~~~~~~~~~~~~~~~~~
 
 ``sum``, ``mean``, ``median``, ``nanmean``, ``nanmedian``, ``std``, ``nanstd``,
-``var`` and ``nanvar`` are supported. See
-:doc:`index` for the different uncertainty contracts.
-``nansum`` is not implemented.
+``var`` and ``nanvar`` are supported. See the sections above for the different
+uncertainty contracts. ``nansum`` is not implemented.
 
 Universal functions
 ~~~~~~~~~~~~~~~~~~~

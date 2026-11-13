@@ -119,7 +119,8 @@ Choose a line profile or a radial profile
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ``PSFGaussian1D`` and ``PSFMoffat1D`` evaluate a line coordinate ``x`` with a
-movable ``x_0`` center. ``PSFGaussianRadial`` and ``PSFMoffatRadial`` instead
+movable ``x_0`` center (following Moffat's stellar profile parametrization
+[1]_). ``PSFGaussianRadial`` and ``PSFMoffatRadial`` instead
 accept distances from an already chosen center, so they have no ``x_0``
 parameter. Use a 2D class for detector images, a 1D class for a line profile,
 and a radial class for intensity versus radius. These are intensity samples,
@@ -200,6 +201,15 @@ Reference/API
 
 .. automodapi:: astropop.math.hasher
     :no-inheritance-diagram:
+
+
+References
+----------
+
+.. [1] Moffat, A. F. J. (1969), "A Theoretical Investigation of Focal Stellar
+   Images in the Photographic Emulsion and Application to Photographic
+   Photometry", Astronomy & Astrophysics, 3, 455-461,
+   :bibcode:`1969A&A.....3..455M`.
 
 
 .. currentmodule:: None

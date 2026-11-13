@@ -56,7 +56,7 @@ Input and result diagnostics
     * - Disabling uncertainty did not reduce memory
       - Check whether frames were created before setting the class attribute.
       - Set configuration before loading; reconstruct frames if necessary.
-        Existing hidden arrays are not freed. See :doc:`configuration`.
+        Existing hidden arrays are not freed.
 
 Reference/API
 -------------

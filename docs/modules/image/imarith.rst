@@ -207,7 +207,7 @@ Input and result diagnostics
     * - Addition/subtraction raises a units error
       - Inspect both operand units, including bare numbers being dimensionless.
       - Supply a compatible Quantity or calibrated units; do not erase units
-        to bypass the check. See :doc:`imarith`.
+        to bypass the check.
 
 Reference/API
 -------------

@@ -13,7 +13,7 @@ references. Its measurements are compiled from several sources, so a returned
 position or magnitude is not automatically on a uniform survey/calibration
 system. Check the reference and measurement quality for the intended use.
 The database design is described by `Wenger et al. (2000), A&AS 143, 9
-<https://arxiv.org/abs/astro-ph/0002110>`_.
+<https://arxiv.org/abs/astro-ph/0002110>`_ [1]_.
 
 The examples below make live queries and are not executed by documentation
 builds. Use :doc:`selection` for query reuse and failure handling,
@@ -139,6 +139,15 @@ Reference/API
 
     Alias of :class:`~astropop.catalogs.simbad.SimbadSourcesCatalog`; accepts the same
     constructor arguments and returns the same catalog type.
+
+
+References
+----------
+
+.. [1] Wenger, M., Ochsenbein, F., Egret, D., et al. (2000), "The SIMBAD
+   astronomical database. The CDS reference database for astronomical objects",
+   Astronomy and Astrophysics Supplement Series, 143, 9-22,
+   :doi:`10.1051/aas:2000332`, :bibcode:`2000A&AS..143....9W`.
 
 
 .. currentmodule:: None

@@ -84,7 +84,7 @@ unit, copying and missing-value contracts.
 
 .. py:data:: astropop._unit_property._C
 
-    A class type preserved by the unit-property decorator.
+    A class type preserved by the ``unit_property`` decorator.
 
 .. py:data:: astropop.file_collection._Extension
 

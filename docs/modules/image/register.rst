@@ -61,7 +61,8 @@ using phase cross-correlation and estimates translation only. Increase
 10 gives a sampling interval of one tenth of a pixel. This interval is not a
 guarantee of measurement accuracy. The implementation delegates to
 `scikit-image phase cross-correlation
-<https://scikit-image.org/docs/stable/api/skimage.registration.html#skimage.registration.phase_cross_correlation>`_;
+<https://scikit-image.org/docs/stable/api/skimage.registration.html#skimage.registration.phase_cross_correlation>`_
+[1]_;
 its Fourier sampling assumptions and ambiguity for periodic images still apply:
 
 
@@ -74,8 +75,7 @@ its Fourier sampling assumptions and ambiguity for periodic images still apply:
 and matches stellar triangles using ``astroalign``. It can accommodate rotation
 and scale changes as well as translation. Use it when the images contain enough
 common, well-separated stars. The triangle-matching approach is described by
-`Beroiz, Cabral and Sanchez (2020), Astronomy and Computing 32, 100384
-<https://arxiv.org/abs/1909.02946>`_. Astropop detects its control points before
+Beroiz, Cabral and Sanchez (2020) [2]_. Astropop detects its control points before
 calling Astroalign:
 
 
@@ -267,7 +267,17 @@ Input and result diagnostics
     * - Registration raises or has invalid shifts
       - Check overlap, source contrast, masks, window bounds and failure metadata.
       - Exclude failed estimates from products/plots or rerun with an appropriate
-        algorithm and well-populated window. See :doc:`register`.
+        algorithm and well-populated window.
+
+References
+----------
+
+.. [1] Guizar-Sicairos, M., Thurman, S. T., & Fienup, J. R. (2008), "Efficient
+   subpixel image registration algorithms", Optics Letters, 33(2), 156,
+   :doi:`10.1364/OL.33.000156`, :bibcode:`2008OptL...33..156G`.
+.. [2] Beroiz, M., Cabral, J. B., & Sanchez, B. (2020), "Astroalign: A Python
+   module for astronomical image registration", Astronomy and Computing, 32,
+   100384, :doi:`10.1016/j.ascom.2020.100384`, :bibcode:`2020A&C....3200384B`.
 
 Reference/API
 -------------

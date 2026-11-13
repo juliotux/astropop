@@ -27,7 +27,7 @@ Header-key normalization
 ------------------------
 
 ``string_to_header_key`` uppercases standard FITS keywords of at most eight
-characters. For longer or nonstandard keywords, it preserves their spelling
+characters [1]_. For longer or nonstandard keywords, it preserves their spelling
 and removes a leading ``HIERARCH`` prefix and its following space if supplied. Astropy's Header
 interface handles that prefix when the key is written::
 
@@ -56,9 +56,17 @@ Reference/API
 
 .. py:data:: astropop.fits_utils.imhdus
 
-    Tuple of Astropy image-HDU classes suitable for ``isinstance`` checks,
-    as illustrated in :doc:`fits_utils`. An HDU can belong to one of these classes and still
-    contain no image data.
+    Tuple of Astropy image-HDU classes suitable for ``isinstance`` checks.
+    An HDU can belong to one of these classes and still contain no image data.
+
+
+References
+----------
+
+.. [1] Pence, W. D., Chiappetti, L., Page, C. G., Shaw, R. A., & Stobie, E.
+   (2010), "Definition of the Flexible Image Transport System (FITS), version
+   3.0", Astronomy & Astrophysics, 524, A42,
+   :doi:`10.1051/0004-6361/201015362`, :bibcode:`2010A&A...524A..42P`.
 
 
 .. currentmodule:: None

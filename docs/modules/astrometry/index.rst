@@ -61,8 +61,10 @@ About astrometry.net
 --------------------
 
 Astrometry.net identifies stellar patterns against precomputed reference
-indexes. Approximate pointing and angular scale can constrain the search;
-incorrect constraints can exclude the correct solution. See the
+indexes [1]_. Approximate pointing and angular scale can constrain the search;
+incorrect constraints can exclude the correct solution. Solved headers use the
+FITS celestial WCS representation [2]_ and optional SIP distortion polynomials
+[3]_. See the
 `upstream solver guide <https://astrometry.net/doc/readme.html>`_ for solving
 and index selection. Astropop's wrapper runs the local executable; it does not
 submit images to the hosted service.
@@ -407,6 +409,22 @@ required for using image arithmetic or a manually constructed WCS.
 
 .. autoclass:: astropop.astrometry.astrometrynet.SolveFieldCommand
     :members:
+
+
+References
+----------
+
+.. [1] Lang, D., Hogg, D. W., Mierle, K., Blanton, M., & Roweis, S. (2010),
+   "Astrometry.net: Blind Astrometric Calibration of Arbitrary Astronomical
+   Images", The Astronomical Journal, 139(5), 1782,
+   :doi:`10.1088/0004-6256/139/5/1782`, :bibcode:`2010AJ....139.1782L`.
+.. [2] Calabretta, M. R., & Greisen, E. W. (2002), "Representations of
+   celestial coordinates in FITS", Astronomy & Astrophysics, 395, 1077-1122,
+   :doi:`10.1051/0004-6361:20021327`, :bibcode:`2002A&A...395.1077C`.
+.. [3] Shupe, D. L., Moshir, M., Li, J., Makovoz, D., Narron, R., & Hook, R. N.
+   (2005), "The SIP Convention for Representing Distortion in FITS Image
+   Headers", Astronomical Data Analysis Software and Systems XIV, ASP
+   Conference Series, 347, 491, :bibcode:`2005ASPC..347..491S`.
 
 
 .. currentmodule:: None

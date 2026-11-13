@@ -145,4 +145,4 @@ Input and result diagnostics
       - Distinguish service exception from successful zero-length result;
         inspect query region, table/column names and saved response.
       - Use a reviewed local snapshot while diagnosing service health. Do not
-        turn a timeout into a successful empty catalog. See :doc:`selection`.
+        turn a timeout into a successful empty catalog.

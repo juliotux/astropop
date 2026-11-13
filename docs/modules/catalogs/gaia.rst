@@ -7,12 +7,12 @@ Gaia Catalog
 ============
 
 Gaia measures stellar positions, motions and brightnesses and provides
-additional astrophysical measurements and classifications. This adapter queries
+additional astrophysical measurements and classifications [1]_. This adapter queries
 Gaia Data Release 3 (DR3), normalizing a selected set of its columns into a
 |SourcesCatalog| while retaining the query table for release-specific access.
 It does not expose every product in the Gaia Archive. The release content,
 selection and limitations are described by `Gaia Collaboration et al. (2023),
-A&A 674, A1 <https://arxiv.org/abs/2208.00211>`_.
+A&A 674, A1 <https://arxiv.org/abs/2208.00211>`_ [2]_.
 
 |GaiaDR3SourcesCatalog| uses the Astroquery Gaia client to query a field when
 constructed. Supply a center, radius and optional bands; the |gaiadr3| callable
@@ -177,6 +177,18 @@ Reference/API
 
     Alias of :class:`~astropop.catalogs.gaia.GaiaDR3SourcesCatalog`; accepts the same
     constructor arguments and returns the same catalog type.
+
+
+References
+----------
+
+.. [1] Gaia Collaboration, Prusti, T., de Bruijne, J. H. J., et al. (2016),
+   "The Gaia mission", Astronomy & Astrophysics, 595, A1,
+   :doi:`10.1051/0004-6361/201629272`, :bibcode:`2016A&A...595A...1G`.
+.. [2] Gaia Collaboration, Vallenari, A., Brown, A. G. A., et al. (2023),
+   "Gaia Data Release 3. Summary of the content and survey properties",
+   Astronomy & Astrophysics, 674, A1, :doi:`10.1051/0004-6361/202243940`,
+   :bibcode:`2023A&A...674A...1G`.
 
 
 .. currentmodule:: None

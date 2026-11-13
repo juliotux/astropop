@@ -113,11 +113,13 @@ modify the input list before constructing its group:
     Resolved file: image_0.fits
 
 ``keys`` lists indexed column names. String indexing selects a column using
-its actual name; integer indexing returns a one-file group, and a slice returns
-a group with the selected rows. These groups refer to the original observations;
-they do not write new image files. ``relative_path`` and ``full_path`` translate
-between database-relative filenames and filesystem paths. In-memory databases
-have no database directory, so there is no relative-path conversion in that case.
+its actual name (and ``group[col] = values`` adds or updates a column); integer
+indexing returns a one-file group, and a slice returns a group with the
+selected rows. These groups refer to the original observations; they do not
+write new image files. ``relative_path`` and ``full_path`` translate between
+database-relative filenames and filesystem paths (``full_path`` also accepts an
+integer row index). In-memory databases have no database directory, so there is
+no relative-path conversion in that case.
 
 The alternate iterators below read the same selected ``SCI`` extension but
 return different objects. This example retains only short summaries::
@@ -150,8 +152,9 @@ Adding or Removing Files
 ------------------------
 
 ``add_file`` reads a file's header into the group. ``remove_file`` removes its
-entry from the index without deleting the observation. Use resolved paths when
-updating a group to avoid ambiguity about relative filenames.
+entry (by path or integer row index) from the index without deleting the
+observation. Use resolved paths when updating a group to avoid ambiguity about
+relative filenames.
 
 .. code-block:: python
 
@@ -199,7 +202,9 @@ Grouping Files
 ^^^^^^^^^^^^^^
 
 ``group_by`` yields groups sharing the selected header values. Unlike filtering,
-it requires exact summary-column names. For a lowercase ``filter`` column:
+it requires exact summary-column names. ``values(keyword, unique=True)`` returns
+unique values for that keyword (computed via ``set``, so order is not
+guaranteed). For a lowercase ``filter`` column:
 
 .. code-block:: python
 
@@ -235,12 +240,6 @@ remains bound after iteration.
 mapped files. ``cache_folder`` controls their location; this does not impose a
 whole-process RAM limit. See :doc:`../utilities/cache` for cache ownership
 and cleanup, and :ref:`imcombine-memory-planning` for combination storage.
-
-File Collection API
--------------------
-
-See :doc:`../utilities/index` for signatures and parameter contracts.
-
 
 
 Input and result diagnostics

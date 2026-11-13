@@ -269,8 +269,7 @@ tests replacement and flag handling without simulating a real stellar field::
 Choose explicitly whether to keep an interpolated pixel or add ``MASKED`` to
 exclude it. Its stored uncertainty is still the input value; replacement does
 not estimate the interpolation error. The underlying method uses Laplacian edge
-detection, described by `van Dokkum (2001), PASP 113, 1420
-<https://arxiv.org/abs/astro-ph/0108003>`_. Detection thresholds and PSF sampling
+detection [1]_. Detection thresholds and PSF sampling
 must be checked on observations; this isolated event does not establish the
 false-positive rate for stars or spectra.
 
@@ -286,6 +285,12 @@ readout and linearity conventions for masters and science; do not interpret
 bias subtraction as a replacement for those detector-specific steps.
 
 
+References
+----------
+
+.. [1] van Dokkum, P. G. (2001), "Cosmic-Ray Rejection by Laplacian Edge
+   Detection", Publications of the Astronomical Society of the Pacific,
+   113(789), 1420-1427, :doi:`10.1086/323894`, :bibcode:`2001PASP..113.1420V`.
 
 
 Reference/API

@@ -479,7 +479,6 @@ Input and result diagnostics
     * - FITS input has missing/wrong data or uncertainty
       - Inspect HDU names, extension shapes and unit header cards.
       - Select extensions explicitly and verify standard-deviation convention.
-        See :doc:`index`.
 
 Reference/API
 -------------

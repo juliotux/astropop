@@ -507,7 +507,6 @@ Input and result diagnostics
       - Count accepted samples and inspect input masks, NaNs and clipping limits.
       - With no accepted samples, output is masked; missing-value fill follows
         dtype. Fix rejection/data selection, not the missing-value indicator.
-        See :doc:`imcombine`.
     * - Combined integer values lack fractional precision
       - Check output dtype and expected range.
       - Temporary calculations may promote, but storage casts to the selected

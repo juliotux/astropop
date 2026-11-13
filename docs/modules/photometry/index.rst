@@ -21,7 +21,7 @@ Background estimation with ``background``
 ``background`` wraps Photutils' two-dimensional background estimator. It divides
 pixels into ``box_size`` meshes, estimates sky and RMS in each mesh, filters
 those estimates with ``filter_size`` and interpolates maps to the image shape.
-``bkg_method='mode'`` selects the SExtractor estimator, ``'mean'`` selects a mean,
+``bkg_method='mode'`` selects the SExtractor estimator [2]_, ``'mean'`` selects a mean,
 and ``'median'`` selects a median. ``rms_method='std'`` uses standard deviation;
 ``'mad_std'`` uses Gaussian-scaled median absolute deviation. ``sigma_clip``
 controls clipping within the meshes.
@@ -62,7 +62,7 @@ background fluctuations, not the total uncertainty including source counts.
 Point-source detection with ``daofind``
 ---------------------------------------
 
-``daofind`` delegates point-source detection to Photutils' DAOStarFinder, which
+``daofind`` delegates point-source detection to Photutils' DAOStarFinder [1]_, which
 convolves the image with a Gaussian kernel of supplied ``fwhm``. ``threshold``
 is expressed in multiples of the supplied noise. The wrapper subtracts the
 supplied background; it does not estimate it. A spatial noise map is reduced
@@ -133,7 +133,7 @@ Width estimation with ``median_fwhm``
 
 ``median_fwhm`` extracts a cutout of ``box_size`` around each supplied ``x,y``
 position, fits a radial profile and returns the median usable FWHM. Select
-``model='gaussian'`` for a Gaussian or ``'moffat'`` for a Moffat profile;
+``model='gaussian'`` for a Gaussian or ``'moffat'`` for a Moffat profile [3]_;
 ``min_fwhm`` supplies the lower bound on the reported estimate. The fitted
 profile definitions are described in :doc:`../utilities/math`.
 
@@ -437,6 +437,21 @@ Reference/API
     :value: numpy.uint16
 
     Unsigned 16-bit storage type used for photometry flags.
+
+
+References
+----------
+
+.. [1] Stetson, P. B. (1987), "DAOPHOT: A Computer Program for Crowded-Field
+   Stellar Photometry", Publications of the Astronomical Society of the
+   Pacific, 99, 191, :doi:`10.1086/131977`, :bibcode:`1987PASP...99..191S`.
+.. [2] Bertin, E., & Arnouts, S. (1996), "SExtractor: Software for source
+   extraction", Astronomy and Astrophysics Supplement Series, 117, 393-404,
+   :doi:`10.1051/aas:1996164`, :bibcode:`1996A&AS..117..393B`.
+.. [3] Moffat, A. F. J. (1969), "A Theoretical Investigation of Focal Stellar
+   Images in the Photographic Emulsion and Application to Photographic
+   Photometry", Astronomy & Astrophysics, 3, 455-461,
+   :bibcode:`1969A&A.....3..455M`.
 
 
 .. currentmodule:: None

@@ -6,7 +6,8 @@
 Vizier Catalogs
 ===============
 
-The VizieR adapters map configured survey columns to the shared
+The VizieR adapters map configured survey columns from the CDS VizieR
+catalog service [1]_ to the shared
 |SourcesCatalog| interface. Use the packaged configuration name to query a
 region, then inspect the returned identifiers, coordinates and bands. This
 recipe makes a live query; its result count depends on the service:
@@ -223,6 +224,14 @@ Reference/API
     Return a formatted string listing preconfigured catalog names, descriptions,
     and reference bibcodes from the packaged YAML files. Print the returned
     string to inspect the installed choices. No online query is performed.
+
+
+References
+----------
+
+.. [1] Ochsenbein, F., Bauer, P., & Marcout, J. (2000), "The VizieR database of
+   astronomical catalogues", Astronomy and Astrophysics Supplement Series, 143,
+   23-32, :doi:`10.1051/aas:2000169`, :bibcode:`2000A&AS..143...23O`.
 
 
 .. currentmodule:: None

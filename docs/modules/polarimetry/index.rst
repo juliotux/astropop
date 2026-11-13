@@ -506,9 +506,10 @@ in degrees. It is undefined at zero linear polarization and should not be
 interpreted as a calibrated confidence interval at low signal-to-noise.
 The nonnegative ``p = hypot(q,u)`` also has positive noise bias; Astropop does
 not apply a debiasing estimator. For inference in that regime, use an appropriate
-polarization likelihood and interval method; see the original statistical
+polarization likelihood and interval method; see the statistical
 analysis of `polarization fraction and angle estimators
-<https://www.aanda.org/articles/aa/full_html/2015/02/aa24451-14/aa24451-14.html>`_.
+<https://www.aanda.org/articles/aa/full_html/2015/02/aa24451-14/aa24451-14.html>`_
+[7]_.
 
 
 Helper Tools
@@ -633,17 +634,40 @@ to the neighbor at ``(x-dx,y-dy)``:
 
 References
 ----------
-.. [1] Magalhães et al. 1996. `bibcode: 1996ASPC...97..118M <https://ui.adsabs.harvard.edu/abs/1996ASPC...97..118M>`_
 
-.. [2] Rodrigues et al. 2011. `bibcode: 2012AIPC.1429..252R <https://ui.adsabs.harvard.edu/abs/2012AIPC.1429..252R>`_
+.. [1] Magalhães, A. M., Rodrigues, C. V., Margoniner, V. E., Pereyra, A., &
+   Heathcote, S. (1996), "High Precision CCD Imaging Polarimetry", Polarimetry
+   of the Interstellar Medium, ASP Conference Series, 97, 118,
+   :bibcode:`1996ASPC...97..118M`.
 
-.. [3] Wiersema et al. 2023. `doi: 10.1093/rasti/rzad005 <https://doi.org/10.1093/rasti/rzad005>`_
+.. [2] Rodrigues, C. V., Taylor, K., Jablonski, F. J., et al. (2012), "SPARC4:
+   Simultaneous Polarimeter and Rapid Camera in 4 Bands", AIP Conference
+   Proceedings, 1429, 252-255, :doi:`10.1063/1.3701936`,
+   :bibcode:`2012AIPC.1429..252R`.
 
-.. [4] Rodrigues et al. 1998. `bibcode: 1998A&A...335..979R <https://ui.adsabs.harvard.edu/abs/1998A&A...335..979R>`_
+.. [3] Wiersema, K., Covino, S., Toma, K., et al. (2023), "ike: a precise data
+   reduction pipeline for imaging polarimetry", RAS Techniques and Instruments,
+   2(1), 106-119, :doi:`10.1093/rasti/rzad005`,
+   :bibcode:`2023RASTI...2..106W`.
 
-.. [5] Campagnolo, 2019. `bibcode: 2019PASP..131b4501N <https://ui.adsabs.harvard.edu/abs/2019PASP..131b4501N>`_
+.. [4] Rodrigues, C. V., Cieslinski, D., & Steiner, J. E. (1998), "Polarimetry
+   of magnetic cataclysmic variables", Astronomy & Astrophysics, 335, 979-989,
+   :bibcode:`1998A&A...335..979R`.
 
-.. [6] Lima et al. 2021. `bibcode: 2021AJ....161..225L <https://ui.adsabs.harvard.edu/abs/2021AJ....161..225L>`_
+.. [5] Campagnolo, J. C. N., et al. (2019), "Astropop: Astronomical Polarimetry
+   and Photometry Pipeline", Publications of the Astronomical Society of the
+   Pacific, 131(996), 024501, :doi:`10.1088/1538-3873/aaecc2`,
+   :bibcode:`2019PASP..131b4501C`.
+
+.. [6] Lima, I. J., Rodrigues, C. V., Lopes, C. E. F., et al. (2021), "Optical
+   Circular Polarimetry of Magnetic Cataclysmic Variables", The Astronomical
+   Journal, 161(5), 225, :doi:`10.3847/1538-3881/abe713`,
+   :bibcode:`2021AJ....161..225L`.
+
+.. [7] Montier, L., Plaszczynski, S., Levrier, F., et al. (2015),
+   "Polarization fraction and angle measurements: classical and Bayesian
+   estimators", Astronomy & Astrophysics, 574, A135,
+   :doi:`10.1051/0004-6361/201322271`, :bibcode:`2015A&A...574A.135M`.
 
 
 
