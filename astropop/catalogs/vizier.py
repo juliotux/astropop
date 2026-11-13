@@ -38,37 +38,43 @@ def _print_help(
         for i in conf['available_filters']:
             help += f"  - {i}: {conf['available_filters'][i]}\n"
     else:
-        help += "This catalog has no photometric informations."
+        help += "This catalog has no photometric information."
     return help
 
 
 class VizierSourcesCatalog(_OnlineSourcesCatalog):
-    """Sources catalog from Vizier plataform. See `help()` for details.
+    """Sources catalog from the VizieR service [1]_. See `help()` for details.
 
     Parameters
     ----------
     config_file
-        Yaml configuration file containing the parameters to be used
+        YAML configuration file containing the parameters to be used
         for catalog queries, like table id, column names, etc.
-    center: string, tuple or `~astropy.coordinates.SkyCoord`
+    center
         The center of the search field.
-        If center is a string, can be an object name or the string
-        containing the object coordinates. If it is a tuple, have to be
-        (ra, dec) coordinates, in hexa or decimal degrees format.
-    radius : str, float or `~astropy.coordinates.Angle`
-        Required cone-search radius; None is not supported. Numeric values
+        If ``center`` is a string, it can be an object name or a string
+        containing the object coordinates. If it is a tuple, it must be
+        ``(ra, dec)`` coordinates, in sexagesimal or decimal degrees format.
+    radius
+        Required cone-search radius; `None` is not supported. Numeric values
         are degrees. Strings must include angular units understood by
-        ``astropy.coordinates.Angle``; angular Quantities are also accepted.
-    band: string or list(string) (optional)
-        Filters to query photometric informations. If None, photometric
-        informations will be disabled. If ``'all'`` (default), all
-        available filters will be queried. If a list, all filters in that
-        list will be queried.
+        `~astropy.coordinates.Angle`; angular Quantities are also accepted.
+    band
+        Filters to query photometric information. If `None`, photometric
+        information is disabled. If ``'all'`` (default), all available
+        filters are queried. If a list, all listed filters are queried.
 
     Raises
     ------
     ValueError
         If a ``band`` not available in the filters is passed.
+
+    References
+    ----------
+    .. [1] Ochsenbein, F., Bauer, P., & Marcout, J. (2000), "The VizieR
+       database of astronomical catalogues", Astronomy and Astrophysics
+       Supplement Series, 143, 23-32, :doi:`10.1051/aas:2000169`,
+       :bibcode:`2000A&AS..143...23O`.
     """
 
     def __init__(self, config_file: _PathLike, *args: _t.Any, **kwargs: _t.Any) -> None:

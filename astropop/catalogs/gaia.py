@@ -69,30 +69,28 @@ def _gaia_query_timeout(client: _GaiaClass, timeout: float=300) -> _t.Iterator[N
 
 
 class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
-    """Sources catalog from Gaia-DR3 catalog.
+    """Sources catalog from the Gaia DR3 catalog [1]_, [2]_.
 
-    This class just wraps around ``astroquery.gaia.Gaia`` class.
+    This class wraps ``astroquery.gaia.Gaia``.
 
     Parameters
     ----------
     center
         The center of the search field.
-        If center is a string, can be an object name or the string
-        containing the object coordinates. If it is a tuple, have to be
-        (ra, dec) coordinates, in hexa or decimal degrees format.
+        If ``center`` is a string, it can be an object name or a string
+        containing the object coordinates. If it is a tuple, it must be
+        ``(ra, dec)`` coordinates, in sexagesimal or decimal degrees format.
     radius
-        Required cone-search radius; None is not supported. Numeric values
+        Required cone-search radius; `None` is not supported. Numeric values
         are degrees. Strings must include angular units understood by
-        ``astropy.coordinates.Angle``; angular Quantities are also accepted.
+        `~astropy.coordinates.Angle`; angular Quantities are also accepted.
     band
-        Filters to query photometric informations. If None, photometric
-        informations will be disabled. If ``'all'`` (default), all
-        available filters will be queried. If a list, all filters in that
-        list will be queried. By default, all filters are available.
+        Filters to query photometric information. If `None`, photometric
+        information is disabled. If ``'all'`` (default), all available
+        filters are queried. If a list, all listed filters are queried.
     max_g_mag
-        Maximum G-band magnitude to query. If None, no magnitude
-        filtering will be performed. Default is None.
-
+        Maximum G-band magnitude to query. If `None`, no magnitude
+        filtering will be performed. Default is `None`.
     query_mode
         Use asynchronous jobs (default) or synchronous requests. Synchronous
         queries fetch pages of at most 2000 sources and return the complete
@@ -103,6 +101,16 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
     ValueError
         If a ``band`` not available in the filters is passed, or
         ``query_mode`` is not ``'async'`` or ``'sync'``.
+
+    References
+    ----------
+    .. [1] Gaia Collaboration, Prusti, T., de Bruijne, J. H. J., et al. (2016),
+       "The Gaia mission", Astronomy & Astrophysics, 595, A1,
+       :doi:`10.1051/0004-6361/201629272`, :bibcode:`2016A&A...595A...1G`.
+    .. [2] Gaia Collaboration, Vallenari, A., Brown, A. G. A., et al. (2023),
+       "Gaia Data Release 3. Summary of the content and survey properties",
+       Astronomy & Astrophysics, 674, A1, :doi:`10.1051/0004-6361/202243940`,
+       :bibcode:`2023A&A...674A...1G`.
     """
 
     _available_filters = ['G', 'BP', 'RP']

@@ -51,17 +51,22 @@ def get_center_radius(
     ra: _npt.ArrayLike,
     dec: _npt.ArrayLike,
 ) -> tuple[float, float, float]:
-    """Get the center of a list RA and DEC.
+    """Get the bounding-box center and span of RA and Dec coordinates.
 
     Parameters
     ----------
     ra, dec
+        Right ascension and declination coordinates in decimal degrees.
 
     Returns
     -------
     center_ra
+        Midpoint between the minimum and maximum right ascension in degrees.
     center_dec
+        Midpoint between the minimum and maximum declination in degrees.
     radius
+        Maximum coordinate span ``max(max(ra) - min(ra), max(dec) - min(dec))``
+        in degrees.
     """
     center_ra = (np.max(ra) + np.min(ra))/2
     center_dec = (np.max(dec) + np.min(dec))/2
@@ -79,11 +84,11 @@ def astroquery_skycoord(
     Notes
     -----
     - The supported formats are:
-        - `str` or `bytes`: can be an object  name or
+        - `str` or `bytes`: can be an object name or
           `~astropy.coordinates.SkyCoord` compatible RA/DEC string.
-        - `list`, `tuple` or `~numpy.array`: pair (RA, DEC) coordinates.
+        - `list`, `tuple` or `~numpy.ndarray`: pair (RA, DEC) coordinates.
           Must be `~astropy.coordinates.SkyCoord` compatible.
-        - `~astropy.coordinates.SkyCoord` object it self.
+        - `~astropy.coordinates.SkyCoord` object itself.
     """
     if isinstance(center, (str, bytes)):
         try:
@@ -105,7 +110,7 @@ def astroquery_skycoord(
     if isinstance(center, SkyCoord):
         return center
 
-    raise ValueError(f'Center coordinates {center} not undertood.')
+    raise ValueError(f'Center coordinates {center} not understood.')
 
 
 def astroquery_radius(radius: float | str | bytes | Angle | _u.Quantity) -> Angle:

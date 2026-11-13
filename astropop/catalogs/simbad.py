@@ -164,31 +164,35 @@ def simbad_query_id(
 
 
 class SimbadSourcesCatalog(_OnlineSourcesCatalog):
-    """Sources catalog from Simbad plataform.
+    """Sources catalog from the SIMBAD astronomical database [1]_.
 
     Parameters
     ----------
     center
         The center of the search field.
-        If center is a string, can be an object name or the string
-        containing the object coordinates. If it is a tuple, have to be
-        (ra, dec) coordinates, in hexa or decimal degrees format.
+        If ``center`` is a string, it can be an object name or a string
+        containing the object coordinates. If it is a tuple, it must be
+        ``(ra, dec)`` coordinates, in sexagesimal or decimal degrees format.
     radius
-        The radius to search. If None, the query will be performed as
-        single object query mode. Else, the query will be performed as
-        field mode. If a string value is passed, it must be readable by
-        astropy.coordinates.Angle. If a float value is passed, it will
-        be interpreted as a decimal degree radius.
+        Required cone-search radius; `None` is not supported. Numeric values
+        are degrees. Strings must include angular units understood by
+        `~astropy.coordinates.Angle`; angular Quantities are also accepted.
     band
-        Filters to query photometric informations. If `None`, photometric
-        informations will be disabled. If ``'all'`` (default), all
-        available filters will be queried. If a list, all filters in that
-        list will be queried. By default, `None`.
+        Filters to query photometric information. If `None` (default),
+        photometric information is disabled. If ``'all'``, all available
+        filters are queried. If a list, all listed filters are queried.
 
     Raises
     ------
     ValueError
         If a ``band`` not available in the filters is passed.
+
+    References
+    ----------
+    .. [1] Wenger, M., Ochsenbein, F., Egret, D., et al. (2000), "The SIMBAD
+       astronomical database. The CDS reference database for astronomical
+       objects", Astronomy and Astrophysics Supplement Series, 143, 9-22,
+       :doi:`10.1051/aas:2000332`, :bibcode:`2000A&AS..143....9W`.
     """
 
     _available_filters = ['B', 'V', 'R', 'I', 'J', 'H', 'K',

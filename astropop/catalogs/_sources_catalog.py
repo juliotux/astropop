@@ -145,7 +145,7 @@ class SourcesCatalog:
     def _ensure_band(self, band: str) -> None:
         """Ensure there is a mags_table and band is in it."""
         if self._mags_table is None:
-            raise ValueError('This SourcesCatalog has no photometic '
+            raise ValueError('This SourcesCatalog has no photometric '
                              'information.')
         if band not in self.filters:
             raise ValueError(f'{band} not available.')
@@ -428,7 +428,34 @@ class SourcesCatalog:
 
 
 class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
-    """Sources Catalog based on online queries."""
+    """Base class for source catalogs populated from online queries.
+
+    Parameters
+    ----------
+    center
+        The center of the search field.
+        If ``center`` is a string, it can be an object name or a string
+        containing the object coordinates. If it is a tuple, it must be
+        ``(ra, dec)`` coordinates, in sexagesimal or decimal degrees format.
+    radius
+        Required cone-search radius; `None` is not supported. Numeric values
+        are degrees. Strings must include angular units understood by
+        `~astropy.coordinates.Angle`; angular Quantities are also accepted.
+    band
+        Filters to query photometric information. If `None`, photometric
+        information is disabled. If ``'all'`` (default), all available
+        filters are queried. If a sequence, all listed filters are queried.
+
+    Raises
+    ------
+    ValueError
+        If a ``band`` not available in the catalog filters is passed.
+
+    Notes
+    -----
+    Subclasses must set ``_available_filters`` (when photometry is supported)
+    and implement ``_setup_catalog`` and ``_do_query``.
+    """
 
     _query = None
     _available_filters = None
@@ -439,30 +466,7 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
         radius: float | str | bytes | Angle | _u.Quantity,
         band: str | _t.Sequence[str] | None='all',
     ) -> None:
-        """Query the catalog and create the source catalog instance.
-
-        Parameters
-        ----------
-        center
-            The center of the search field.
-            If center is a string, can be an object name or the string
-            containing the object coordinates. If it is a tuple, have to be
-            (ra, dec) coordinates, in hexa or decimal degrees format.
-        radius
-            Required cone-search radius; None is not supported. Numeric values
-            are degrees. Strings must include angular units understood by
-            ``astropy.coordinates.Angle``; angular Quantities are also accepted.
-        band
-            Filters to query photometric informations. If None, photometric
-            informations will be disabled. If ``'all'`` (default), all
-            available filters will be queried. If a list, all filters in that
-            list will be queried.
-
-        Raises
-        ------
-        ValueError
-            If a ``band`` not available in the filters is passed.
-        """
+        """Resolve search parameters, configure the service, and run the query."""
         self._center = astroquery_skycoord(center)
         self._radius = astroquery_radius(radius)
         self._filters = self._setup_filters(band)
@@ -510,7 +514,7 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
 
     @property
     def radius(self) -> Angle:
-        """Get the `~astropy.coordinates.Angle` of the earch angle limit."""
+        """Get the `~astropy.coordinates.Angle` of the search angle limit."""
         return Angle(self._radius)
 
     @property
