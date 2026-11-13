@@ -288,7 +288,7 @@ def aperture_photometry(
         Flags must follow the `~astropop.framedata.PixelMaskFlags` standard.
         Default: `None`
     bkg_method
-        Algorith to calculate the background value. ``'mode'`` or ``'mmm'``
+        Algorithm to calculate the background value. ``'mode'`` or ``'mmm'``
         (mean, median, mode) are computed as (3*median - 2*mean) and
         should be better for populated fields. ``'median'`` and ``'mean'``
         just compute these values in the annulus. All algorithms can use sigma
@@ -304,7 +304,7 @@ def aperture_photometry(
     Returns
     -------
     res_ap
-        Table containing all aperture photometry informations.
+        Table containing all aperture photometry information.
 
         - ``x``, ``y``: centroids of the sources. If recentering is performed,
           these values will be different from input.

@@ -41,7 +41,7 @@ def segfind(
     data
         2D array containing the image to extract the sources.
     threshold
-        Minumim number of standard deviations above the background level where
+        Minimum number of standard deviations above the background level where
         the algorithm will start to consider the sources.
     background
         Background level estimation. Can be a single global value, or a 2D
@@ -77,7 +77,7 @@ def segfind(
           segment
         - ``sigma_x``, ``sigma_y``: one-sigma semimajor and semiminor axis
           lengths, respectively, from source second moments
-        - ``theta``: rotation angle of the source elipsoid (degrees) from the
+        - ``theta``: rotation angle of the source ellipsoid (degrees) from the
           positive x axis
         - ``fwhm``: Circularized FWHM derived from source second moments
         - ``eccentricity``: The eccentricity of the 2D Gaussian function that
@@ -85,7 +85,7 @@ def segfind(
         - ``elongation``: The ratio of the lengths of the semimajor and
           semiminor axes.
         - ``ellipticity``: 1.0 minus the semiminor-to-semimajor axis ratio.
-        - ``cxx``, ``cyy``, ``cxy``: SourceExtractor ellipse parameters.
+        - ``cxx``, ``cyy``, ``cxy``: SourceExtractor ellipse parameters [1]_.
           See [SourceExtractor docs]_
         - ``area``: area of the segment, in pixels
         - ``label``: label identifying the segment to which the source belongs.
@@ -93,6 +93,9 @@ def segfind(
 
     References
     ----------
+    .. [1] Bertin, E., & Arnouts, S. (1996), "SExtractor: Software for source
+       extraction", Astronomy and Astrophysics Supplement Series, 117,
+       393-404, :doi:`10.1051/aas:1996164`, :bibcode:`1996A&AS..117..393B`.
     .. [SourceExtractor docs] Ellipse parameters
        (https://sextractor.readthedocs.io/en/latest/Position.html\
         #ellipse-parameters-cxx-cyy-cxy)
@@ -209,7 +212,7 @@ def daofind(
     data
         2D array containing the image to extract the sources.
     threshold
-        Minumim number of standard deviations above the background level where
+        Minimum number of standard deviations above the background level where
         the algorithm will start to consider the sources.
     background
         Background level estimation. Can be a single global value, or a 2D
@@ -260,9 +263,9 @@ def daofind(
         - ``roundness``: The source DAOFIND roundness statistic. Maximum absolute
           value of ``g_roundness`` and ``s_roundness``.
         - ``g_roundness``: The DAOFIND roundness statistic based on Gaussian
-          marginal fit. Good for assymetries aligned with the x or y axis.
+          marginal fit. Good for asymmetries aligned with the x or y axis.
         - ``s_roundness``: The DAOFIND roundness statistic based on symmetry
-          of the source. Good for assymetries aligned with the diagonal.
+          of the source. Good for asymmetries aligned with the diagonal.
         - ``eccentricity``: The eccentricity of the 2D Gaussian function that
           has the same second-order moments as the source.
         - ``elongation``: The ratio of the lengths of the semimajor and
@@ -270,6 +273,15 @@ def daofind(
         - ``ellipticity``: 1.0 minus the semiminor-to-semimajor axis ratio.
         - ``cxx``, ``cyy``, ``cxy``: SourceExtractor ellipse parameters.
           See [SourceExtractor docs]_
+
+    References
+    ----------
+    .. [1] Stetson, P. B. (1987), "DAOPHOT: A Computer Program for Crowded-Field
+       Stellar Photometry", Publications of the Astronomical Society of the
+       Pacific, 99, 191, :doi:`10.1086/131977`, :bibcode:`1987PASP...99..191S`.
+    .. [SourceExtractor docs] Ellipse parameters
+       (https://sextractor.readthedocs.io/en/latest/Position.html\
+        #ellipse-parameters-cxx-cyy-cxy)
 
     Examples
     --------
@@ -348,14 +360,14 @@ def starfind(
     round_limit: tuple[float, float] | None=(-1.0, 1.0),
     exclude_border: bool=True,
 ) -> Table:
-    """Find stars using daofind AND sepfind.
+    """Find stars using `daofind` and `segfind`.
 
     Parameters
     ----------
     data
         2D array containing the image to extract the sources.
     threshold
-        Minumim number of standard deviations above the background level where
+        Minimum number of standard deviations above the background level where
         the algorithm will start to consider the sources.
     background
         Background level estimation. Can be a single global value, or a 2D
@@ -410,7 +422,7 @@ def starfind(
     >>> print(f"({sources['x'][0]:.1f}, {sources['y'][0]:.1f})")
     (16.0, 16.0)
     """
-    # First, we identify the sources with sepfind (fwhm independent)
+    # First, we identify the sources with segfind (fwhm independent)
     sources = segfind(data, threshold, background, noise, mask=mask)
     fwhm = np.median(sources['fwhm'])  # get the median fwhm from the sources
     # we need to recompute, as the values getting returned seems to be
@@ -442,7 +454,7 @@ def _fwhm_loop(
     data
         2D array containing the image to extract the source.
     x, y
-        x and y indexes ofthe pixels in the image.
+        x and y indexes of the pixels in the image.
     xc, yc
         x and y initial guess positions of the source.
 

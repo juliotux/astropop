@@ -39,12 +39,13 @@ def background(
     sigma_clip: float | tuple[float, float]=3.0,
     global_bkg: bool=True,
 ) -> tuple[_NumberArray, _NumberArray]:
-    """Estimate the background and noise values in a image.
+    """Estimate the background and noise values in an image.
 
-    The used algorithm is described by `photutils.background.Background2D`. It
-    splits the image into boxes of size ``box_size`` and calculate the
-    background and noise in each box. The final background and noise values
-    are interpolated using ``filter_size`` neighboring boxes.
+    The used algorithm is described by `photutils.background.Background2D`
+    following SourceExtractor's mesh estimator [1]_. It splits the image into
+    boxes of size ``box_size`` and calculates the background and noise in each
+    box. The final background and noise values are interpolated using
+    ``filter_size`` neighboring boxes.
 
     Parameters
     ----------
@@ -85,6 +86,12 @@ def background(
         Background value or image.
     rms
         RMS value or image.
+
+    References
+    ----------
+    .. [1] Bertin, E., & Arnouts, S. (1996), "SExtractor: Software for source
+       extraction", Astronomy and Astrophysics Supplement Series, 117,
+       393-404, :doi:`10.1051/aas:1996164`, :bibcode:`1996A&AS..117..393B`.
 
     Examples
     --------
