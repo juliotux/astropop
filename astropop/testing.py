@@ -35,7 +35,7 @@ __all__ = ['assert_equal', 'assert_not_equal', 'assert_almost_equal',
 
 
 def func_wrapper(func: _F) -> _F:
-    """Warp the function, if needed. Now, its dummy."""
+    """Wrap the function, if needed. Currently a pass-through."""
     # The idea here is to, in future, continue the tests and log all
     # failures at once. Like pytest_check.
     return func
@@ -114,7 +114,7 @@ def assert_not_equal(a: object, b: object, msg: str | None=None) -> None:
 
 @func_wrapper
 def assert_is(a: object, b: object, msg: str | None=None) -> None:
-    """Raise assertion error if ``a is b``."""
+    """Raise assertion error if ``a is not b``."""
     if a is not b:
         msg = msg or f"{a} is not {b}."
         raise AssertionError(msg)
@@ -122,7 +122,7 @@ def assert_is(a: object, b: object, msg: str | None=None) -> None:
 
 @func_wrapper
 def assert_is_not(a: object, b: object, msg: str | None=None) -> None:
-    """Raise assertion error if ``a is not b``."""
+    """Raise assertion error if ``a is b``."""
     if a is b:
         msg = msg or f"{a} is {b}."
         raise AssertionError(msg)
@@ -186,7 +186,7 @@ def assert_is_not_instance(
 
 @func_wrapper
 def assert_greater(a: object, b: object, msg: str | None=None) -> None:
-    """Raise assertion error if a is not greater then b."""
+    """Raise assertion error if a is not greater than b."""
     if not a > b:
         msg = msg or f"{a} is not greater than {b}."
         raise AssertionError(msg)
@@ -194,7 +194,7 @@ def assert_greater(a: object, b: object, msg: str | None=None) -> None:
 
 @func_wrapper
 def assert_greater_equal(a: object, b: object, msg: str | None=None) -> None:
-    """Raise assertion error if a is not greater or equal then b."""
+    """Raise assertion error if a is not greater than or equal to b."""
     if not a >= b:
         msg = msg or f"{a} is not greater or equal than {b}."
         raise AssertionError(msg)
@@ -202,7 +202,7 @@ def assert_greater_equal(a: object, b: object, msg: str | None=None) -> None:
 
 @func_wrapper
 def assert_less(a: object, b: object, msg: str | None=None) -> None:
-    """Raise assertion error if a is not less b."""
+    """Raise assertion error if a is not less than b."""
     if not a < b:
         msg = msg or f"{a} is not less than {b}."
         raise AssertionError(msg)
@@ -210,7 +210,7 @@ def assert_less(a: object, b: object, msg: str | None=None) -> None:
 
 @func_wrapper
 def assert_less_equal(a: object, b: object, msg: str | None=None) -> None:
-    """Raise assertion error if a is not less or equal then b."""
+    """Raise assertion error if a is not less than or equal to b."""
     if not a <= b:
         msg = msg or f"{a} is not less or equal than {b}."
         raise AssertionError(msg)
@@ -218,7 +218,7 @@ def assert_less_equal(a: object, b: object, msg: str | None=None) -> None:
 
 @func_wrapper
 def assert_path_exists(a: str | _os.PathLike[str], msg: str | None=None) -> None:
-    """Raise assertion error if path a do not exists."""
+    """Raise assertion error if path a does not exist."""
     if not exists(a):
         msg = msg or f"{a} do not exists."
         raise AssertionError(msg)
@@ -226,7 +226,7 @@ def assert_path_exists(a: str | _os.PathLike[str], msg: str | None=None) -> None
 
 @func_wrapper
 def assert_path_not_exists(a: str | _os.PathLike[str], msg: str | None=None) -> None:
-    """Raise assertion error if path a do exists."""
+    """Raise assertion error if path a exists."""
     if exists(a):
         msg = msg or f"{a} do exists."
         raise AssertionError(msg)
