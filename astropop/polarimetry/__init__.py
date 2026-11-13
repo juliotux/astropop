@@ -61,8 +61,8 @@ def estimate_dxdy(
     dist_limit
         Maximum distance between the pairs of sources to consider.
 
-    Return
-    ------
+    Returns
+    -------
     dx, dy
         Histogram-mode pixel differences x[i]-x[j], y[i]-y[j], using pairs
         with y[j] > y[i]. The y displacement is therefore negative. Pass
@@ -142,9 +142,9 @@ def match_pairs(
     tolerance
         Maximum Euclidean distance in pixels from the predicted neighbor.
 
-    Return
-    ------
-    `numpy.ndarray`:
+    Returns
+    -------
+    matches
         Structured array of indices into the input positions. Field 'o'
         contains the starting detection, and 'e' its matched neighbor.
         These geometric labels do not establish physical beam identity.
@@ -202,9 +202,9 @@ def quarterwave_model(
     zero
         Zero position of the retarder in degrees.
 
-    Return
-    ------
-    z: array_like
+    Returns
+    -------
+    z
         Array of polarimetry values.
 
     Examples
@@ -243,9 +243,9 @@ def halfwave_model(
     zero
         Zero angle of the retarder position.
 
-    Return
-    ------
-    z: array_like
+    Returns
+    -------
+    z
         Array of polarimetry values.
 
     Examples
@@ -423,7 +423,47 @@ class StokesParameters:
 
 @dataclass
 class _DualBeamPolarimetry(abc.ABC):
-    """Base class for polarimetry computation."""
+    """Base class for dual-beam polarimetry solvers.
+
+    Parameters
+    ----------
+    retarder
+        Retarder type: ``'quarterwave'`` or ``'halfwave'``.
+    k
+        Global normalization factor multiplying the extraordinary beam.
+        Conflicts with ``compute_k=True``. Default is `None`.
+    zero
+        Zero position of the retarder in degrees. If `None`, it is estimated
+        for quarterwave retarders and set to zero for halfwave retarders.
+    compute_k
+        Whether to estimate the normalization constant ``k`` from the fluxes.
+        Default is `False`.
+    min_snr
+        Reserved minimum signal-to-noise ratio parameter. Default is `None`.
+    psi_deviation
+        Maximum allowed deviation (degrees) of retarder angles from multiples
+        of 22.5 degrees. Default is ``0.1``.
+    iter_tolerance
+        Absolute tolerance for iterative quarterwave normalization convergence.
+        Default is ``1e-5``.
+    max_iters
+        Maximum number of iterations for quarterwave normalization.
+        Default is ``100``.
+    zero_range
+        Two-element sequence ``[min_deg, max_deg]`` bounding the quarterwave
+        zero angle. Default is ``[0, 90]``.
+
+    Raises
+    ------
+    ValueError
+        If ``retarder`` is unknown, if ``k`` and ``compute_k`` are both set,
+        or if ``zero_range`` does not have two elements.
+
+    Notes
+    -----
+    Subclasses must implement ``_half_fit(psi, zi)`` and
+    ``_quarter_fit(psi, zi)``.
+    """
 
     retarder: _t.Literal['halfwave', 'quarterwave']  # 'quarterwave' or 'halfwave'
     k: float | None = None  # global normalization constant
@@ -692,10 +732,20 @@ class SLSDualBeamPolarimetry(_DualBeamPolarimetry):
 
     References
     ----------
-    .. [1] https://ui.adsabs.harvard.edu/abs/2019PASP..131b4501N
-    .. [2] https://ui.adsabs.harvard.edu/abs/1984PASP...96..383M
-    .. [3] https://ui.adsabs.harvard.edu/abs/1998A&A...335..979R
-    .. [4] https://ui.adsabs.harvard.edu/abs/2021AJ....161..225L
+    .. [1] Campagnolo, J. C. N., et al. (2019), "Astropop: Astronomical
+       Polarimetry and Photometry Pipeline", Publications of the Astronomical
+       Society of the Pacific, 131(996), 024501,
+       :doi:`10.1088/1538-3873/aaecc2`, :bibcode:`2019PASP..131b4501C`.
+    .. [2] Magalhães, A. M., Benedetti, E., & Roland, E. H. (1984), "A
+       Simultaneous Five-Color Sky-Compensating Polarimeter", Publications of
+       the Astronomical Society of the Pacific, 96, 383,
+       :doi:`10.1086/131351`, :bibcode:`1984PASP...96..383M`.
+    .. [3] Rodrigues, C. V., Cieslinski, D., & Steiner, J. E. (1998),
+       "Polarimetry of magnetic cataclysmic variables", Astronomy &
+       Astrophysics, 335, 979-989, :bibcode:`1998A&A...335..979R`.
+    .. [4] Lima, I. J., et al. (2021), "Optical Circular Polarimetry of
+       Magnetic Cataclysmic Variables", The Astronomical Journal, 161(5), 225,
+       :doi:`10.3847/1538-3881/abe713`, :bibcode:`2021AJ....161..225L`.
 
     Examples
     --------
