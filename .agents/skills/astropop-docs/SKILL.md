@@ -7,114 +7,25 @@ description: Write or repair Astropop reStructuredText guides, NumPy-style API d
 
 Read the implementation, nearby tests, and the relevant guide under `docs/`. Keep constructor APIs distinct from conversion helpers and describe actual defaults, mutation behavior, units, masks, and uncertainty semantics.
 
-## Module guides and tutorials serve different readers
+## Module guides and tutorials
 
-Module chapters combine explanatory documentation and their API reference. Organize their explanations
-around the module's functions and classes, with local, simple examples and
-useful results. A page that strings multiple modules together to produce a
-complete reduction belongs in tutorials. Keep cross-cutting concepts and
-troubleshooting identifiable as supporting material rather than treating them
-as substitutes for a module guide.
+Use `docs/modules/polarimetry/index.rst` as the editorial model: explain the module's scientific model, then its classes and functions, their options, results, equations, figures, references, and focused examples.
 
-Use `docs/modules/polarimetry/index.rst` as the editorial model: explain the
-module's scientific model, then its classes/functions, their options, results
-and focused examples. Make API ownership visible in section headings where
-useful. Technical equations, algorithm details, figures and references belong
-beside the function or class they explain. Do not turn task guides into general
-reduction advice, observing-policy essays, troubleshooting checklists, benchmark
-instructions or extended cross-module workflows. Move such material to the
-appropriate tutorial, concept or development page, leaving a relevant link.
-A navigation change alone does not fix a guide whose body still avoids
-explaining the API. Preserve useful prose/examples at their maintained location
-and update all incoming links when moving them. Remove superseded source pages;
-do not keep orphan pages or compatibility gateways.
+- **Document every public function and class in prose.** Explain what each does, when to use it, how to call it, and how to interpret the result (inputs, units, defaults, choices, outputs, limitations). API lists or generated signatures do not replace prose.
+- **Keep simple examples in every module guide.** Explain the example before the code and show useful outputs afterward. Retain distinct input forms when they teach different behavior (for `SourcesCatalog`: astrometry-only, plain multi-band magnitudes, and multi-band `QFloat` magnitudes with errors).
+- **Preserve teaching coverage when editing.** Move general workflows or cross-module pipelines to `docs/tutorials/`, leaving a basic example and a link in the module guide. Update incoming links and remove superseded pages (no orphan pages or compatibility stubs).
+- **Add technical detail and citations where relevant.** Prefer original articles and widely used software docs; verify each claim against Astropop's actual implementation. Every `.. [n]` entry in `References` (both `.rst` guides and Python docstrings) **must** be cited inline as `[n]_`, using `:doi:` and `:bibcode:` roles from `docs/conf.py`.
 
-- **Module documentation must be clear, descriptive and human-readable about
-  every function and class the module offers.** Explain what each does, when
-  to use it, how to construct/call it and how to interpret its result. Include
-  relevant inputs, units, defaults, choices, outputs and scientific limitations
-  in connected prose. An API name list or generated signatures cannot replace
-  these explanations.
-- **Every module guide must contain simple examples.** Demonstrate the basic
-  construction/use of each class and the module's functions; related functions
-  may share a focused example if their individual use and results remain clear.
-  Explain the examples before the code and show useful outputs afterward.
-  Include distinct supported input forms when they teach different behavior.
-  For SourcesCatalog, retain separate examples for an astrometry-only catalog,
-  plain multi-band magnitudes and multi-band QFloat magnitudes with errors.
-- **Preserve explanatory content while editing.** Before removing or merging an
-  example, identify the behavior it teaches and retain that coverage in the
-  revised page. If an extended example moves to another page, retain the basic
-  module example locally and link to the extended treatment. Shorter text is not an
-  improvement if it replaces a useful explanation/example with a terse summary.
-  Moving API declarations to reference pages must not strip module guides of
-  their explanatory prose or examples.
-- **Tutorials must complete multi-step tasks using APIs from several modules together.**
-  Include preparation, the full processing sequence, inspection and a usable
-  result. Tutorials complement simple module examples; do not move all examples
-  out of module guides or substitute disconnected API demonstrations for a
-  complete tutorial workflow.
-- **Add technical detail and references where relevant.** Explain algorithms,
-  equations, estimator assumptions and conventions at the point they help the
-  reader understand the operation. Prefer original articles, scientific
-  references and technical descriptions from widely used software. Verify that
-  each source supports the specific claim, link/cite it near that explanation,
-  and distinguish the implemented Astropop behavior from the source's method.
-  A bibliography or an external link alone does not explain our API.
+## Structure, docstrings, and Sphinx contracts
 
-## Structure and contracts
-
-Annotations are the source of parameter and return types. For annotated
-callables, omit duplicate types from NumPy-style docstring fields; retain
-parameter/return names, behavior, units, shapes, defaults, errors and explicit
-strategy explanations. Configure Sphinx to render annotation-derived types,
-rather than hiding annotations or maintaining a second type definition. Render
-annotation-derived types beside parameter/return descriptions. With this
-project's NumPyDoc layout, use the configured ``sphinx_autodoc_typehints``
-extension and verify the rendered fields with ``check_docs.py --html``;
-types appearing only in a signature do not satisfy this requirement.
-Use the shared `ImageLike` contract for 2D pixel-array inputs, including masks
-and flag maps, instead of generic `ArrayLike`. Explain `(rows, columns)` and
-operation-specific shape/dtype restrictions. Keep scalar uncertainty alternatives
-explicit. `ImageInput` additionally covers frame/FITS/path conversion inputs;
-coordinate vectors and image stacks are different contracts. NumPy array
-outputs can retain concrete `NDArray` types and guaranteed dtypes. Do not claim
-that the alias enforces dimensionality statically or at runtime.
-
-Use `docs/getting_started/` for installation, first steps and example setup;
-`docs/tutorials/` for complete multi-module workflows grouped beneath real
-subsection landing pages; `docs/modules/` for explanatory module chapters with
-integrated Reference/API; `docs/development/` for contributor guidance; and
-`docs/project/` for migration, citation and license information. Do not restore
-parallel task-guide, concepts and API-reference trees. Place technical concepts
-with the module that owns their contract. Delete obsolete source paths after
-moving their content and update internal links, downloads and helper registries.
-Do not leave orphan pages, redirect stubs or compatibility-anchor placeholders.
-
-Each module chapter introduces its subject, gives simple examples, explains
-functions/classes and relevant scientific details, and contains Reference/API
-summaries. Individual symbol pages remain generated under `docs/api/`; merging
-API ownership does not require putting every signature on one giant page.
-
-Tutorial groups cover CCD reduction, photometric measurements, astrometry and
-catalogs, dual-beam polarimetry, and diagnostics/data handling. Their landing
-pages must describe prerequisites, inputs, outputs, dependencies and offline,
-network or external-program requirements. Keep half/quarter-wave workflows
-independent and preserve cross-module process coverage.
-
-Consult [documentation maintenance](../../../docs/development/documentation.rst)
-for the maintained structure and validation policy.
-
-Keep each indexed API declaration in one place. Generated `docs/api/` pages
-remain generated; do not edit or commit them. Validate the current canonical
-source pages and their built HTML with `check_docs.py --html`. Use a clean output
-directory after moves so obsolete HTML cannot mask broken links. Hosting redirects
-are separate from the maintained source tree; do not create orphan files for them.
-
-For parameters with named strategies, explain every literal string explicitly:
-for example, ``'or'`` combines bits by OR, ``'and'`` keeps common bits, and
-``'no_merge'`` produces zero flags. Do not leave readers to infer which behavior
-matches which name from their order in a sentence.
+- **Avoid duplicating types.** Annotations are the source of parameter/return types (`sphinx_autodoc_typehints` renders them into NumPyDoc fields; verify with `check_docs.py --html`). Omit duplicate types in NumPy-style docstrings, but retain parameter/return names, units, shapes, defaults, and errors. See `astropop-typing` for alias rules (`ImageLike`, `ImageInput`, etc.).
+- **Explain named strategies explicitly.** Document every literal string choice (e.g., `'or'` combines bits by OR, `'and'` keeps common bits, `'no_merge'` produces zero flags).
+- **Sphinx nitpicky & docutils hygiene (`nitpicky = True`, `-W`):**
+  - Single backticks (`` `name` ``) in docstrings resolve as `:py:obj:` targets. Use double backticks (```` ``...`` ````) for non-API signatures (e.g., `` ``_compute_transform(...)`` ``) and external packages absent from `intersphinx_mapping` (e.g., `` ``astroscrappy`` ``).
+  - Always leave a blank line before nested bullet lists inside `Parameters`/`Returns` descriptions to avoid docutils `Block quote ends without a blank line` warnings.
+  - Do not add self-referential `:doc:` links inside a page's own diagnostic table.
+  - Preserve existing CRLF line endings in source files that use them (e.g., `astropop/image/register.py`, `astropop/polarimetry/__init__.py`).
+- **Canonical layout:** Use `docs/getting_started/`, `docs/tutorials/` (grouped under real subsection landing pages listing prerequisites, inputs, outputs, and external/network requirements), `docs/modules/` (explanatory guide + integrated `Reference/API`), `docs/development/`, and `docs/project/`. Keep one indexed declaration per symbol; never edit or commit generated `docs/api/` files. Consult [documentation maintenance](../../../docs/development/documentation.rst).
 
 ## Examples and scientific behavior
 
@@ -191,9 +102,10 @@ python -m sphinx -b html -E -a -n -W --keep-going docs /tmp/astropop-docs-build
 python docs/development/check_docs.py --html /tmp/astropop-docs-build
 ```
 
-When moving tutorial sources, update SOURCE_PAGES in tutorial_notebooks.py,
-the bundle source copying, figure replay, pytest fixtures and notebook links
-together. Execute both sequential and independent notebook modes.
+When moving tutorial sources, update `SOURCE_PAGES` in
+`docs/_ext/tutorial_notebooks.py`, the bundle source copying, figure replay,
+pytest fixtures, and notebook links together. Execute both sequential and
+independent notebook modes.
 
 The notebook check validates schema, code syntax and stored errors without
 execution. `--inventory` lists authored-example validation modes. Use a fresh

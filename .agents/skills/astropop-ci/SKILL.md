@@ -21,11 +21,11 @@ Typical checks, adjusted to the installed tooling and changed files:
 ```sh
 python -m pytest tests/test_affected_module.py
 python -m pytest tests docs --remote-data=none --cov=astropop --cov-report=term-missing
-python -m ruff check astropop tests
+python -m pycodestyle astropop tests
 git diff --check
 ```
 
-The first path is a placeholder for the actual test module. If Ruff is not configured/installed in this checkout, inspect the repository's lint configuration first.
+The first path is a placeholder for the actual test module. `pyproject.toml` configures `[tool.pycodestyle]` (`max-line-length = 120`); check whether `pycodestyle` is installed in the target environment before running it.
 
 ## Documentation CI
 
