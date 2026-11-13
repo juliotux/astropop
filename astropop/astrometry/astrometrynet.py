@@ -102,13 +102,13 @@ solve_field_params = {
         _center_help
     ),
     'radius': (
-        'Angle or float degrees> ',
+        '<Angle or float degrees>',
         _center_help
     ),
     'plate-scale': (
         '<arcsec/pix>',
         'guess pixel scale in arcsec/pix. Alternative to scale-low, scale-high'
-        ' and scale-unit'
+        ' and scale-units'
     ),
     'scale-tolerance': (
         '<float>',
@@ -124,7 +124,7 @@ solve_field_params = {
     ),
     'scale-units': (
         '<units>',
-        'in what units are the lower and upper bounds? Coices are:'
+        'in what units are the lower and upper bounds? Choices are: '
         '``degwidth``, ``degw``, ``dw`` for width of the image, '
         'in degrees (default); ``arcminwidth``, ``amw``, ``aw`` for width'
         ' of the image, in arcminutes; ``arcsecperpix``, ``app`` for '
@@ -139,17 +139,17 @@ solve_field_params = {
     ),
     'objs': (
         '<int>',
-        'cut the source list to have this many items (after  sorting, '
+        'cut the source list to have this many items (after sorting, '
         'if applicable).'
     ),
     'cpulimit': (
         '<int seconds>',
-        'give up solving after the specified number of  seconds of CPU time'
+        'give up solving after the specified number of seconds of CPU time'
     ),
     'resort': (
         None,
-        'sort the star brightnesses by background-subtracted  flux; the '
-        'default is to sort using acompromise between background-subtracted '
+        'sort the star brightnesses by background-subtracted flux; the '
+        'default is to sort using a compromise between background-subtracted '
         'and non-background-subtracted flux'
     ),
     'fits-image': (
@@ -210,7 +210,7 @@ solve_field_params = {
     ),
     'no-remove-lines': (
         None,
-        "don't remove horizontal and vertical overdensities of  sources."
+        "don't remove horizontal and vertical overdensities of sources."
     ),
     'uniformize': (
         '<int>',
@@ -512,6 +512,13 @@ class AstrometrySolver():
     Index installation and Astrometry.net's own configuration are external
     setup steps. This wrapper has no config or config_file constructor option
     and does not synthesize astrometry.cfg files from arbitrary parameters.
+
+    References
+    ----------
+    .. [1] Lang, D., Hogg, D. W., Mierle, K., Blanton, M., & Roweis, S.
+       (2010), "Astrometry.net: Blind Astrometric Calibration of Arbitrary
+       Astronomical Images", The Astronomical Journal, 139(5), 1782,
+       :doi:`10.1088/0004-6256/139/5/1782`, :bibcode:`2010AJ....139.1782L`.
     """
 
     def __init__(
@@ -550,6 +557,7 @@ class AstrometrySolver():
             Dictionary of ``solve-field`` options. See
             `~astropop.astrometry.astrometrynet.get_options_help` for all
             available options. The most useful are:
+
             - center or ra and dec: field center
             - radius: maximum search radius
             - scale-low and scale-high: bounds in the specified scale-units
@@ -797,9 +805,11 @@ def solve_astrometry_xy(
         Dictionary of ``solve-field`` options. See
         `~astropop.astrometry.astrometrynet.get_options_help` for all
         available options. The most useful are:
+
         - center or ra and dec: field center
         - radius: maximum search radius
-        - scale: pixel scale in arcsec/pixel
+        - plate-scale: guess pixel scale in arcsec/pix (or scale-low,
+          scale-high and scale-units)
         - tweak-order: SIP order to fit
         - index-dir: path to index files
     command
@@ -840,9 +850,11 @@ def solve_astrometry_framedata(
         Dictionary of ``solve-field`` options. See
         `~astropop.astrometry.astrometrynet.get_options_help` for all
         available options. The most useful are:
+
         - center or ra and dec: field center
         - radius: maximum search radius
-        - scale: pixel scale in arcsec/pixel
+        - plate-scale: guess pixel scale in arcsec/pix (or scale-low,
+          scale-high and scale-units)
         - tweak-order: SIP order to fit
         - index-dir: path to index files
     command
@@ -851,7 +863,7 @@ def solve_astrometry_framedata(
     Returns
     -------
     result
-        Astrometric solution ot the field.
+        Astrometric solution of the field.
     """
     f = NamedTemporaryFile(suffix='.fits')
     frame.write(f.name, no_fits_standard_units=True)
@@ -876,9 +888,11 @@ def solve_astrometry_image(
         Dictionary of ``solve-field`` options. See
         `~astropop.astrometry.astrometrynet.get_options_help` for all
         available options. The most useful are:
+
         - center or ra and dec: field center
         - radius: maximum search radius
-        - scale: pixel scale in arcsec/pixel
+        - plate-scale: guess pixel scale in arcsec/pix (or scale-low,
+          scale-high and scale-units)
         - tweak-order: SIP order to fit
         - index-dir: path to index files
     command
@@ -887,7 +901,7 @@ def solve_astrometry_image(
     Returns
     -------
     result
-        Astrometric solution ot the field.
+        Astrometric solution of the field.
     """
     options = options or {}
     solver = AstrometrySolver(solve_field=command)
@@ -910,9 +924,11 @@ def solve_astrometry_hdu(
         Dictionary of ``solve-field`` options. See
         `~astropop.astrometry.astrometrynet.get_options_help` for all
         available options. The most useful are:
+
         - center or ra and dec: field center
         - radius: maximum search radius
-        - scale: pixel scale in arcsec/pixel
+        - plate-scale: guess pixel scale in arcsec/pix (or scale-low,
+          scale-high and scale-units)
         - tweak-order: SIP order to fit
         - index-dir: path to index files
     command
@@ -921,7 +937,7 @@ def solve_astrometry_hdu(
     Returns
     -------
     result
-        Astrometric solution ot the field.
+        Astrometric solution of the field.
     """
     options = options or {}
     hdu.header, _ = extract_header_wcs(hdu.header)

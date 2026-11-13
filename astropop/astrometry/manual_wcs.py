@@ -67,6 +67,13 @@ def wcs_from_coords(
     reference sources, particularly far from CRPIX. Astropy's high-level
     pixel methods use zero-based coordinates even though CRPIX is one-based.
 
+    References
+    ----------
+    .. [1] Calabretta, M. R., & Greisen, E. W. (2002), "Representations of
+       celestial coordinates in FITS", Astronomy & Astrophysics, 395,
+       1077-1122, :doi:`10.1051/0004-6361:20021327`,
+       :bibcode:`2002A&A...395.1077C`.
+
     Examples
     --------
     >>> from astropop.astrometry import wcs_from_coords
