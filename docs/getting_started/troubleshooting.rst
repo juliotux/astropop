@@ -22,6 +22,11 @@ numerical tolerances just to make a failing check pass.
         and solver output.
       - Install the external program/indexes and choose applicable hints;
         pip does not install them. See :doc:`../modules/astrometry/index`.
+    * - Registration, masks, or uncertainties behave unexpectedly
+      - Inspect per-stage quality flags, registration residuals, and optional
+        array settings.
+      - Run the focused recipes in :doc:`../tutorials/diagnostics/index` to
+        isolate registration drift, flag clearing, and memory/cache behavior.
 
 When reporting a suspected bug, include a tiny reproducible input or synthetic
 example, expected versus actual result, version information and full traceback.

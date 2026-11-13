@@ -13,6 +13,7 @@ The main dependencies of |astropop| are:
 - Astropy 7.0 or newer
 - SciPy 1.13 or newer
 - Photutils 3.0 or newer
+- DBasTable 0.6 or newer
 
 The complete runtime dependency list and optional extras are declared in
 ``pyproject.toml``; pip installs the required Python packages automatically.

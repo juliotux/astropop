@@ -11,13 +11,10 @@ version-qualified record of changes.
 Unreleased changes after 0.9.4
 ------------------------------
 
-The following contracts are present in this development tree after the
-``0.9.4`` tag. In particular, that tag did not yet contain ``astropop.config``;
-the optional-array policy was introduced by commit ``47997fb`` and unified
-for image reductions by ``c77d1a0``. These are source-history boundaries, not
-a new published release number.
+The following changes apply after the ``0.9.4`` release:
 
-* Optional arrays are configured through class attributes on ``AstropopConfig``.
+* Optional arrays are configured through class attributes on ``AstropopConfig``
+  (introduced after ``0.9.4``).
   Set ``FRAMEDATA_DISABLE_UNCERTAINTY`` before constructing/loading frames to omit
   stored errors and skip image uncertainty calculation. There is no separate
   arithmetic-only uncertainty switch. Set ``FRAMEDATA_DISABLE_FLAGS`` separately
@@ -33,10 +30,9 @@ a new published release number.
   calculations may promote. Code expecting integer accumulators to wrap should
   instead use the documented numerical contract. See
   :doc:`../modules/image/imcombine`.
-* This checkout's minimum dependencies are described in :doc:`../getting_started/installation`
-  and ``pyproject.toml``. Do not copy their bounds to older releases without
-  checking those releases' own metadata. An environment with prerelease
-  dependencies is a separate compatibility test, not a supported-version proof.
+* Minimum dependency versions for this branch are listed in
+  :doc:`../getting_started/installation` and ``pyproject.toml``. Check the
+  metadata of the target release when pinning older versions.
 
 For example, migrate an application-specific “skip arithmetic errors” setting
 to a process policy before any input is read::

@@ -1,9 +1,6 @@
 First steps with FrameData
 ==========================
 
-Continue with :doc:`../tutorials/ccd_reduction/index` for a complete offline
-FITS-to-photometry example after this first calculation.
-
 Check which installation the interpreter imports, especially when using a
 notebook kernel (the version depends on your installation)::
 
@@ -36,7 +33,10 @@ arithmetic operators on FrameData::
      [4. 4. 4. 4.]
      [4. 4. 4. 4.]]
 
-Use ``read_framedata('image.fits')`` for existing files. Set optional-array
+Use :func:`~astropop.framedata.read_framedata` for existing files (for example,
+``read_framedata('image.fits')``). Set optional-array
 configuration **before loading or creating frames** when memory savings are
-required; see :ref:`optional-frame-arrays`. Continue with :doc:`../tutorials/index`
-for complete workflows or :doc:`../modules/index` for module explanations and simple API examples.
+required; see :ref:`optional-frame-arrays`. Continue with
+:doc:`../tutorials/ccd_reduction/index` for a complete offline
+FITS-to-photometry example, :doc:`../tutorials/index` for all workflows, or
+:doc:`../modules/index` for module explanations and API references.

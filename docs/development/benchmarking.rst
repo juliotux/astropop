@@ -1,5 +1,5 @@
 Performance measurements
-------------------------
+========================
 
 Iterate over science products and write each result before processing the next.
 For measurements, record input count, image shape, dtype, optional-array policy,

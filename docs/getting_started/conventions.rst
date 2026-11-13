@@ -8,9 +8,9 @@ NumPy images have shape ``(n_rows, n_columns)`` and are indexed ``data[y, x]``.
 Rows correspond to y; columns correspond to x. Astropop source detections,
 aperture positions, and Astropy high-level WCS pixel coordinates use ``(x, y)``
 ordering. These interfaces start both axes at zero at the center of the first
-pixel; the FITS-oriented helpers described below are exceptions. Its boundaries are at
-``-0.5`` and ``+0.5``; an integer array index selects that pixel's value, not a
-geometric corner::
+pixel; the FITS-oriented helpers described below are exceptions. The first
+pixel's boundaries are at ``-0.5`` and ``+0.5``; an integer array index selects
+that pixel's value, not a geometric corner::
 
     >>> import numpy as np
 
@@ -25,8 +25,9 @@ geometric corner::
     >>> print('image[2, 4]:', image[2, 4])
     image[2, 4]: 1.0
 
-``np.indices`` returns ``(y_grid, x_grid)``. Astropop's ``iraf_indices`` helper
-instead returns ``(x_grid, y_grid)``, despite using the same zero-based centers.
+``np.indices`` returns ``(y_grid, x_grid)``. Astropop's
+:func:`~astropop.math.array.iraf_indices` helper instead returns
+``(x_grid, y_grid)``, despite using the same zero-based centers.
 Python slices remain stop-exclusive, so ``data[1:3, 2:5]`` selects two rows and
 three columns.
 
@@ -45,8 +46,8 @@ WCS origins
 Astropy's high-level ``pixel_to_world`` and ``world_to_pixel`` interfaces use
 zero-based ``(x, y)`` pixel centers. The lower-level ``all_pix2world`` and
 ``all_world2pix`` methods require an explicit origin: ``0`` means zero-based
-coordinates, while ``1`` means FITS one-based coordinates. FITS header
-``CRPIX`` values use the one-based convention::
+coordinates, while ``1`` means FITS one-based coordinates [1]_. FITS header
+``CRPIX`` values use the one-based WCS convention [2]_::
 
     >>> from astropy.wcs import WCS
 
@@ -145,3 +146,15 @@ together rather than applying a full-image WCS to unadjusted cutout positions.
     axes[1].add_patch(Rectangle((2.5, 1.5), 3, 2, fill=False, ec='C3', lw=2))
     axes[2].set_xlabel('Column x\nFull-image (2, 1) becomes crop (0, 0)',
                        fontsize=9)
+
+
+References
+----------
+
+.. [1] Pence, W. D., Chiappetti, L., Page, C. G., Shaw, R. A., & Stobie, E.
+   (2010), "Definition of the Flexible Image Transport System (FITS), version
+   3.0", Astronomy & Astrophysics, 524, A42,
+   :doi:`10.1051/0004-6361/201015362`, :bibcode:`2010A&A...524A..42P`.
+.. [2] Greisen, E. W., & Calabretta, M. R. (2002), "Representations of world
+   coordinates in FITS", Astronomy & Astrophysics, 395, 1061-1075,
+   :doi:`10.1051/0004-6361:20021326`, :bibcode:`2002A&A...395.1061G`.
