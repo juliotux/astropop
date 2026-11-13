@@ -31,17 +31,12 @@ def cosmics_lacosmic(
     inplace: bool=False,
     **lacosmic_kwargs: _t.Any,
 ) -> FrameData:
-    """
-    Remove cosmic rays with LAcosmic. From astroscrappy package.
+    """Remove cosmic rays with L.A.Cosmic (from ``astroscrappy``) [1]_.
 
     Notes
     -----
-    * Detailed information about the Laplacian Cosmic Ray Identification method
-      can be found on Dokkum,P.G. (2001) - PASP 113, 1420 (2001)
-      https://arxiv.org/pdf/astro-ph/0108003.pdf.
-
     * If ``frame`` is not a `~astropop.framedata.FrameData` instance,
-      inplies in ``inplace=False``, and a new `~astropop.framedata.FrameData`
+      ``inplace=False`` is implied and a new `~astropop.framedata.FrameData`
       instance will be created.
 
     Parameters
@@ -51,15 +46,22 @@ def cosmics_lacosmic(
     inplace
         If True, the operations will be performed inplace in the ``frame``.
     **lacosmic_kwargs
-        Options forwarded to astroscrappy.detect_cosmics, including gain,
-        readnoise, rejection thresholds and iteration count. Existing FrameData
-        masks are not forwarded automatically; supply inmask explicitly if needed.
+        Options forwarded to ``astroscrappy.detect_cosmics``, including ``gain``,
+        ``readnoise``, rejection thresholds and iteration count. Existing
+        `~astropop.framedata.FrameData` masks are not forwarded automatically;
+        supply ``inmask`` explicitly if needed.
 
     Returns
     -------
     result
-        New cosmic-rays corrected `~astropop.framedata.FrameData` instance if not ``inplace``,
-        else the ``image`` `~astropop.framedata.FrameData` instance.
+        New cosmic-ray-corrected `~astropop.framedata.FrameData` instance if
+        not ``inplace``, else the modified ``frame``
+        `~astropop.framedata.FrameData` instance.
+
+    References
+    ----------
+    .. [1] van Dokkum, P. G. (2001), PASP, 113, 1420,
+       :doi:`10.1086/323894`, :bibcode:`2001PASP..113.1420V`.
 
     Examples
     --------
@@ -102,14 +104,14 @@ def gain_correct(
     * The gain is implemented as a multiplier of the original image.
 
     * If ``image`` is not a `~astropop.framedata.FrameData` instance,
-      inplies in ``inplace=False``, and a new `~astropop.framedata.FrameData`
+      ``inplace=False`` is implied and a new `~astropop.framedata.FrameData`
       instance will be created.
 
     Parameters
     ----------
     image
         Values to perform the operation. `~astropy.units.Quantity`, numerical
-        values and `~astropy.nddata.CCDData` are also suported.
+        values and `~astropy.nddata.CCDData` are also supported.
     gain
         Gain to be applied on the image numerical values.
     inplace
@@ -118,8 +120,9 @@ def gain_correct(
     Returns
     -------
     result
-        New gain corrected `~astropop.framedata.FrameData` instance if not ``inplace``, else the
-        ``image`` `~astropop.framedata.FrameData` instance.
+        New gain-corrected `~astropop.framedata.FrameData` instance if not
+        ``inplace``, else the ``image`` `~astropop.framedata.FrameData`
+        instance.
 
     Examples
     --------
@@ -158,14 +161,14 @@ def subtract_bias(
       must be done previously.
 
     * If ``image`` is not a `~astropop.framedata.FrameData` instance,
-      inplies in ``inplace=False``, and a new `~astropop.framedata.FrameData`
+      ``inplace=False`` is implied and a new `~astropop.framedata.FrameData`
       instance will be created.
 
     Parameters
     ----------
     image
         Image to perform the bias correction. `~astropy.units.Quantity`,
-        numerical values and `~astropy.nddata.CCDData` are also suported.
+        numerical values and `~astropy.nddata.CCDData` are also supported.
     master_bias
         Master bias image to be subtracted from the ``image``.
     inplace
@@ -174,8 +177,9 @@ def subtract_bias(
     Returns
     -------
     result
-        New bias corrrected `~astropop.framedata.FrameData` instance if ``inplace``, else the
-        ``image`` `~astropop.framedata.FrameData` instance.
+        New bias-corrected `~astropop.framedata.FrameData` instance if not
+        ``inplace``, else the ``image`` `~astropop.framedata.FrameData`
+        instance.
 
     Examples
     --------
@@ -215,18 +219,19 @@ def subtract_dark(
       image. The master dark calculation, by handling several dark images,
       must be done previously.
 
-    * Different exposure times among dark image and `~astropop.framedata.FrameData` are handled by
-      a multiplying the Master dark image by ``image_exposure/dark_exposure``
+    * Different exposure times between ``master_dark`` and ``image`` are
+      handled by multiplying ``master_dark`` by
+      ``image_exposure / dark_exposure``.
 
     * If ``image`` is not a `~astropop.framedata.FrameData` instance,
-      inplies in ``inplace=False``, and a new `~astropop.framedata.FrameData`
+      ``inplace=False`` is implied and a new `~astropop.framedata.FrameData`
       instance will be created.
 
     Parameters
     ----------
     image
         Image to perform the dark correction. `~astropy.units.Quantity`,
-        numerical values and `~astropy.nddata.CCDData` are also suported.
+        numerical values and `~astropy.nddata.CCDData` are also supported.
     master_dark
         Master dark image to be subtracted from the ``image``.
     dark_exposure
@@ -239,8 +244,9 @@ def subtract_dark(
     Returns
     -------
     result
-        New dark corrrected `~astropop.framedata.FrameData` instance if ``inplace``, else the
-        ``image`` `~astropop.framedata.FrameData` instance.
+        New dark-corrected `~astropop.framedata.FrameData` instance if not
+        ``inplace``, else the ``image`` `~astropop.framedata.FrameData`
+        instance.
 
     Examples
     --------
@@ -290,7 +296,7 @@ def flat_correct(
     ----------
     image
         Image to perform the flat field correction. `~astropy.units.Quantity`,
-        numerical values and `~astropy.nddata.CCDData` are also suported.
+        numerical values and `~astropy.nddata.CCDData` are also supported.
     master_flat
         Master flat field image used as the divisor of the ``image``.
     min_value
@@ -305,8 +311,9 @@ def flat_correct(
     Returns
     -------
     result
-        New flat field corrected `~astropop.framedata.FrameData` instance if ``inplace``, else the
-        ``image`` `~astropop.framedata.FrameData` instance.
+        New flat-field-corrected `~astropop.framedata.FrameData` instance if
+        not ``inplace``, else the ``image`` `~astropop.framedata.FrameData`
+        instance.
 
     Examples
     --------
@@ -357,7 +364,7 @@ def trim_image(
     ----------
     image
         Image to be trimmed. `~astropy.units.Quantity`, numerical values and
-        `~astropy.nddata.CCDData` are also suported.
+        `~astropy.nddata.CCDData` are also supported.
     x_slice, y_slice
         Section to be trimmed in x and y axes.
     inplace

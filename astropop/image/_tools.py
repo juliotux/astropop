@@ -28,22 +28,35 @@ def merge_header(
     headers
         Headers to be merged.
     method
-        ``'only_equal'`` keeps keys present with equal values in all
-        headers. ``'first'`` copies the first header. ``'selected_keys'`` keeps
-        keys named in selected_keys, taking each key's first occurrence.
+        Header-merging strategy. Pass explicitly, as the default placeholder
+        ``'same'`` is not a valid strategy and raises `ValueError`.
+        ``'only_equal'`` keeps keys present with equal values in all headers.
+        ``'first'`` copies the first header. ``'selected_keys'`` keeps keys
+        named in ``selected_keys``, taking each key's first occurrence.
         ``'no_merge'`` returns an empty header.
     selected_keys
-        List of keywords to be merged. Used only if method is
-        'selected_keys'.
+        List of keywords to be merged. Used only if ``method`` is
+        ``'selected_keys'``.
 
     Returns
     -------
     header
         Merged header.
 
+    Raises
+    ------
+    ValueError
+        If ``method`` is not one of ``'first'``, ``'selected_keys'``,
+        ``'no_merge'`` or ``'only_equal'``, or if ``method='selected_keys'``
+        is used with ``selected_keys=None``.
+    TypeError
+        If ``'only_equal'`` or ``'selected_keys'`` is used with a
+        non-`~astropy.io.fits.Header` mapping.
+
     Notes
     -----
-    - All headers must have normalized keywords.
+    - All headers must have normalized keywords; ``'only_equal'`` and
+      ``'selected_keys'`` require `~astropy.io.fits.Header` instances.
 
     Examples
     --------
@@ -73,8 +86,6 @@ def merge_header(
         return headers[0].copy()
 
     first_hdr = headers[0]
-    if method == 'first':
-        return first_hdr.copy()
 
     for hdr in headers:
         hdr, _, _ = _normalize_and_strip_dict(hdr)
@@ -123,6 +134,13 @@ def merge_flag(
     -------
     flag
         Merged flag.
+
+    Raises
+    ------
+    ValueError
+        If ``method`` is not one of ``'or'``, ``'and'`` or ``'no_merge'``.
+    TypeError
+        If the input arrays do not support bitwise operations.
 
     Examples
     --------

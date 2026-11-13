@@ -75,7 +75,21 @@ _keywords = {
 
 
 class _BaseRegister(abc.ABC):
-    """Base class for Registers."""
+    """Base class for image registration estimators.
+
+    Parameters
+    ----------
+    window
+        Optional tuple of two slices ``(rows, columns)`` with unit steps
+        selecting the image region used to estimate the transform.
+        Default: `None` (use the full image).
+
+    Notes
+    -----
+    Subclasses must implement ``_compute_transform(image1, image2, mask1=None,
+    mask2=None)`` and set the class attribute ``_name`` recorded in output
+    frame metadata.
+    """
 
     _name = None
 
@@ -334,50 +348,35 @@ class CrossCorrelationRegister(_BaseRegister):
         Slices follow NumPy bounds and must have unit steps and select a
         non-empty region. The transform is applied to the full image.
         Default: `None` (use the full image).
-    upsample_factor : int, optional
-        Upsampling factor. Images will be registered to within
-        ``1 / upsample_factor`` of a pixel. For example
-        ``upsample_factor == 20`` means the images will be registered
-        within 1/20th of a pixel. Default is 1 (no upsampling).
-        Not used if any of ``reference_mask`` or ``moving_mask`` is not None.
-    space : string, one of "real" or "fourier", optional
-        Defines how the algorithm interprets input data. "real" means
-        data will be FFT'd to compute the correlation, while "fourier"
-        data will bypass FFT of input data. Case insensitive. Not
-        used if any of ``reference_mask`` or ``moving_mask`` is not
-        None.
-    disambiguate : bool
-        The shift returned by this function is only accurate *modulo* the
-        image shape, due to the periodic nature of the Fourier transform. If
-        this parameter is set to ``True``, the *real* space cross-correlation
-        is computed for each possible shift, and the shift with the highest
-        cross-correlation within the overlapping area is returned.
-    return_error : bool, {"always"}, optional
-        Returns error and phase difference if "always" is given. If False, or
-        either ``reference_mask`` or ``moving_mask`` are given, only the shift
-        is returned.
-    overlap_ratio : float, optional
-        Minimum allowed overlap ratio between images. The correlation for
-        translations corresponding with an overlap ratio lower than this
-        threshold will be ignored. A lower ``overlap_ratio`` leads to smaller
-        maximum translation, while a higher ``overlap_ratio`` leads to greater
-        robustness against spurious matches due to small overlap between
-        masked images. Used only if one of ``reference_mask`` or
-        ``moving_mask`` is not None.
+    **kwargs
+        Keyword arguments forwarded to
+        `~skimage.registration.phase_cross_correlation`, such as:
+
+        - ``upsample_factor`` (`int`, optional): Upsampling factor. Images are
+          registered to within ``1 / upsample_factor`` of a pixel (default 1).
+        - ``space`` (`str`, optional): ``"real"`` (default) or ``"fourier"``.
+          Defines how the algorithm interprets input data.
+        - ``disambiguate`` (`bool`, optional): Disambiguate periodic Fourier
+          shifts using real-space cross-correlation in the overlapping area.
+        - ``overlap_ratio`` (`float`, optional): Minimum allowed overlap ratio
+          between images when masks are used by the underlying solver.
 
     Notes
     -----
-    - Due to a bug in the `~skimage.registration.phase_cross_correlation`
-      normalization is automatically disabled.
-    - On older scikit-image versions, ``return_error`` is set to ``'always'``
-      for compatibility with the expected return format.
+    - Due to a bug in `~skimage.registration.phase_cross_correlation`,
+      normalization is automatically disabled on scikit-image >= 0.19.
+    - On older scikit-image versions (<= 0.21), ``return_error`` is set to
+      ``'always'`` for compatibility with the expected return format.
     - Input masks passed to the registration methods are currently ignored
       during transform estimation. Use ``window`` to select a region.
     - A window requires real-space input (``space='real'``).
 
     References
     ----------
-    .. [1] :doi:`10.1364/OL.33.000156`
+    .. [1] Guizar-Sicairos, M., Thurman, S. T., & Fienup, J. R. (2008),
+       "Efficient subpixel image registration algorithms", Optics Letters,
+       33(2), 156, :doi:`10.1364/OL.33.000156`,
+       :bibcode:`2008OptL...33..156G`.
 
     Examples
     --------
@@ -469,7 +468,10 @@ class AsterismRegister(_BaseRegister):
 
     References
     ----------
-    .. [1] :doi:`10.1016/j.ascom.2020.100384`
+    .. [1] Beroiz, M., Cabral, J. B., & Sanchez, B. (2020), "Astroalign: A
+       Python module for astronomical image registration", Astronomy and
+       Computing, 32, 100384, :doi:`10.1016/j.ascom.2020.100384`,
+       :bibcode:`2020A&C....3200384B`.
 
     Examples
     --------
