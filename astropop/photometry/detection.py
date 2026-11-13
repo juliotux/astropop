@@ -205,7 +205,7 @@ def daofind(
     exclude_border: bool=True,
     positions: _npt.ArrayLike | None=None,
 ) -> Table:
-    """Find sources using DAOfind algorithm.
+    """Find sources using the DAOFIND algorithm [1]_.
 
     Parameters
     ----------
