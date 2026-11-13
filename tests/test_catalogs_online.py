@@ -882,9 +882,9 @@ class Test_VSXVizierCatalog:
         assert_equal(s.ra_dec_list().shape, (len(s), 2))
 
         # since no filters are available
-        with pytest.raises(ValueError, match=' no photometic information.'):
+        with pytest.raises(ValueError, match=' no photometric information.'):
             s.magnitude('V')
-        with pytest.raises(ValueError, match=' no photometic information.'):
+        with pytest.raises(ValueError, match=' no photometric information.'):
             s.mag_list('V')
 
     def test_vsx_getting_ids(self):
@@ -896,7 +896,7 @@ class Test_VSXVizierCatalog:
     def test_vsx_help(self):
         help = vizier.vsx('RMC 40', '10 arcsec').help()
         assert_equal(help[:3], 'vsx')
-        assert_in("This catalog has no photometric informations.", help)
+        assert_in("This catalog has no photometric information.", help)
 
     def test_vsx_properties(self):
         s = vizier.vsx('RMC 40', '10 arcsec')
