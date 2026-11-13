@@ -21,7 +21,24 @@ def xy2r(
     xc: float,
     yc: float,
 ) -> tuple[_npt.NDArray, _npt.NDArray]:
-    """Convert (x, y) values to distance of a (xc, yc) position.
+    """Convert ``(x, y)`` coordinates to radial distances from ``(xc, yc)``.
+
+    Parameters
+    ----------
+    x, y
+        Pixel coordinate arrays matching ``data``.
+    data
+        Pixel values associated with ``(x, y)``.
+    xc, yc
+        Reference center coordinates in the same coordinate convention as
+        ``x`` and ``y``.
+
+    Returns
+    -------
+    r
+        Flattened 1D array of Euclidean radial distances from ``(xc, yc)``.
+    values
+        Flattened 1D array of ``data`` values in matching element order.
 
     Examples
     --------
@@ -43,7 +60,33 @@ def trim_array(
     indices: tuple[_npt.NDArray, _npt.NDArray] | _npt.NDArray | None=None,
     origin: int=0,
 ) -> tuple[_npt.NDArray, float, float] | tuple[_npt.NDArray, _npt.NDArray, _npt.NDArray]:
-    """Trim a numpy array around a position.
+    """Trim a 2D NumPy array around a ``(x, y)`` position.
+
+    Parameters
+    ----------
+    data
+        2D array to slice.
+    box_size
+        Cutout size in pixels; half-width ``box_size / 2`` is applied on each
+        side of ``position`` and clipped to the array bounds.
+    position
+        Center ``(x, y)`` coordinate.
+    indices
+        Optional ``(y_indices, x_indices)`` index grid (such as
+        ``np.indices(data.shape)``). When provided, the sliced ``x`` and ``y``
+        index arrays are returned instead of the shifted center coordinates.
+    origin
+        Coordinate offset added to ``position`` before slicing (for example,
+        ``-1`` to convert 1-based coordinates to 0-based). Default is 0.
+
+    Returns
+    -------
+    cutout
+        2D cutout sliced from ``data``.
+    x_out, y_out
+        Center coordinates shifted to the cutout origin when ``indices`` is
+        `None`, or sliced ``x`` and ``y`` index arrays when ``indices`` is
+        supplied.
 
     Examples
     --------
@@ -79,7 +122,17 @@ def trim_array(
 
 
 def all_equal(data: _npt.NDArray) -> np.bool_:
-    """Check if all elements of an array are equal.
+    """Check if all elements of a non-empty array are equal to its first element.
+
+    Parameters
+    ----------
+    data
+        Non-empty NumPy array to inspect.
+
+    Returns
+    -------
+    equal
+        `True` if every element equals ``data.ravel()[0]``, `False` otherwise.
 
     Examples
     --------
@@ -96,9 +149,18 @@ def all_equal(data: _npt.NDArray) -> np.bool_:
 def iraf_indices(
     data: _npt.NDArray,
 ) -> tuple[_npt.NDArray[np.int_], _npt.NDArray[np.int_]]:
-    """Create (x, y) index arrays from a data matrix using IRAF convention.
+    """Create zero-based ``(x, y)`` pixel-center index arrays for ``data``.
 
-    Iraf convention means (0, 0) on the center of bottom-left pixel.
+    Parameters
+    ----------
+    data
+        2D array whose shape defines the output coordinate grids.
+
+    Returns
+    -------
+    x, y
+        Integer column (``x``) and row (``y``) index arrays matching
+        ``data.shape``, with ``(0, 0)`` at the center of the bottom-left pixel.
 
     Examples
     --------

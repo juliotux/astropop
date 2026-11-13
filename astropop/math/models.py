@@ -21,7 +21,12 @@ SQRT_TWO_PI = np.sqrt(TWO_PI)
 
 
 class MoffatEquations:
-    """Moffat equations and utilities.
+    """Moffat profile equations and utilities [1]_.
+
+    References
+    ----------
+    .. [1] Moffat, A. F. J. (1969), Astronomy and Astrophysics, 3, 455,
+       :bibcode:`1969A&A.....3..455M`.
 
     Examples
     --------
@@ -334,7 +339,7 @@ class PSFMoffatRadial(Fittable1DModel):
 
 
 class GaussianEquations:
-    """Gaussian equantions and utilities.
+    """Gaussian equations and utilities.
 
     Examples
     --------
@@ -439,10 +444,12 @@ class GaussianEquations:
             X and Y coordinates to evaluate.
         x0, y0
             Center coordinates of the model.
-        sigma_x, sigma_y
-            Gaussian standard deviation parameters.
         flux
             Total integrated flux parameter.
+        sigma_x, sigma_y
+            Gaussian standard deviation parameters.
+        theta
+            Rotation angle of the Gaussian in degrees.
         sky
             Sky level parameter.
 

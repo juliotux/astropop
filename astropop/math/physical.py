@@ -29,7 +29,7 @@ _F = _t.TypeVar('_F', bound=_t.Callable[..., object])
 _R = _t.TypeVar('_R')
 
 __all__ = ['unit_property', 'QFloat', 'qfloat', 'units', 'UnitsError',
-           'equal_within_errors', 'UnitsError']
+           'equal_within_errors']
 
 
 HANDLED_AFUNCS = {}
@@ -63,9 +63,13 @@ def convert_to_qfloat(value: _QuantityInput) -> QFloat:
     -----
     - The ``unit`` is extracted from a ``unit`` attribute in the number.
       If this attribute is not present, the number is considered dimensionless.
-    - Compilant classes now are:
-        * Python standard numbers;
-        * Numpy simple arrays.
+    - Compliant inputs include:
+        * Python standard real numbers;
+        * NumPy arrays, lists and tuples of real numbers;
+        * `~astropy.units.Quantity` and `~astropop.framedata.FrameData`
+          instances;
+        * `~astropy.units.UnitBase` and unit strings (converted to ``1.0``
+          with zero uncertainty in that unit).
     """
     # Not change if value is already a qfloat
     if isinstance(value, QFloat):
@@ -98,7 +102,7 @@ def convert_to_qfloat(value: _QuantityInput) -> QFloat:
 
     # TODO: astropy NDData support?
 
-    raise ValueError(f'Value {value} is not QFloat compilant.')
+    raise ValueError(f'Value {value} is not QFloat compliant.')
 
 
 def require_qfloat(func: _t.Callable[..., _R]) -> _t.Callable[..., _R]:
@@ -222,10 +226,10 @@ def equal_within_errors(
 
     Returns
     -------
-    bool
-        `True` if the numbers are equal within the uncertainties,
-        (the difference is smaller then the sum of errors). `False`
-        if they are different.
+    equal
+        `True` if the numbers are equal within the uncertainties
+        (the difference is smaller than or equal to the sum of errors).
+        `False` if they are different.
 
     Notes
     -----
@@ -307,9 +311,10 @@ class QFloat():
 
     Notes
     -----
-    - This class don't support memmapping. Is intended to be in memory ops.
+    - This class does not support memmapping and is intended for in-memory
+      operations.
     - Units are handled by `~astropy.units`.
-    - Math operations cares about units and uncertainties.
+    - Math operations propagate units and uncertainties.
 
     Examples
     --------
@@ -515,8 +520,8 @@ class QFloat():
 
         Parameters
         ----------
-        - unit: string or `~astropy.units.UnitBase`
-            Unit to converto to.
+        unit
+            Target unit to convert to.
 
         Returns
         -------
@@ -603,18 +608,16 @@ class QFloat():
 
         Parameters
         ----------
-        function : callable
+        ufunc
             Ufunc object that was called.
         method
             String indicating which Ufunc method was called
             (``__call__``, ``reduce``, ``reduceat``, ``accumulate``,
             ``outer`` or ``inner``).
         inputs
-            A tuple of the input arguments to the ``ufunc``.
+            Input arguments to the ``ufunc``.
         kwargs
-            A dictionary containing the optional input arguments of the
-            ``ufunc``. If given, any out arguments, both positional and
-            keyword, are passed as a ``tuple`` in kwargs.
+            Optional keyword arguments of the ``ufunc``.
 
         Returns
         -------
