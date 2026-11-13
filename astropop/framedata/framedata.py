@@ -43,7 +43,7 @@ def shape_consistency(
     mask: _ImageLike | None=None,
     flags: _ImageLike | None=None,
 ) -> tuple[_ImageLike | None, _ImageLike | None, _ImageLike | None, _ImageLike | None]:
-    """Check shape consistency across `data`, `uncertaitny` and `mask`."""
+    """Check shape consistency across ``data``, ``uncertainty``, ``mask`` and ``flags``."""
     dshape = np.shape(data)
 
     def _check(
@@ -227,10 +227,10 @@ class FrameData:
     flags
         Pixel flags matching the image shape. See `PixelMaskFlags` for values.
         Stored as uint8; defaults to zeros unless flag storage is disabled.
-    wcs : `~astropy.wcs.WCS` or `None` (optional)
+    wcs : `~astropy.wcs.WCS` or `None`, optional
         World Coordinate System of the image. If meta or header keys already
         contain WCS information, an error will be raised.
-    meta, header : dict or astropy.io.fits.Header, optional
+    meta, header : dict or `~astropy.io.fits.Header`, optional
         Metadata (header) of the frame. Only one accepted. If both are passed,
         error will be raised.
     cache_folder
@@ -387,7 +387,7 @@ class FrameData:
             else:
                 hdr = fits.Header()
         except Exception as e:
-            raise ValueError('meta or header must be compilant with FITS '
+            raise ValueError('meta or header must be compliant with FITS '
                              'standard. Got error when tried to convert to '
                              f'fits.Header: {e}')
 
@@ -416,7 +416,7 @@ class FrameData:
 
     @property
     def dtype(self) -> np.dtype:
-        """Get the dta type of the data. ``FrameData.data.dtype``."""
+        """Get the data type of the data. ``FrameData.data.dtype``."""
         return self._data.dtype
 
     def astype(self, dtype: _npt.DTypeLike) -> FrameData:
@@ -671,16 +671,18 @@ class FrameData:
         self,
         flags: PixelMaskFlags | _t.Sequence[PixelMaskFlags],
     ) -> _npt.NDArray[np.bool_] | None:
-        """Get a mask pixels with an specific flag.
+        """Get a boolean mask of pixels matching any of the specified flags.
 
         Parameters
         ----------
         flags
+            Single `PixelMaskFlags` member (or composite flag) or sequence of
+            flags to match.
 
         Returns
         -------
         mask
-            True for masked pixels; None when flags are absent or disabled.
+            True for matching pixels; None when flags are absent or disabled.
         """
         pixel_flags = self.flags
         if pixel_flags is None:
@@ -709,10 +711,10 @@ class FrameData:
 
         Parameters
         ----------
-        filename
-            Custom memmap file name.
         cache_folder
             Custom folder to cache data.
+        filename
+            Custom memmap file name.
         """
         # early return for already memmapped
         if self._memmapping:
@@ -861,13 +863,13 @@ class FrameData:
         return self._data.min() * self.unit
 
     def max(self) -> _NumberArray | u.Quantity:
-        """Compute minimum value of the data."""
+        """Compute maximum value of the data."""
         if self._unit is None:
             return self._data.max()
         return self._data.max() * self.unit
 
     def statistics(self) -> dict[str, _NumberArray | u.Quantity]:
-        """Compute general statistics ofthe image."""
+        """Compute general statistics of the image."""
         return {'min': self.min(),
                 'max': self.max(),
                 'mean': self.mean(),
@@ -948,14 +950,13 @@ class FrameData:
             Name of the file to write.
         overwrite
             If True, overwrite the file if it exists.
-        wcs_relax: `bool`, optional.
-            Allow non-standard WCS keys.
-            Default: `True`
         no_fits_standard_units
             Allow Astropy-compatible unit strings instead of requiring
             FITS-standard unit formatting.
             Default: `True`
         **kwargs
+            wcs_relax: bool, optional
+                Allow non-standard WCS keys (default: `True`).
             hdu_uncertainty: string, optional
                 Standard-deviation extension name (default: ``UNCERT``).
                 Set to None to omit this extension.

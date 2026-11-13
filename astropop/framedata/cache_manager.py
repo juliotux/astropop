@@ -47,12 +47,21 @@ class TempDir:
     Parameters
     ----------
     dirname
-        The directory name to be created.
+        Directory path or basename to create. Relative basenames are placed
+        under ``parent`` (or `BaseTempDir` when ``parent`` is `None`);
+        absolute paths create top-level managed directories.
+    parent
+        Parent manager for a relative basename. Must be `None` when ``dirname``
+        is an absolute path.
     delete_on_remove
         If True, the directory will be deleted when removed from the manager.
-    parent
-        Parent manager for a relative basename. With None, relative names use
-        BaseTempDir and absolute names create top-level managed directories.
+
+    Raises
+    ------
+    ValueError
+        If ``parent`` is set for an absolute ``dirname``, if a relative
+        ``dirname`` contains path separators, or if ``parent`` is neither
+        `None` nor a `TempDir`.
 
     Examples
     --------
@@ -131,8 +140,8 @@ class TempDir:
 
         Returns
         -------
-        TempFile
-            The created TempFile instance.
+        temp_file
+            The created `TempFile` instance.
         """
         f = TempFile(basename, parent=self,
                      delete_on_remove=delete_on_remove)
@@ -140,19 +149,19 @@ class TempDir:
         return f
 
     def create_folder(self, basename: str, delete_on_remove: bool=True) -> TempDir:
-        """Add a TempFolder to this folder.
+        """Add a `TempDir` to this folder.
 
         Parameters
         ----------
         basename
-            Base name of the file or folder to be created.
+            Base name of the folder to be created.
         delete_on_remove
             Allow deletion on removal or shutdown when True. False retains it.
 
         Returns
         -------
-        TempDir
-            The created TempDir instance.
+        temp_dir
+            The created `TempDir` instance.
         """
         f = TempDir(basename, parent=self,
                     delete_on_remove=delete_on_remove)
@@ -222,19 +231,28 @@ os.makedirs(CACHE_DIR, exist_ok=True)
 
 
 class TempFile:
-    """A temporary file that will be deleted on exit.
+    """A managed temporary file in a `TempDir` cache directory.
 
-    This is a context manager that will create a temporary file in the cache
-    folder. The file will be deleted on exit.
+    Construction registers the basename with its parent without creating or
+    opening the file on disk. Exiting the context closes any stream opened via
+    `open` and deletes the file if ``delete_on_remove`` is `True`.
 
     Parameters
     ----------
     filename
-        The file name to be created. Only the base name will be used.
+        Base name of the file to register. Must not include directory
+        components.
     parent
-        The parent directory where the file will be created.
+        Parent `TempDir` where the file is located. Defaults to `BaseTempDir`
+        when `None`.
     delete_on_remove
         If True, the file will be deleted when removed from the manager.
+
+    Raises
+    ------
+    ValueError
+        If ``filename`` contains directory components or ``parent`` is neither
+        `None` nor a `TempDir`.
 
     Examples
     --------
@@ -300,10 +318,18 @@ class TempFile:
             logger.warning('File %s marked to be kept.', self.full_path)
 
     def open(self, mode: str='w') -> _t.IO[_t.Any]:
-        """Open the managed path in mode and retain its file object for closing.
+        """Open the managed path in ``mode`` and retain its file object for closing.
 
-        Returns the built-in file object; the default mode truncates existing
-        contents. Opening does not change the deletion policy.
+        Parameters
+        ----------
+        mode
+            File open mode passed to the built-in `open`. Default is ``'w'``,
+            which creates or truncates the file.
+
+        Returns
+        -------
+        stream
+            Opened file object. Opening does not change the deletion policy.
         """
         self.file = open(self.full_path, mode)
         return self.file
