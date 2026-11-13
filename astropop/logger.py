@@ -18,15 +18,15 @@ logger.setLevel('INFO')
 
 
 class ListHandler(logging.Handler):
-    """Logging handler to save messages in a list. No thread safe!
+    """Logging handler to save messages in a list. Not thread-safe.
 
     Parameters
     ----------
     log_list
-        List to store the logs. If None, a new list will be created and
-        can be accesses with `ListHandler.log_list`
+        List to store the logs. If `None`, a new list will be created and
+        can be accessed with `ListHandler.log_list`.
     full_record
-        Store the full Python log record instead of just the message.
+        Store the full `~logging.LogRecord` instead of just the message string.
 
     Examples
     --------
@@ -88,7 +88,8 @@ def log_to_list(
 
     Returns
     -------
-        `ListHandler` created during the process.
+    handler
+        `ListHandler` created and attached to ``logger``.
 
     Examples
     --------
@@ -110,7 +111,24 @@ def log_to_list(
 
 
 def resolve_level_string(value: str | int) -> int:
-    """Resolve the log level of a string.
+    """Resolve an integer or uppercase logging level name to its numeric value.
+
+    Parameters
+    ----------
+    value
+        Numeric log level or uppercase standard logging level name (such as
+        ``'DEBUG'``, ``'INFO'``, ``'WARNING'``, ``'ERROR'`` or ``'CRITICAL'``).
+
+    Returns
+    -------
+    level
+        Numeric logging level.
+
+    Raises
+    ------
+    AttributeError
+        If ``value`` is a string that is not a valid attribute of `logging`
+        (for example, lowercase level names).
 
     Examples
     --------

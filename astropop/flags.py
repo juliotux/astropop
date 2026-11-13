@@ -18,30 +18,37 @@ def mask_from_flags(
     flags_to_mask: Flag | _t.Sequence[Flag],
     allowed_flags_class: type[Flag] | tuple[type[Flag], ...] | None=None,
 ) -> _npt.NDArray[np.bool_]:
-    """Generated a mask `~numpy.ndarray` from a given set of flags.
+    """Generate a boolean mask `~numpy.ndarray` from a given set of flags.
 
-    Given an array or 2D image containing the flag values for each pixel or
-    element, this function will generate a mask where all the pixels or
-    elements that match any of the given flags will be masked.
+    Given an array or 2D image containing integer flag bitmasks for each pixel
+    or element, this function generates a boolean mask where elements matching
+    any of the given flags are `True`.
 
-    The comparison is performed using bitwise operations and the flags
-    must be `~enum.IntFlag` instances and its values must be powers of 2.
+    The comparison is performed using bitwise operations, and each entry in
+    ``flags_to_mask`` must be an `~enum.Flag` instance (single bit or
+    composite flag combined with ``|``).
 
     Parameters
     ----------
     values
-        Array continaing the values to be evaluated.
+        Array containing the integer flag values to be evaluated.
     flags_to_mask
-        List of flags to be masked.
+        Single `~enum.Flag` or sequence of flags to mask.
     allowed_flags_class
         If not `None`, only flags from this class will be allowed. If `None`,
-        any flag will be allowed.
+        any `~enum.Flag` subclass will be allowed.
 
     Returns
     -------
     mask
         Boolean mask with the same shape as ``values`` where all the pixels or
         elements that match any of the given flags will be masked.
+
+    Raises
+    ------
+    TypeError
+        If any element in ``flags_to_mask`` is not an `~enum.Flag` instance or
+        does not belong to ``allowed_flags_class`` when specified.
 
     Examples
     --------

@@ -25,24 +25,23 @@ __all__ = ['string_fix', 'batch_key_replace', 'check_number',
 
 
 def string_fix(string: object, encode: str='utf-8') -> str:
-    """
-    Fix the byte<->string problem in python 3.
+    """Convert bytes or arbitrary objects into a Python `str`.
 
-    This method converts anything is passed to it into a string. If it is
-    `bytes` also handle the decoding.
+    Decodes `bytes` using ``encode`` and converts other non-`str` objects with
+    `str`.
 
     Parameters
     ----------
     string
-        String to be checked or converted.
+        Value to convert or decode into a string.
     encode
-        Python compatible `bytes` like encoding.
-        Default: 'utf-8'
+        Character encoding used when ``string`` is `bytes`.
+        Default: ``'utf-8'``
 
     Returns
     -------
     string
-        The Python 3 string.
+        Converted Python string.
 
     Examples
     --------
@@ -71,9 +70,9 @@ def check_number(value: object) -> bool:
 
     Returns
     -------
-    bool
-        `True` if the value is a scalar number (not string, list or array) and
-        `False` otherwise.
+    is_number
+        `True` if the value is a real scalar number (excluding `bool`,
+        `complex`, strings, lists and arrays) and `False` otherwise.
 
     Examples
     --------
@@ -113,7 +112,19 @@ class _scalar_iterator(_t.Generic[_T]):
 
 
 class broadcast:
-    """Broadcast values to the list size. Alternative to `~numpy.broadcast`.
+    """Broadcast scalar and 1D sequence values to a common length.
+
+    Parameters
+    ----------
+    *args
+        Scalars (including `None`) and 1D sequences to broadcast together.
+        All non-scalar arguments must have the same length.
+
+    Raises
+    ------
+    ValueError
+        If no arguments are provided or if sequence arguments have different
+        lengths.
 
     Examples
     --------
@@ -157,7 +168,7 @@ class broadcast:
 
     @property
     def iters(self) -> list[_t.Iterable[object]]:
-        """Return the tuple containing the iterators."""
+        """Return the list containing the iterators."""
         return self.args
 
     def __len__(self) -> int:
@@ -169,18 +180,20 @@ def batch_key_replace(
     dictionary: _t.MutableMapping[str, _t.Any],
     key: str | None=None,
 ) -> None:
-    """Scan and replace {key} values in a dict by dict['key'] value.
+    """Replace ``{key}`` placeholders in dictionary string values recursively.
 
     Notes
     -----
-    All the replacement is did inplace. Nothing is returned.
+    All replacements are performed in place; nothing is returned.
 
     Parameters
     ----------
     dictionary
-        Dictionary to replace the keys.
+        Dictionary whose string or sequence-of-string values contain ``{key}``
+        placeholders.
     key
-        The key to be replaced.
+        Specific dictionary key to resolve. If `None`, all keys in
+        ``dictionary`` are resolved.
 
     Examples
     --------
@@ -338,7 +351,17 @@ def run_command(
 
     Returns
     -------
-        `~subprocess.CompletedProcess` results of the execution.
+    process
+        `~subprocess.CompletedProcess` result of the execution.
+    stdout
+        List of decoded stdout lines (without line endings).
+    stderr
+        List of decoded stderr lines (without line endings).
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If the process exits with a non-zero return code.
 
     Examples
     --------
