@@ -132,6 +132,9 @@ def fit_astrometry(measured: Table, standards: Table, matched: np.ndarray) -> WC
     """Fit a TAN projection using seven stars, reserving two independent checks."""
     from astropy.wcs.utils import fit_wcs_from_points
 
-    return fit_wcs_from_points((measured['x'][matched[:7]], measured['y'][matched[:7]]),
-                               SkyCoord(standards['ra'][:7], standards['dec'][:7]),
-                               projection='TAN')
+    xy = (measured['x'][matched[:7]], measured['y'][matched[:7]])
+    coords = SkyCoord(standards['ra'][:7], standards['dec'][:7])
+    try:
+        return fit_wcs_from_points(xy, coords, projection='TAN', origin=0)
+    except TypeError:
+        return fit_wcs_from_points(xy, coords, projection='TAN')

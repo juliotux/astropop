@@ -104,8 +104,13 @@ fit so their residuals provide a separate check. Pixel positions use zero-based
     >>> fit_rows = usable & (np.arange(len(reference)) < 7)
     >>> check_rows = usable & ~fit_rows
     >>> x, y = measured['x'][nearest], measured['y'][nearest]
-    >>> solution = fit_wcs_from_points((x[fit_rows], y[fit_rows]), reference[fit_rows],
-    ...                                projection='TAN')
+    >>> # Pass origin=0 on Astropy >= 9.0 so zero-based pixels are not treated as 1-based.
+    >>> try:
+    ...     solution = fit_wcs_from_points((x[fit_rows], y[fit_rows]), reference[fit_rows],
+    ...                                    projection='TAN', origin=0)
+    ... except TypeError:
+    ...     solution = fit_wcs_from_points((x[fit_rows], y[fit_rows]), reference[fit_rows],
+    ...                                    projection='TAN')
     >>> recovered = solution.pixel_to_world(x, y)
 
     >>> # Use spherical offsets so the east residual includes the declination factor.
