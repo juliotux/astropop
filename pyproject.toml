@@ -142,7 +142,8 @@ exclude_lines = [
     "raise AssertionError",
     "raise NotImplementedError",
     # only used when running inside a notebook
-    "if loop and loop.is_running():"
+    "if loop and loop.is_running():",
+    "if .*TYPE_CHECKING:"
 ]
 
 [tool.pycodestyle]
