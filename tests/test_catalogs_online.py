@@ -1527,3 +1527,59 @@ def test_simbad_empty_name_resolution():
 
     with pytest.raises(ValueError, match='could not be resolved'):
         astroquery_skycoord('missing object', simbad=Resolver())
+
+
+def test_gaia_sync_none_page_raises(monkeypatch):
+    from astropop.catalogs import gaia as gaia_mod
+
+    class FakeJob:
+        def get_results(self):
+            return None
+
+    class FakeGaia:
+        MAIN_GAIA_TABLE = 'gaiadr3.gaia_source'
+        MAIN_GAIA_TABLE_RA = 'ra'
+        MAIN_GAIA_TABLE_DEC = 'dec'
+
+        @staticmethod
+        def launch_job(*args, **kwargs):
+            return FakeJob()
+
+    cat = gaia_mod.GaiaDR3SourcesCatalog.__new__(gaia_mod.GaiaDR3SourcesCatalog)
+    cat._g = FakeGaia()
+    cat._query_mode = 'sync'
+    cat._max_g_mag = None
+    with pytest.raises(RuntimeError, match='No online catalog result found.'):
+        cat._query_object(SkyCoord(10.0, 20.0, unit='deg'), radius=1.0, columns=['ra', 'dec'])
+
+
+def test_simbad_query_id_no_match(monkeypatch):
+    from astropop.catalogs import simbad as simbad_mod
+
+    class FakeSimbad:
+        def query_region(self, *args, **kwargs):
+            return None
+
+    monkeypatch.setattr(simbad_mod, 'Simbad', FakeSimbad)
+    assert_equal(simbad_mod._simbad_query_id(10.0, 20.0, '1 arcsec'), '')
+
+
+def test_simbad_setup_catalog_legacy(monkeypatch):
+    from astropop.catalogs import simbad as simbad_mod
+
+    class LegacySimbad:
+        ROW_LIMIT = -1
+
+        def __init__(self):
+            self.fields = []
+
+        def add_votable_fields(self, *args):
+            self.fields.extend(args)
+
+    monkeypatch.setattr(simbad_mod, 'Simbad', LegacySimbad)
+    cat = simbad_mod.SimbadSourcesCatalog.__new__(simbad_mod.SimbadSourcesCatalog)
+    cat._filters = ['V']
+    cat._setup_catalog()
+    assert_false(cat._tap)
+    assert_equal(cat._s.ROW_LIMIT, 0)
+    assert_equal(cat._s.fields, ['pm', 'fluxdata(V)'])
