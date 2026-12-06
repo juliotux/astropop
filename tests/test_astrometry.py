@@ -144,7 +144,7 @@ class Test_AstrometrySolver:
 
     def test_parse_pltscl(self):
         def _assert(options, expect):
-            args = _parse_pltscl(option)
+            args = _parse_pltscl(options)
             assert_equal(args[0], expect[0])
             assert_almost_equal(float(args[1]), float(expect[1]))
             assert_equal(args[2], expect[2])
@@ -413,7 +413,7 @@ class Test_ManualWCS:
     def test_raise_north_angle(self):
         with pytest.raises(ValueError) as exc:
             wcs_from_coords(0, 0, 0, 0, 0, 'not a direction')
-            assert_in('invalid value for north', str(exc.value))
+        assert_in('invalid value for north', str(exc.value))
 
 
 class Test_GuessCoords:
@@ -480,3 +480,229 @@ class Test_GuessCoords:
         dec = 1
         with pytest.raises(ValueError):
             guess_coordinates(ra, dec)
+
+
+class Test_AstrometryNetOffline:
+    @staticmethod
+    def _make_fake_solve_field(tmp_path):
+        import sys
+        script = tmp_path / 'fake_solve_field.py'
+        code = f"""#!{sys.executable}
+import os
+import sys
+from pathlib import Path
+from astropy.io import fits
+from astropy.table import Table
+from astropy.wcs import WCS
+
+args = sys.argv[1:]
+if args == ['--version']:
+    print(os.environ.get('ASTROPOP_FAKE_VER', '0.95'))
+    sys.exit(0)
+
+mode = os.environ.get('ASTROPOP_FAKE_MODE', 'ok')
+if mode == 'fail_proc':
+    sys.stderr.write('solver crashed\\n')
+    sys.exit(2)
+
+fname = Path(args[0])
+out_dir = Path(args[args.index('--dir') + 1])
+corr_path = Path(args[args.index('--corr') + 1])
+root = fname.stem
+
+if mode == 'unsolved_byte':
+    (out_dir / (root + '.solved')).write_bytes(b'\\x00')
+    sys.exit(0)
+if mode == 'missing_solved':
+    sys.exit(0)
+
+(out_dir / (root + '.solved')).write_bytes(b'\\x01')
+w = WCS(naxis=2)
+w.wcs.crpix = [16.0, 16.0]
+w.wcs.crval = [120.0, -30.0]
+w.wcs.cdelt = [-0.5 / 3600, 0.5 / 3600]
+w.wcs.ctype = ['RA---TAN', 'DEC--TAN']
+fits.PrimaryHDU(header=w.to_header()).writeto(out_dir / (root + '.wcs'), overwrite=True)
+Table({{'field_x': [16.0], 'field_y': [16.0],
+        'index_x': [16.0], 'index_y': [16.0],
+        'field_ra': [120.0], 'field_dec': [-30.0],
+        'index_ra': [120.0], 'index_dec': [-30.0]}}).write(corr_path, format='fits', overwrite=True)
+"""
+        script.write_text(code)
+        os.chmod(script, 0o755)
+        return str(script)
+
+    @pytest.mark.parametrize('angle,unit,fail', [(Angle(1.0, 'degree'), None, False),
+                                                 (1.0, None, False),
+                                                 ('1 degree', None, False),
+                                                 ('1 deg', None, False),
+                                                 (np.radians(1.0), 'radian', False),
+                                                 ('not angle', None, True),
+                                                 ('01:00:00', 'deg', False),
+                                                 ('00:04:00', 'hourangle', False),
+                                                 ('1 yr', None, True),
+                                                 ('60 min', None, False),
+                                                 ('01:00:00', None, True),
+                                                 ([1.0], None, True)])
+    def test_parse_angle(self, angle, unit, fail):
+        if not fail:
+            assert_almost_equal(_parse_angle(angle, unit), 1.0)
+        else:
+            with pytest.raises((units.UnitsError, ValueError)):
+                _parse_angle(angle)
+
+    @pytest.mark.parametrize('options', [{'center': SkyCoord(1, 1, unit='deg')},
+                                         {'ra': 1.0, 'dec': 1.0},
+                                         {'ra': '00:04:00', 'dec': '01:00:00'},
+                                         {'ra': '00h04m00s', 'dec': '01d00m00s'},
+                                         {'center': (1.0, 1.0)}])
+    def test_parse_center(self, options):
+        args = _parse_coordinates(options)
+        assert_not_in('center', options)
+        assert_not_in('ra', options)
+        assert_not_in('dec', options)
+        assert_equal(args[:4:2], ['--ra', '--dec'])
+        assert_almost_equal(float(args[1]), 1.0)
+        assert_almost_equal(float(args[3]), 1.0)
+
+    def test_parse_center_fails(self):
+        assert_equal(_parse_coordinates({}), [])
+        with pytest.raises(ValueError, match='conflicts with'):
+            _parse_coordinates({'center': (1.0, 1.0), 'ra': 1.0, 'dec': 1.0})
+
+    def test_parse_pltscl(self):
+        args = _parse_pltscl({'plate-scale': 0.2, 'scale-tolerance': 0.2})
+        assert_equal(args[0::2], ['--scale-low', '--scale-high', '--scale-units'])
+        assert_almost_equal(float(args[1]), 0.16)
+        assert_almost_equal(float(args[3]), 0.24)
+        assert_equal(args[5], 'arcsecperpix')
+
+        args = _parse_pltscl({'plate-scale': 0.2, 'scale-units': 'degreeperpix'})
+        assert_almost_equal(float(args[1]), 0.16)
+        assert_almost_equal(float(args[3]), 0.24)
+        assert_equal(args[5], 'degreeperpix')
+
+        assert_equal(_parse_pltscl({'scale-low': 1, 'scale-high': 2, 'scale-units': 'arcsecperpix'}),
+                     ['--scale-low', '1', '--scale-high', '2', '--scale-units', 'arcsecperpix'])
+        assert_equal(_parse_pltscl({}), [])
+        with pytest.raises(ValueError, match='is in conflict with'):
+            _parse_pltscl({'plate-scale': 1, 'scale-low': 1, 'scale-high': 1})
+        with pytest.raises(ValueError, match='must specify'):
+            _parse_pltscl({'scale-low': 1, 'scale-high': 1})
+
+    def test_parse_crpix(self):
+        opt = {'crpix-center': None}
+        assert_equal(_parse_crpix(opt), ['--crpix-center'])
+        assert_equal(opt, {})
+
+        opt = {'crpix-x': '2', 'crpix-y': 3}
+        assert_equal(_parse_crpix(opt), ['--crpix-x', 2.0, '--crpix-y', 3.0])
+        assert_equal(_parse_crpix({}), [])
+        with pytest.raises(ValueError, match='conflicts with'):
+            _parse_crpix({'crpix-center': None, 'crpix-x': 1, 'crpix-y': 1})
+
+    def test_unsolved_exception_and_solution_container(self):
+        from astropop.astrometry.astrometrynet import AstrometryNetUnsolvedField, AstrometricSolution
+
+        err = AstrometryNetUnsolvedField('img.fits')
+        assert_equal(str(err), 'img.fits: could not solve field')
+
+        w = WCS(naxis=2)
+        w.wcs.ctype = ['RA---TAN', 'DEC--TAN']
+        corr = Table({'field_x': [1.0]})
+        sol = AstrometricSolution(w.to_header(), correspondences=corr)
+        assert_is_instance(sol.wcs, WCS)
+        assert_is_instance(sol.header, fits.Header)
+        assert_is_instance(sol.correspondences, Table)
+        assert_is_not(sol.correspondences, corr)
+
+    def test_solve_field_command_and_solver_options(self, tmp_path, monkeypatch, capsys):
+        cmd_path = self._make_fake_solve_field(tmp_path)
+
+        with pytest.raises(FileNotFoundError, match='solve-field command not found.'):
+            SolveFieldCommand(command=None)
+        with pytest.raises(FileNotFoundError, match='solve-field command not found.'):
+            SolveFieldCommand(command=str(tmp_path / 'missing'))
+
+        cmd = SolveFieldCommand(command=cmd_path)
+        assert_equal(cmd.version, Version('0.95'))
+        cmd_copy = SolveFieldCommand(command=cmd)
+        assert_equal(cmd_copy.version, Version('0.95'))
+
+        monkeypatch.setenv('ASTROPOP_FAKE_VER', '0.70')
+        with pytest.raises(ValueError, match='at least 0.95'):
+            AstrometrySolver(solve_field=cmd_path)
+
+        monkeypatch.setenv('ASTROPOP_FAKE_VER', '0.95')
+        solver = AstrometrySolver(solve_field=cmd_path, defaults={'cpulimit': 30})
+        solver.print_options_help()
+        assert_in('The supported options are:', capsys.readouterr().out)
+
+        with pytest.raises(KeyError, match='not supported'):
+            solver._parse_options({'unknown-opt': 1})
+        parsed = solver._parse_options({'radius': '1 deg', 'index-dir': ['/a', '/b'],
+                                        'no-plots': None, 'depth': 10})
+        assert_in('--radius', parsed)
+        assert_in('/a,/b', parsed)
+        assert_in('--no-plots', parsed)
+        assert_in('--depth', parsed)
+
+    def test_solver_run_success_and_failures(self, tmp_path, monkeypatch):
+        from astropop.astrometry.astrometrynet import AstrometryNetUnsolvedField
+        from subprocess import CalledProcessError
+
+        cmd_path = self._make_fake_solve_field(tmp_path)
+        monkeypatch.setenv('ASTROPOP_FAKE_VER', '0.95')
+        img = tmp_path / 'field.fits'
+        fits.PrimaryHDU(np.zeros((32, 32))).writeto(img)
+
+        solver = AstrometrySolver(solve_field=cmd_path, keep_files=False)
+        out_dir = tmp_path / 'out'
+        sol = solver.solve_field(str(img), output_dir=str(out_dir))
+        assert_equal(sol.wcs.wcs.ctype[0], 'RA---TAN')
+        assert_true(out_dir.exists())
+
+        # Temporary directory cleaned up when output_dir=None
+        sol_tmp = solver.solve_field(str(img))
+        assert_equal(sol_tmp.wcs.wcs.ctype[0], 'RA---TAN')
+
+        monkeypatch.setenv('ASTROPOP_FAKE_MODE', 'unsolved_byte')
+        with pytest.raises(AstrometryNetUnsolvedField):
+            solver.solve_field(str(img))
+
+        monkeypatch.setenv('ASTROPOP_FAKE_MODE', 'missing_solved')
+        with pytest.raises(AstrometryNetUnsolvedField):
+            solver.solve_field(str(img))
+
+        monkeypatch.setenv('ASTROPOP_FAKE_MODE', 'fail_proc')
+        with pytest.raises(CalledProcessError):
+            solver.solve_field(str(img))
+
+    def test_solve_helpers_offline(self, tmp_path, monkeypatch):
+        cmd_path = self._make_fake_solve_field(tmp_path)
+        monkeypatch.setenv('ASTROPOP_FAKE_VER', '0.95')
+
+        w = WCS(naxis=2)
+        w.wcs.ctype = ['RA---TAN', 'DEC--TAN']
+        hdr = w.to_header()
+        hdr['OBJECT'] = 'TestField'
+
+        sol_xy = solve_astrometry_xy([16.0], [16.0], [100.0], width=32, height=32,
+                                     image_header=hdr, command=cmd_path)
+        assert_equal(sol_xy.wcs.wcs.ctype[0], 'RA---TAN')
+        sol_xy_no_hdr = solve_astrometry_xy([16.0], [16.0], [100.0], width=32, height=32,
+                                            command=cmd_path)
+        assert_equal(sol_xy_no_hdr.wcs.wcs.ctype[0], 'RA---TAN')
+
+        frame = FrameData(np.zeros((32, 32)), unit='adu')
+        sol_frame = solve_astrometry_framedata(frame, command=cmd_path)
+        assert_equal(sol_frame.wcs.wcs.ctype[0], 'RA---TAN')
+
+        img_path = tmp_path / 'img.fits'
+        fits.PrimaryHDU(np.zeros((32, 32)), header=hdr).writeto(img_path)
+        sol_img = solve_astrometry_image(str(img_path), command=cmd_path)
+        assert_equal(sol_img.wcs.wcs.ctype[0], 'RA---TAN')
+
+        hdu = fits.ImageHDU(np.zeros((32, 32)), header=hdr.copy())
+        sol_hdu = solve_astrometry_hdu(hdu, command=cmd_path)
+        assert_equal(sol_hdu.wcs.wcs.ctype[0], 'RA---TAN')
