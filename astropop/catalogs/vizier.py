@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import typing as _t
 from inspect import cleandoc as _cleandoc
+import numpy.typing as _npt
+from astropy import units as _u
 from astropy.table import Table as _Table
 from ..math import QFloat
 from .._typing import PathLike as _PathLike
@@ -12,12 +14,12 @@ from .._typing import PathLike as _PathLike
 from os import path, listdir
 import numpy as np
 import yaml
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from astroquery.vizier import Vizier
 from astropy.time import Time
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import astroquery_query
+from ._online_tools import _create_astroquery_client, astroquery_query
 from ..py_utils import string_fix
 from ..math import qfloat
 
@@ -63,6 +65,11 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         Filters to query photometric information. If `None`, photometric
         information is disabled. If ``'all'`` (default), all available
         filters are queried. If a list, all listed filters are queried.
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available VizieR mirror
+        (and SIMBAD mirror when resolving object-name centers). Requires
+        ``astroquery>=0.4.12``; older versions emit a warning and use the
+        default servers. Default is `False`.
 
     Raises
     ------
@@ -77,7 +84,15 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
        :bibcode:`2000A&AS..143...23O`.
     """
 
-    def __init__(self, config_file: _PathLike, *args: _t.Any, **kwargs: _t.Any) -> None:
+    def __init__(
+        self,
+        config_file: _PathLike,
+        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+        radius: float | str | bytes | Angle | _u.Quantity,
+        band: str | _t.Sequence[str] | None='all',
+        *,
+        find_mirror: bool=False,
+    ) -> None:
         """Load the YAML schema, configure VizieR and query the requested field."""
         self.name = path.splitext(path.basename(config_file))[0]
         with open(config_file, 'r') as f:
@@ -90,8 +105,7 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         self._columns = [original_names.get(column, column)
                          for column in self._columns]
 
-        self._setup_catalog()
-        super().__init__(*args, **kwargs)
+        super().__init__(center, radius, band=band, find_mirror=find_mirror)
 
     def _get_available_filters(self) -> list[str] | None:
         """Get the available filters."""
@@ -191,7 +205,12 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
 
     def _setup_catalog(self) -> None:
         """Configure the VizieR table and columns without a client-side row limit."""
-        self._v = Vizier(catalog=self._table, columns=self._columns)
+        self._v = _create_astroquery_client(
+            Vizier,
+            catalog=self._table,
+            columns=self._columns,
+            find_mirror=self._find_mirror,
+        )
         self._v.ROW_LIMIT = -1
 
     def _do_query(self) -> None:

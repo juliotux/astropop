@@ -1583,3 +1583,328 @@ def test_simbad_setup_catalog_legacy(monkeypatch):
     assert_false(cat._tap)
     assert_equal(cat._s.ROW_LIMIT, 0)
     assert_equal(cat._s.fields, ['pm', 'fluxdata(V)'])
+
+
+class Test_FindMirror:
+    @staticmethod
+    def _ucac4_config_path():
+        return os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            'astropop', 'catalogs', 'vizier_catalogs', 'ucac4.yml')
+
+    @staticmethod
+    def _make_simbad_table():
+        table = Table({'main_id': ['* target'],
+                       'ra': [20.0], 'dec': [-2.0],
+                       'coo_bibcode': ['2007A&A...474..653V']})
+        table['pmra'] = [1.0] * u.mas / u.yr
+        table['pmdec'] = [2.0] * u.mas / u.yr
+        return table
+
+    @staticmethod
+    def _make_vizier_table():
+        table = Table({'UCAC4': ['001-000001'], 'EpRA': [2000.0]})
+        table['RAJ2000'] = [20.0] * u.deg
+        table['DEJ2000'] = [-2.0] * u.deg
+        table['pmRA'] = [0.0] * u.mas / u.yr
+        table['pmDE'] = [0.0] * u.mas / u.yr
+        table['Vmag'] = [12.0] * u.mag
+        table['e_Vmag'] = [0.05] * u.mag
+        return [table]
+
+    def test_supports_and_create_client_helpers(self):
+        from astropop.catalogs._online_tools import (
+            _create_astroquery_client, _supports_find_mirror)
+
+        class LegacyQuery:
+            def __init__(self, timeout=60):
+                self.kwargs = {'timeout': timeout}
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+        class ModernQuery:
+            def __init__(self, *, find_mirror=False, timeout=60):
+                self.kwargs = {'find_mirror': find_mirror, 'timeout': timeout}
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+        legacy_singleton = LegacyQuery()
+        modern_singleton = ModernQuery()
+
+        assert_false(_supports_find_mirror(LegacyQuery))
+        assert_false(_supports_find_mirror(legacy_singleton))
+        assert_true(_supports_find_mirror(ModernQuery))
+        assert_true(_supports_find_mirror(modern_singleton))
+        assert_true(_supports_find_mirror(lambda *, find_mirror=False: find_mirror))
+
+        created = _create_astroquery_client(ModernQuery, find_mirror=False, timeout=15)
+        assert_equal(created.kwargs, {'find_mirror': False, 'timeout': 15})
+        assert_equal(_create_astroquery_client(modern_singleton, find_mirror=True).kwargs,
+                     {'find_mirror': True, 'timeout': 60})
+
+        with pytest.warns(UserWarning, match=r'astroquery>=0\.4\.12'):
+            fallback = _create_astroquery_client(legacy_singleton, find_mirror=True)
+        assert_equal(fallback.kwargs, {'timeout': 60})
+
+    def test_astroquery_skycoord_find_mirror(self, monkeypatch):
+        from astropop.catalogs import _online_tools as tools_mod
+
+        calls = []
+
+        class FakeSimbad:
+            def __init__(self, *, find_mirror=False):
+                calls.append(find_mirror)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_object(self, name):
+                assert_equal(name, 'Sirius')
+                return Table({'ra': [101.25], 'dec': [-16.5]})
+
+        monkeypatch.setattr(tools_mod, 'Simbad', FakeSimbad())
+        calls.clear()
+
+        coords_default = astroquery_skycoord('Sirius')
+        coords_mirror = astroquery_skycoord('Sirius', find_mirror=True)
+        assert_equal(calls, [False, True])
+        assert_almost_equal(coords_mirror.ra.degree, coords_default.ra.degree)
+
+        explicit = FakeSimbad(find_mirror=False)
+        calls.clear()
+        coords_explicit = astroquery_skycoord('Sirius', simbad=explicit,
+                                              find_mirror=True)
+        assert_equal(calls, [])
+        assert_almost_equal(coords_explicit.dec.degree, -16.5)
+
+    @pytest.mark.parametrize('center', [(20.0, -2.0), 'Sirius'])
+    def test_simbad_catalog_find_mirror_single_client(self, monkeypatch, center):
+        from astropop.catalogs import simbad as simbad_mod
+
+        calls = []
+        region_table = self._make_simbad_table()
+
+        class FakeSimbad:
+            tap = None
+
+            def __init__(self, **kwargs):
+                calls.append(kwargs)
+                self.fields = []
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def add_votable_fields(self, *fields):
+                self.fields.extend(fields)
+
+            def query_object(self, name):
+                assert_equal(name, 'Sirius')
+                assert_equal(self.fields, [])
+                return Table({'ra': [20.0], 'dec': [-2.0]})
+
+            def query_region(self, center, radius):
+                return region_table
+
+        monkeypatch.setattr(simbad_mod, 'Simbad', FakeSimbad())
+        calls.clear()
+
+        cat_default = simbad_mod.SimbadSourcesCatalog(center, '1 arcmin')
+        cat_mirror = simbad_mod.simbad(center, '1 arcmin', find_mirror=True)
+        assert_equal(calls, [{}, {'find_mirror': True}])
+        assert_equal(list(cat_default.sources_id()), ['* target'])
+        assert_equal(list(cat_mirror.sources_id()), ['* target'])
+
+    def test_simbad_query_id_find_mirror_reuses_client(self, monkeypatch):
+        from astropop.catalogs import simbad as simbad_mod
+
+        calls = []
+
+        class FakeSimbad:
+            def __init__(self, **kwargs):
+                calls.append(kwargs)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                return Table({'main_id': ['* alf CMa'], 'ra': [center.ra.deg],
+                              'dec': [center.dec.deg]})
+
+            def query_objectids(self, name):
+                return Table({'id': ['* alf CMa', 'NAME Sirius']})
+
+        monkeypatch.setattr(simbad_mod, 'Simbad', FakeSimbad())
+        calls.clear()
+
+        single = simbad_mod.simbad_query_id(101.287, -16.716, '5s',
+                                            find_mirror=True)
+        many = simbad_mod.simbad_query_id([101.287, 88.793], [-16.716, 7.407],
+                                          '5s', name_order=['NAME'],
+                                          find_mirror=True)
+        assert_equal(calls, [{'find_mirror': True}, {'find_mirror': True}])
+        assert_equal(single, 'alf CMa')
+        assert_equal(many, ['Sirius', 'Sirius'])
+
+    def test_vizier_catalog_find_mirror(self, monkeypatch):
+        from astropop.catalogs import _online_tools as tools_mod
+
+        simbad_calls = []
+        vizier_calls = []
+        vizier_tables = self._make_vizier_table()
+
+        class FakeSimbad:
+            def __init__(self, **kwargs):
+                simbad_calls.append(kwargs)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_object(self, name):
+                return Table({'ra': [20.0], 'dec': [-2.0]})
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                vizier_calls.append(kwargs)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                return vizier_tables
+
+        monkeypatch.setattr(tools_mod, 'Simbad', FakeSimbad())
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier())
+        simbad_calls.clear()
+        vizier_calls.clear()
+
+        coord_cat = vizier.VizierSourcesCatalog(
+            self._ucac4_config_path(), (20.0, -2.0), '1 arcmin', band=['V'],
+            find_mirror=True)
+        named_cat = vizier.ucac4('Sirius', '1 arcmin', band=['V'],
+                                 find_mirror=True)
+
+        assert_equal(simbad_calls, [{'find_mirror': True}])
+        assert_equal(len(vizier_calls), 2)
+        assert_true(all(call.get('find_mirror') is True for call in vizier_calls))
+        assert_equal(list(coord_cat.sources_id()), ['UCAC4 001-000001'])
+        assert_equal(list(named_cat.sources_id()), ['UCAC4 001-000001'])
+
+    def test_legacy_astroquery_fallback_warns(self, monkeypatch):
+        from astropop.catalogs import _online_tools as tools_mod
+        from astropop.catalogs import simbad as simbad_mod
+
+        simbad_table = self._make_simbad_table()
+        vizier_tables = self._make_vizier_table()
+
+        class LegacySimbad:
+            tap = None
+
+            def __init__(self, ROW_LIMIT=None, *, timeout=None):
+                self.ROW_LIMIT = ROW_LIMIT
+                self.timeout = timeout
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def add_votable_fields(self, *fields):
+                return
+
+            def query_region(self, center, radius):
+                return simbad_table
+
+            def query_objectids(self, name):
+                return Table({'id': ['* target']})
+
+        class LegacyVizier:
+            def __init__(self, *, columns=('*',), catalog=None,
+                         vizier_server='vizier.cds.unistra.fr'):
+                self.columns = columns
+                self.catalog = catalog
+                self.VIZIER_SERVER = vizier_server
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                return vizier_tables
+
+        monkeypatch.setattr(tools_mod, 'Simbad', LegacySimbad())
+        monkeypatch.setattr(simbad_mod, 'Simbad', LegacySimbad())
+        monkeypatch.setattr(vizier, 'Vizier', LegacyVizier())
+
+        with pytest.warns(UserWarning, match=r'astroquery>=0\.4\.12'):
+            s = simbad_mod.SimbadSourcesCatalog((20.0, -2.0), '1 arcmin',
+                                                find_mirror=True)
+        with pytest.warns(UserWarning, match=r'astroquery>=0\.4\.12'):
+            obj_id = simbad_mod.simbad_query_id(20.0, -2.0, '1 arcsec',
+                                                find_mirror=True)
+        with pytest.warns(UserWarning, match=r'astroquery>=0\.4\.12'):
+            v = vizier.ucac4((20.0, -2.0), '1 arcmin', band=['V'],
+                             find_mirror=True)
+
+        assert_equal(list(s.sources_id()), ['* target'])
+        assert_equal(obj_id, 'target')
+        assert_equal(list(v.sources_id()), ['UCAC4 001-000001'])
+
+    def test_conftest_live_mirror_configuration(self, monkeypatch):
+        import astroquery.simbad as aq_simbad
+        import astroquery.vizier as aq_vizier
+        from astropop.catalogs import _online_tools as tools_mod
+        from astropop.catalogs import simbad as simbad_mod
+        from .conftest import CatalogResponses
+
+        simbad_calls = []
+        vizier_calls = []
+
+        class ModernSimbad:
+            def __init__(self, *, simbad_server='simbad.cds.unistra.fr',
+                         find_mirror=False):
+                simbad_calls.append((simbad_server, find_mirror))
+                self.server = ('simbad.harvard.edu' if find_mirror
+                               else simbad_server)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+        class ModernVizier:
+            def __init__(self, *, catalog=None, columns=None,
+                         vizier_server='vizier.cds.unistra.fr',
+                         find_mirror=False):
+                vizier_calls.append((vizier_server, find_mirror))
+                self.VIZIER_SERVER = ('vizier.cfa.harvard.edu' if find_mirror
+                                      else vizier_server)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+        simbad_singleton = ModernSimbad()
+        vizier_singleton = ModernVizier()
+        simbad_calls.clear()
+        vizier_calls.clear()
+
+        monkeypatch.setattr(aq_simbad, 'Simbad', simbad_singleton)
+        monkeypatch.setattr(aq_vizier, 'Vizier', vizier_singleton)
+        monkeypatch.setattr(simbad_mod, 'Simbad', simbad_singleton)
+        monkeypatch.setattr(tools_mod, 'Simbad', simbad_singleton)
+        monkeypatch.setattr(vizier, 'Vizier', vizier_singleton)
+
+        with CatalogResponses.configure_live_mirrors():
+            assert_equal(aq_simbad.conf.server, 'simbad.harvard.edu')
+            assert_equal(aq_vizier.conf.server, 'vizier.cfa.harvard.edu')
+            assert_equal(simbad_mod.Simbad().server, 'simbad.harvard.edu')
+            assert_equal(tools_mod.Simbad().server, 'simbad.harvard.edu')
+            assert_equal(vizier.Vizier().VIZIER_SERVER, 'vizier.cfa.harvard.edu')
+
+        assert_equal(simbad_calls, [
+            ('simbad.cds.unistra.fr', True),
+            ('simbad.harvard.edu', False),
+            ('simbad.harvard.edu', False),
+        ])
+        assert_equal(vizier_calls, [
+            ('vizier.cds.unistra.fr', True),
+            ('vizier.cfa.harvard.edu', False),
+        ])
+        assert_equal(aq_simbad.conf.server, 'simbad.cds.unistra.fr')
+        assert_equal(aq_vizier.conf.server, 'vizier.cds.unistra.fr')

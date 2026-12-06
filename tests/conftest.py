@@ -1,5 +1,6 @@
 """Shared test configuration, including offline catalog response playback."""
 
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
 from types import SimpleNamespace
@@ -144,6 +145,54 @@ class CatalogResponses:
         return response
 
     @staticmethod
+    @contextmanager
+    def configure_live_mirrors():
+        """Select fastest SIMBAD and VizieR mirrors once for live conformance runs."""
+        with ExitStack() as stack:
+            from astroquery.simbad import Simbad, conf as simbad_conf
+            from astroquery.vizier import Vizier, conf as vizier_conf
+            from astropop.catalogs import _online_tools as online_tools_mod
+            from astropop.catalogs import simbad as simbad_mod
+            from astropop.catalogs import vizier as vizier_mod
+            from astropop.catalogs._online_tools import (
+                _create_astroquery_client, _supports_find_mirror)
+
+            if _supports_find_mirror(Simbad):
+                simbad_client = _create_astroquery_client(Simbad, find_mirror=True)
+                simbad_mirror = getattr(simbad_client, 'server', None)
+                if simbad_mirror:
+                    stack.enter_context(simbad_conf.set_temp('server', simbad_mirror))
+
+                    def _simbad_with_mirror(
+                        *args, _orig=Simbad, _mirror=simbad_mirror, **kwargs
+                    ):
+                        if not kwargs.get('find_mirror'):
+                            kwargs.setdefault('simbad_server', _mirror)
+                        return _orig(*args, **kwargs)
+
+                    stack.enter_context(
+                        patch.object(simbad_mod, 'Simbad', _simbad_with_mirror))
+                    stack.enter_context(
+                        patch.object(online_tools_mod, 'Simbad', _simbad_with_mirror))
+
+            if _supports_find_mirror(Vizier):
+                vizier_client = _create_astroquery_client(Vizier, find_mirror=True)
+                vizier_mirror = getattr(vizier_client, 'VIZIER_SERVER', None)
+                if vizier_mirror:
+                    stack.enter_context(vizier_conf.set_temp('server', vizier_mirror))
+
+                    def _vizier_with_mirror(
+                        *args, _orig=Vizier, _mirror=vizier_mirror, **kwargs
+                    ):
+                        if not kwargs.get('find_mirror'):
+                            kwargs.setdefault('vizier_server', _mirror)
+                        return _orig(*args, **kwargs)
+
+                    stack.enter_context(
+                        patch.object(vizier_mod, 'Vizier', _vizier_with_mirror))
+            yield
+
+    @staticmethod
     def suppress_gaia_notification(original):
         def get(handler, subcontext, *args, **kwargs):
             if subcontext == 'notification?action=GetNotifications':
@@ -196,7 +245,8 @@ def catalog_responses(request):
     online = request.config.getoption('--remote-data') == 'any'
     recording = request.config.getoption('--record-catalogs')
     if online and not recording:
-        yield
+        with CatalogResponses.configure_live_mirrors():
+            yield
         return
 
     import vcr

@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import inspect
 import typing as _t
+import warnings
 import numpy.typing as _npt
 from astropy import units as _u
 from astropy.table import Table as _Table
@@ -75,11 +77,72 @@ def get_center_radius(
     return center_ra, center_dec, radius
 
 
+def _supports_find_mirror(client_factory: _t.Callable[..., _t.Any]) -> bool:
+    """Return True if an Astroquery client factory accepts ``find_mirror``."""
+    try:
+        if isinstance(client_factory, type) or inspect.isroutine(client_factory):
+            signature = inspect.signature(client_factory)
+        else:
+            call_signature = inspect.signature(client_factory)
+            if 'find_mirror' in call_signature.parameters:
+                return True
+            # Astroquery singletons (Simbad, Vizier) inherit BaseQuery.__call__
+            # with (*args, **kwargs) and forward to self.__class__(*args, **kwargs).
+            signature = inspect.signature(type(client_factory))
+    except (TypeError, ValueError):
+        return False
+
+    params = signature.parameters
+    return (
+        'find_mirror' in params
+        or any(param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values())
+    )
+
+
+def _create_astroquery_client(
+    client_factory: _t.Callable[..., _R],
+    *args: _t.Any,
+    find_mirror: bool=False,
+    **kwargs: _t.Any,
+) -> _R:
+    """Instantiate an Astroquery client, enabling ``find_mirror`` when supported."""
+    if not find_mirror:
+        return client_factory(*args, **kwargs)
+
+    if not _supports_find_mirror(client_factory):
+        name = getattr(client_factory, '__name__', type(client_factory).__name__)
+        warnings.warn(
+            f'{name} does not support find_mirror (requires astroquery>=0.4.12); '
+            'using the default server.',
+            UserWarning,
+            stacklevel=3,
+        )
+        return client_factory(*args, **kwargs)
+
+    return client_factory(*args, find_mirror=True, **kwargs)
+
+
 def astroquery_skycoord(
     center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
     simbad: _SimbadClass | None=None,
+    *,
+    find_mirror: bool=False,
 ) -> SkyCoord:
     """Translate center coordinates to SkyCoord object.
+
+    Parameters
+    ----------
+    center
+        Target sky position as a coordinate object, coordinate string,
+        two-element ``(ra, dec)`` sequence, or astronomical object name resolved
+        with SIMBAD.
+    simbad
+        Pre-configured Astroquery SIMBAD client used when ``center`` requires
+        remote name resolution. If `None`, a new client is created.
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available SIMBAD mirror
+        when creating a client for name resolution. Ignored when ``simbad`` is
+        provided explicitly. Default is `False`.
 
     Notes
     -----
@@ -95,7 +158,7 @@ def astroquery_skycoord(
             return SkyCoord(center)
         except (ValueError):
             if simbad is None:
-                simbad = Simbad()
+                simbad = _create_astroquery_client(Simbad, find_mirror=find_mirror)
             t = simbad.query_object(center)
             if t is None or len(t) == 0:
                 raise ValueError(f'Coordinates {center} could not be'

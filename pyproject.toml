@@ -33,7 +33,7 @@ dependencies = [
     "astropy>=7.0",
     "numpy>=2.0",
     "scipy>=1.13",
-    "astroquery",
+    "astroquery>=0.4.12",
     "scikit-image",
     "scikit-learn",
     "photutils>=3.0",

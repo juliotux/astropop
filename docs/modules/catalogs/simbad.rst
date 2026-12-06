@@ -79,6 +79,15 @@ The normalized table and ``table()`` serve different purposes: ``table()``
 contains the common identifiers, coordinates and photometry; ``query_table``
 includes the retained reference columns. Neither accessor performs a new query.
 
+Pass ``find_mirror=True`` (requires ``astroquery>=0.4.12``; older versions warn
+and keep the default server) to ask Astroquery to select the fastest responding
+SIMBAD mirror for name resolution and region queries. Default is ``False``:
+
+.. code-block:: python
+
+    simbad_sources = simbad.SimbadSourcesCatalog(
+        center='Sirius', radius='1 arcmin', find_mirror=True)
+
 Identifying Sources in Simbad
 -----------------------------
 
@@ -111,7 +120,7 @@ TYC, returning the first available match in that order:
 
     # Choose the first available identifier following this catalog-prefix order.
     name = simbad_query_id(101.287155, -16.716115833333333, limit_angle='1 arcsec',
-                           name_order=['HD', 'HR', 'TYC'])
+                           name_order=['HD', 'HR', 'TYC'], find_mirror=True)
 
     print('Preferred identifier:', name)
 

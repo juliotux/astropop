@@ -22,9 +22,13 @@ recipe makes a live query; its result count depends on the service:
     print('Bands:', catalog.filters)
     print(catalog.table()[:5])
 
-Constructors accept ``center``, ``radius`` and ``band``. ``band='all'`` selects
-all configured filters; ``band=None`` disables normalized photometry; a list
-selects named filters. Column requests are assembled from the configuration,
+Constructors accept ``center``, ``radius``, ``band``, and ``find_mirror``.
+``band='all'`` selects all configured filters; ``band=None`` disables normalized
+photometry; a list selects named filters. Pass ``find_mirror=True`` (requires
+``astroquery>=0.4.12``; older versions warn and keep the default server) to ask
+Astroquery to select the fastest responding VizieR mirror, and the fastest
+SIMBAD mirror when resolving object-name centers. ``find_mirror`` defaults to
+``False``. Column requests are assembled from the configuration,
 including its available magnitude columns, so selecting fewer bands does not
 guarantee a smaller remote response. Use :doc:`selection` for
 service selection, query provenance and failure handling.

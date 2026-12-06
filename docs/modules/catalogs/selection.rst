@@ -62,7 +62,10 @@ Synchronous queries are paginated to retrieve complete results; they still
 have network timeouts and service limits. See :doc:`gaia` for
 pagination and failure behavior. Restrict the query region to the scientific
 need, use bounded retries in the application, and keep query failures visible.
-A successful recorded-response test checks our parser, not the remote service's
+For SIMBAD and VizieR queries, pass ``find_mirror=True`` (supported with
+``astroquery>=0.4.12``; defaults to ``False``) to let Astroquery test configured
+mirrors and switch to the fastest responding server. A successful
+recorded-response test checks our parser, not the remote service's
 current health.
 
 For high-proper-motion targets, propagate reference coordinates to the observation

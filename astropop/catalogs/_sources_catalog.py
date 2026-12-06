@@ -445,6 +445,10 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
         Filters to query photometric information. If `None`, photometric
         information is disabled. If ``'all'`` (default), all available
         filters are queried. If a sequence, all listed filters are queried.
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available mirror for
+        services that support mirror discovery (for example SIMBAD and
+        VizieR). Default is `False`.
 
     Raises
     ------
@@ -459,15 +463,19 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
 
     _query = None
     _available_filters = None
+    _find_mirror: bool = False
 
     def __init__(
         self,
         center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
         radius: float | str | bytes | Angle | _u.Quantity,
         band: str | _t.Sequence[str] | None='all',
+        *,
+        find_mirror: bool=False,
     ) -> None:
         """Resolve search parameters, configure the service, and run the query."""
-        self._center = astroquery_skycoord(center)
+        self._find_mirror = bool(find_mirror)
+        self._center = self._resolve_center(center)
         self._radius = astroquery_radius(radius)
         self._filters = self._setup_filters(band)
 
@@ -478,6 +486,13 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
         logger.info('Quering region centered at %s with radius %s',
                     self._center, self._radius)
         self._do_query()
+
+    def _resolve_center(
+        self,
+        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+    ) -> SkyCoord:
+        """Resolve search center coordinates, reusing service mirror preferences."""
+        return astroquery_skycoord(center, find_mirror=self._find_mirror)
 
     def _setup_filters(self, band: str | _t.Sequence[str] | None) -> list[str]:
         """Setup and check available filters."""

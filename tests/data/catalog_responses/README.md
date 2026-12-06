@@ -20,7 +20,12 @@ It also skips Gaia fixture refreshes when used with `--record-catalogs`.
 
 CI runs live service checks, including Gaia, only in the separate
 `online_conformance` job using the Linux/Python 3.14 `py314-catalogs-online`
-environment. That job runs only `tests/test_catalogs_online.py`. The regular
+environment. That job runs only `tests/test_catalogs_online.py`. When running live
+tests (`--remote-data=any` without `--record-catalogs`), `tests/conftest.py`
+automatically selects the fastest SIMBAD and VizieR mirrors once per test module
+via Astroquery's `find_mirror=True` (when supported by the installed
+`astroquery` version), while `--record-catalogs` and offline fixture playback
+keep the canonical hosts. The regular
 Python matrix (including 3.14), development dependency jobs, macOS, Windows and
 coverage use the saved responses. To run the conformance job locally:
 
