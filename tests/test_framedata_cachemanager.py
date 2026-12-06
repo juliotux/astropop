@@ -245,3 +245,22 @@ class Test_TempFile_Attributes:
         tmp = TempFile('testing')
         assert_equal(repr(tmp),
                      f'<TempFile: "{tmp.full_path}" at {hex(id(tmp))}>')
+
+    def test_delete_keep_logs_warning(self, caplog):
+        tmp = TempFile('keep_me', delete_on_remove=False)
+        with tmp.open('w') as fd:
+            fd.write('keep')
+        with caplog.at_level('WARNING', logger='astropop'):
+            tmp.delete()
+        assert_path_exists(tmp.full_path)
+        assert_in('marked to be kept', caplog.text)
+        os.remove(tmp.full_path)
+
+    def test_tempdir_delete_missing_from_parent_managed(self):
+        parent = TempDir('parent_missing_child')
+        child = TempDir('child_missing', parent=parent)
+        fpath = child.full_path
+        del parent.managed[child.dirname]
+        child.delete()
+        assert_path_not_exists(fpath)
+        parent.delete()

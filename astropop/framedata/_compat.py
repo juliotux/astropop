@@ -127,16 +127,10 @@ def _normalize_and_strip_dict(
         k = string_to_header_key(k)
         # pop history and comment
         if k == 'HISTORY':
-            if np.isscalar(v):
-                history.append(v)
-            else:
-                history.extend(v)
+            history.append(v)
             continue
         if k == 'COMMENT':
-            if np.isscalar(v):
-                comment.append(v)
-            else:
-                comment.extend(v)
+            comment.append(v)
             continue
 
         if k in nmeta:
@@ -147,15 +141,15 @@ def _normalize_and_strip_dict(
             nmeta.append((k, meta[k], meta.comments[k]))
 
     # remove protected keys with number
-    naxis = nmeta.get('NAXIS', 0)
-    tfields = nmeta.get('TFIELDS', 0)
+    naxis = meta.get('NAXIS', 0)
+    tfields = meta.get('TFIELDS', 0)
     for i in range(1, naxis+1):
-        if f'NAXIS{i}' in meta:
-            meta.pop(f'NAXIS{i}')
+        if f'NAXIS{i}' in nmeta:
+            nmeta.remove(f'NAXIS{i}')
     for i in range(1, tfields+1):
         for k in _PROTECTED_N:
-            if f'{k}{i}' in meta:
-                meta.pop(f'{k}{i}')
+            if f'{k}{i}' in nmeta:
+                nmeta.remove(f'{k}{i}')
 
     return nmeta, history, comment
 
