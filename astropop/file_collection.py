@@ -291,8 +291,7 @@ class FitsFileGroup():
         """Create a new `FitsFileGroup` with only files matching all keyword values.
 
         Header keyword matching is case-insensitive and combines multiple
-        entries with logical AND. If any requested keyword is absent from the
-        indexed summary table, an empty `FitsFileGroup` is returned.
+        entries with logical AND.
 
         Parameters
         ----------
@@ -304,6 +303,11 @@ class FitsFileGroup():
         result
             A new `FitsFileGroup` with only the files that match the
             keywords.
+
+        Raises
+        ------
+        KeyError
+            If any requested keyword is absent from the indexed summary table.
         """
         try:
             indexes = self._table.select(columns=[_ID_KEY],

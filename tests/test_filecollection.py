@@ -492,3 +492,41 @@ class Test_FitsFileGroup_Yielders:
                               header=fits.getheader(flist['fits'][i]))
             assert_equal(d.data, frame.data)
             assert_equal(d.header, frame.header)
+
+    def test_fg_yield_headers_disk_db(self, tmp_path):
+        f1 = tmp_path / 'a.fits'
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(f1)
+        fg = FitsFileGroup(location=tmp_path, database=tmp_path / 'index.db')
+        headers = list(fg.headers())
+        assert_equal(len(headers), 1)
+        assert_equal(headers[0]['NAXIS1'], 2)
+
+    def test_fg_unknown_kwarg_and_copy_and_edge_cases(self, tmp_path, monkeypatch, caplog):
+        import copy
+        import sqlite3
+
+        with pytest.raises(ValueError, match='Unknown parameter: bad_arg'):
+            FitsFileGroup(bad_arg=True)
+
+        good = tmp_path / 'good.fits'
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(good)
+        bad = tmp_path / 'corrupt.fits'
+        bad.write_text('not a fits file')
+
+        with caplog.at_level('ERROR', logger='astropop'):
+            fg = FitsFileGroup(location=tmp_path, show_progress_bar=True)
+        assert_in('Error reading file', caplog.text)
+        assert_equal(len(fg), 1)
+
+        fg_copy = copy.copy(fg)
+        assert_equal(fg_copy.files, fg.files)
+
+        # Cover the sqlite OperationalError fallback in filtered.
+        def raise_operational_error(*args, **kwargs):
+            raise sqlite3.OperationalError('db error')
+
+        monkeypatch.setattr(fg._table, 'select', raise_operational_error)
+        assert_equal(len(fg.filtered({'object': 'x'})), 0)
+
+        fg.update()
+        assert_equal(len(fg), 1)
