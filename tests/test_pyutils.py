@@ -265,3 +265,77 @@ def test_run_command_without_running_event_loop(loop_state):
         if loop is not None:
             loop.close()
         asyncio.set_event_loop(previous)
+
+
+def test_scalar_iterator_indexing():
+    from astropop.py_utils import _scalar_iterator
+
+    it = _scalar_iterator(42, 3)
+    assert_equal(it[0], 42)
+    assert_equal(it[2], 42)
+    with pytest.raises(IndexError):
+        _ = it[-1]
+    with pytest.raises(IndexError):
+        _ = it[3]
+
+
+def test_subprocess_win32_branch(monkeypatch):
+    import asyncio
+    import sys
+    from astropop.py_utils import _subprocess
+
+    recorded = {}
+
+    class FakeStream:
+        def __init__(self, lines):
+            self._lines = list(lines)
+
+        async def readline(self):
+            return self._lines.pop(0) if self._lines else b''
+
+    class FakeProc:
+        stdout = FakeStream([b'hello\n'])
+        stderr = FakeStream([])
+
+        async def wait(self):
+            return 0
+
+    async def fake_exec(*cmd, **kwargs):
+        recorded['cmd'] = cmd
+        return FakeProc()
+
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', fake_exec)
+
+    stdout, stderr = [], []
+    res = asyncio.run(_subprocess(['echo', 'hi'], stdout, stderr, 20, 40,
+                                  logger))
+    assert_equal(recorded['cmd'], ('echo', 'hi'))
+    assert_equal(stdout, ['hello'])
+    assert_equal(res.returncode, 0)
+
+
+def test_run_async_task_nested_loop_and_missing_nest_asyncio(monkeypatch):
+    import asyncio
+    import sys
+    from astropop.py_utils import _run_async_task
+
+    async def value():
+        return 99
+
+    async def run_inside_loop():
+        return _run_async_task(value())
+
+    assert_equal(asyncio.run(run_inside_loop()), 99)
+
+    monkeypatch.setitem(sys.modules, 'nest_asyncio', None)
+
+    async def run_without_nest():
+        coro = value()
+        try:
+            return _run_async_task(coro)
+        finally:
+            coro.close()
+
+    with pytest.raises(ImportError, match='nest-asyncio'):
+        asyncio.run(run_without_nest())
