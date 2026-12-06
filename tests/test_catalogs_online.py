@@ -3,7 +3,6 @@
 
 import os
 from types import SimpleNamespace
-from unittest.mock import Mock
 import pytest
 import yaml
 import numpy as np
@@ -1884,12 +1883,24 @@ class Test_FindMirror:
 
         simbad_calls = []
         vizier_calls = []
+        initial_simbad_server = aq_simbad.conf.server
+        initial_vizier_server = aq_vizier.conf.server
+        selected_simbad = (
+            'simbad.cds.unistra.fr'
+            if initial_simbad_server != 'simbad.cds.unistra.fr'
+            else 'simbad.harvard.edu'
+        )
+        selected_vizier = (
+            'vizier.nao.ac.jp'
+            if initial_vizier_server != 'vizier.nao.ac.jp'
+            else 'vizier.cfa.harvard.edu'
+        )
 
         class ModernSimbad:
             def __init__(self, *, simbad_server='simbad.cds.unistra.fr',
                          find_mirror=False):
                 simbad_calls.append((simbad_server, find_mirror))
-                self.server = ('simbad.harvard.edu' if find_mirror
+                self.server = (selected_simbad if find_mirror
                                else simbad_server)
 
             def __call__(self, *args, **kwargs):
@@ -1900,7 +1911,7 @@ class Test_FindMirror:
                          vizier_server='vizier.cds.unistra.fr',
                          find_mirror=False):
                 vizier_calls.append((vizier_server, find_mirror))
-                self.VIZIER_SERVER = ('vizier.cfa.harvard.edu' if find_mirror
+                self.VIZIER_SERVER = (selected_vizier if find_mirror
                                       else vizier_server)
 
             def __call__(self, *args, **kwargs):
@@ -1919,22 +1930,71 @@ class Test_FindMirror:
         monkeypatch.setattr(vizier, 'Vizier', vizier_singleton)
 
         with CatalogResponses.configure_live_mirrors():
-            assert_equal(aq_simbad.conf.server, 'simbad.harvard.edu')
-            assert_equal(aq_vizier.conf.server, 'vizier.cfa.harvard.edu')
-            assert_equal(simbad_mod.Simbad().server, 'simbad.harvard.edu')
-            assert_equal(tools_mod.Simbad().server, 'simbad.harvard.edu')
-            assert_equal(gaia_mod.Vizier().VIZIER_SERVER, 'vizier.cfa.harvard.edu')
-            assert_equal(vizier.Vizier().VIZIER_SERVER, 'vizier.cfa.harvard.edu')
+            assert_equal(aq_simbad.conf.server, selected_simbad)
+            assert_equal(aq_vizier.conf.server, selected_vizier)
+            assert_equal(simbad_mod.Simbad().server, selected_simbad)
+            assert_equal(tools_mod.Simbad().server, selected_simbad)
+            assert_equal(gaia_mod.Vizier().VIZIER_SERVER, selected_vizier)
+            assert_equal(vizier.Vizier().VIZIER_SERVER, selected_vizier)
 
         assert_equal(simbad_calls, [
             ('simbad.cds.unistra.fr', True),
-            ('simbad.harvard.edu', False),
-            ('simbad.harvard.edu', False),
+            (selected_simbad, False),
+            (selected_simbad, False),
         ])
         assert_equal(vizier_calls, [
             ('vizier.cds.unistra.fr', True),
-            ('vizier.cfa.harvard.edu', False),
-            ('vizier.cfa.harvard.edu', False),
+            (selected_vizier, False),
+            (selected_vizier, False),
         ])
-        assert_equal(aq_simbad.conf.server, 'simbad.cds.unistra.fr')
-        assert_equal(aq_vizier.conf.server, 'vizier.cds.unistra.fr')
+        assert_equal(aq_simbad.conf.server, initial_simbad_server)
+        assert_equal(aq_vizier.conf.server, initial_vizier_server)
+
+    def test_conftest_live_mirror_probe_failure_falls_back(self, monkeypatch):
+        import astroquery.simbad as aq_simbad
+        import astroquery.vizier as aq_vizier
+        from astropop.catalogs import gaia as gaia_mod
+        from .conftest import CatalogResponses
+
+        initial_simbad_server = aq_simbad.conf.server
+        initial_vizier_server = aq_vizier.conf.server
+        selected_vizier = (
+            'vizier.nao.ac.jp'
+            if initial_vizier_server != 'vizier.nao.ac.jp'
+            else 'vizier.cfa.harvard.edu'
+        )
+
+        class FailingSimbad:
+            def __init__(self, *, simbad_server='simbad.cds.unistra.fr',
+                         find_mirror=False):
+                if find_mirror:
+                    raise TimeoutError('no SIMBAD mirrors reachable')
+                self.server = simbad_server
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+        class ModernVizier:
+            def __init__(self, *, catalog=None, columns=None,
+                         vizier_server='vizier.cds.unistra.fr',
+                         find_mirror=False):
+                self.VIZIER_SERVER = (selected_vizier if find_mirror
+                                      else vizier_server)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+        monkeypatch.setattr(aq_simbad, 'Simbad', FailingSimbad())
+        monkeypatch.setattr(aq_vizier, 'Vizier', ModernVizier())
+        monkeypatch.setattr(gaia_mod, 'Vizier', ModernVizier())
+        monkeypatch.setattr(vizier, 'Vizier', ModernVizier())
+
+        with pytest.warns(UserWarning, match='SIMBAD mirror selection failed'):
+            with CatalogResponses.configure_live_mirrors():
+                assert_equal(aq_simbad.conf.server, initial_simbad_server)
+                assert_equal(aq_vizier.conf.server, selected_vizier)
+                assert_equal(gaia_mod.Vizier().VIZIER_SERVER, selected_vizier)
+                assert_equal(vizier.Vizier().VIZIER_SERVER, selected_vizier)
+
+        assert_equal(aq_simbad.conf.server, initial_simbad_server)
+        assert_equal(aq_vizier.conf.server, initial_vizier_server)

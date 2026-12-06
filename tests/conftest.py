@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from unittest.mock import patch
+import warnings
 
 import pytest
 import yaml
@@ -158,7 +159,15 @@ class CatalogResponses:
                 _create_astroquery_client, _supports_find_mirror)
 
             if _supports_find_mirror(Simbad):
-                simbad_client = _create_astroquery_client(Simbad, find_mirror=True)
+                try:
+                    simbad_client = _create_astroquery_client(Simbad, find_mirror=True)
+                except Exception as exc:
+                    warnings.warn(
+                        f'SIMBAD mirror selection failed ({exc}); using default server.',
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                    simbad_client = None
                 simbad_mirror = getattr(simbad_client, 'server', None)
                 if simbad_mirror:
                     stack.enter_context(simbad_conf.set_temp('server', simbad_mirror))
@@ -176,7 +185,15 @@ class CatalogResponses:
                         patch.object(online_tools_mod, 'Simbad', _simbad_with_mirror))
 
             if _supports_find_mirror(Vizier):
-                vizier_client = _create_astroquery_client(Vizier, find_mirror=True)
+                try:
+                    vizier_client = _create_astroquery_client(Vizier, find_mirror=True)
+                except Exception as exc:
+                    warnings.warn(
+                        f'VizieR mirror selection failed ({exc}); using default server.',
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                    vizier_client = None
                 vizier_mirror = getattr(vizier_client, 'VIZIER_SERVER', None)
                 if vizier_mirror:
                     stack.enter_context(vizier_conf.set_temp('server', vizier_mirror))
