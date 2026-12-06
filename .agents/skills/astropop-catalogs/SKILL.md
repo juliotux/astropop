@@ -37,7 +37,9 @@ Only `test_catalogs_online_conformance.py` makes routine live queries. Check raw
 server columns, units and value types before adapter normalization; do not repeat
 functional cases or assert fixed source counts/magnitudes. Use numeric centers,
 small cones and bounded row limits. Avoid automatic reruns, dense-field searches,
-name-resolution requests and mirror probes that multiply traffic. Account for
+name-resolution requests and repeated mirror probes that multiply traffic.
+Use the existing `find_mirror` feature once per service and reuse the selected
+server across conformance clients (including Gaia sharing VizieR). Account for
 Astroquery metadata requests during setup. Disable result caches in both suites.
 Keep exactly one live CI environment, including Gaia; ordinary jobs remain offline.
 
