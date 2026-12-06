@@ -469,3 +469,22 @@ class Test_Register_FrameData_List:
         shift_list_expt = np.array(self._shifts)
         shift_list_expt[2][:] = np.nan
         assert_almost_equal(shift_list, shift_list_expt, decimal=1)
+
+    def test_register_framedata_erases_wcs_and_warns(self, caplog):
+        from astropy.wcs import WCS
+
+        wcs = WCS(naxis=2)
+        f1 = FrameData(np.zeros((16, 16)))
+        f2 = FrameData(np.ones((16, 16)), wcs=wcs)
+        reg = CrossCorrelationRegister()
+        with caplog.at_level('WARNING', logger='astropop'):
+            out = reg.register_framedata(f1, f2, cval=0)
+        assert_is_none(out.wcs)
+        assert_in('will be erased', caplog.text)
+
+    def test_cross_correlation_legacy_skimage_return_error(self, monkeypatch):
+        import skimage
+
+        monkeypatch.setattr(skimage, '__version__', '0.20.0')
+        reg = CrossCorrelationRegister()
+        assert_equal(reg._pcc.keywords.get('return_error'), 'always')

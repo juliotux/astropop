@@ -484,3 +484,11 @@ class Test_Processing_Dark():
             assert_is(res4.data, frame4dark.data)
         else:
             assert_is_not(res4.data, frame4dark.data)
+
+    def test_dark_records_origin_filename(self):
+        frame = FrameData(np.ones((4, 4)) * 3, unit='adu')
+        dark = FrameData(np.ones((4, 4)), unit='adu',
+                         origin_filename='/path/to/master_dark.fits')
+        res = subtract_dark(frame, dark, dark_exposure=1, image_exposure=1)
+        assert_equal(res.header['astropop dark_corrected_file'],
+                     'master_dark.fits')

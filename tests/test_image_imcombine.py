@@ -1422,3 +1422,8 @@ class TestRejectionFraction:
             combiner.combine(frames, 'mean')
         assert ('Combination filters rejected 0 of 12 initially valid '
                 'samples (0.00%).') in caplog.text
+
+    def test_integer_dtype_rejects_nonfinite_input(self):
+        frames = [FrameData([[1.0, np.nan]], dtype='f8')]
+        with pytest.raises(ValueError, match='Integer combining requires finite input pixels.'):
+            imcombine(frames, method='median', dtype='i2')
