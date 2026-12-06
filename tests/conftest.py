@@ -3,7 +3,6 @@
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
-from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from unittest.mock import patch
 
@@ -33,8 +32,6 @@ class CatalogResponses:
         host = urlsplit(request.uri).hostname
         if host == 'simbad.cds.unistra.fr':
             return 'simbad'
-        if host == 'gea.esac.esa.int':
-            return 'gaia'
         if host == 'vizier.cds.unistra.fr':
             body = request.body or ''
             if isinstance(body, bytes):
@@ -47,10 +44,12 @@ class CatalogResponses:
     @staticmethod
     def save_cassette(cassette_path, cassette_dict, serializer):
         from vcr.serialize import serialize
+        from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
 
         configs = Path(__file__).parents[1] / 'astropop/catalogs/vizier_catalogs'
         tables = {yaml.safe_load(path.read_text(encoding='utf-8'))['table']:
                   path.stem for path in configs.glob('*.yml')}
+        tables[GaiaDR3SourcesCatalog._table] = 'gaia'
         catalogs = {}
         for request, response in zip(cassette_dict['requests'],
                                      cassette_dict['responses']):
@@ -152,6 +151,7 @@ class CatalogResponses:
             from astroquery.simbad import Simbad, conf as simbad_conf
             from astroquery.vizier import Vizier, conf as vizier_conf
             from astropop.catalogs import _online_tools as online_tools_mod
+            from astropop.catalogs import gaia as gaia_mod
             from astropop.catalogs import simbad as simbad_mod
             from astropop.catalogs import vizier as vizier_mod
             from astropop.catalogs._online_tools import (
@@ -190,15 +190,9 @@ class CatalogResponses:
 
                     stack.enter_context(
                         patch.object(vizier_mod, 'Vizier', _vizier_with_mirror))
+                    stack.enter_context(
+                        patch.object(gaia_mod, 'Vizier', _vizier_with_mirror))
             yield
-
-    @staticmethod
-    def suppress_gaia_notification(original):
-        def get(handler, subcontext, *args, **kwargs):
-            if subcontext == 'notification?action=GetNotifications':
-                return SimpleNamespace(status=204)
-            return original(handler, subcontext, *args, **kwargs)
-        return get
 
 
 def pytest_addoption(parser):
@@ -216,14 +210,6 @@ def pytest_configure(config):
     if (config.getoption('--record-catalogs') and
             config.getoption('--remote-data') != 'any'):
         raise pytest.UsageError('--record-catalogs requires --remote-data=any')
-
-    # Astroquery creates its Gaia singleton during import and fetches a status
-    # announcement before pytest fixtures can run. Suppress only that unrelated
-    # announcement; every catalog request still uses the selected test mode.
-    from astroquery.utils.tap.conn.tapconn import TapConn
-    get = CatalogResponses.suppress_gaia_notification(TapConn.execute_tapget)
-    with patch.object(TapConn, 'execute_tapget', get):
-        import astroquery.gaia  # noqa: F401
 
 
 def pytest_collection_modifyitems(config, items):

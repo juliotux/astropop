@@ -1,5 +1,5 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-"""Query and match objects in catalogs using TAP services."""
+"""Query and match objects in the Gaia DR3 catalog via VizieR."""
 
 from __future__ import annotations
 
@@ -8,70 +8,65 @@ import numpy.typing as _npt
 from astropy import units as _u
 from astropy.coordinates import Angle, SkyCoord
 from astropy.table import Table as _Table
-import http.client as _http
-from astroquery.gaia.core import GaiaClass as _GaiaClass
 
-import copy
-import time
-from contextlib import contextmanager
 import numpy as np
 from astropy import units as u
-from astroquery.gaia import Gaia
 from astropy.time import Time
-from astropy.table import vstack
+from astroquery.vizier import Vizier
 
+from ._online_tools import _create_astroquery_client, astroquery_query
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import astroquery_query, string_fix
 from ..math import QFloat
+from ..py_utils import string_fix
 
 
 __all__ = ['GaiaDR3SourcesCatalog', 'gaiadr3']
 
 
-@contextmanager
-def _gaia_query_timeout(client: _GaiaClass, timeout: float=300) -> _t.Iterator[None]:
-    """Limit socket waits using one budget for the whole Gaia query.
+def _masked_to_float(
+    col: _t.Any,
+    dtype: _npt.DTypeLike=float,
+) -> _npt.NDArray:
+    """Convert an optional masked table column to a NumPy float array with NaN."""
+    if hasattr(col, 'filled'):
+        return np.asarray(col.filled(np.nan), dtype=dtype)
+    return np.asarray(col, dtype=dtype)
 
-    The deadline is checked when a connection is created; its remaining time
-    becomes that socket's inactivity timeout. This is not a hard wall-clock
-    limit on DNS resolution, a continuously streaming response, or parsing.
-    """
-    # Gaia can accept an async job but leave it in EXECUTING for minutes, even
-    # for a tiny result. A successful availability request does not rule this
-    # out. Astroquery polls the job without an overall deadline, and its TAP
-    # sockets have no explicit timeout, so even a status read can hang.
-    #
-    # The TAP client has no public timeout setter. Adapt the connection factory
-    # only on this catalog's deepcopy of Gaia, preserving the configured host
-    # and avoiding process-wide socket changes. Restore it on success or error.
-    handler = client._TapPlus__getconnhandler()._TapConn__connectionHandler
-    original = handler.get_connection
-    deadline = time.monotonic() + timeout
-    connections = []
 
-    def get_connection(*args: _t.Any, **kwargs: _t.Any) -> _http.HTTPConnection:
-        """Open a connection with the remaining query budget as its timeout."""
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError('Gaia query timed out.')
-        connection = original(*args, **kwargs)
-        connection.timeout = remaining
-        connections.append(connection)
-        return connection
+def _masked_to_int(
+    col: _t.Any,
+    dtype: _npt.DTypeLike=np.int16,
+    fill_value: int=0,
+) -> _npt.NDArray:
+    """Convert an optional masked table column to a NumPy integer array."""
+    if hasattr(col, 'filled'):
+        return np.asarray(col.filled(fill_value), dtype=dtype)
+    return np.asarray(col, dtype=dtype)
 
-    handler.get_connection = get_connection
-    try:
-        yield
-    finally:
-        handler.get_connection = original
-        for connection in connections:
-            connection.close()
+
+def _masked_to_bool(col: _t.Any) -> _npt.NDArray[np.bool_]:
+    """Convert an optional masked table column to a NumPy boolean array."""
+    if hasattr(col, 'filled'):
+        return np.asarray(col.filled(0), dtype=bool)
+    return np.asarray(col, dtype=bool)
+
+
+def _column_quantity(col: _t.Any, default_unit: _u.UnitBase) -> _u.Quantity:
+    """Convert a column to an Astropy Quantity, replacing unrecognized units."""
+    unit = col.unit
+    if unit is None or isinstance(unit, u.UnrecognizedUnit):
+        unit = default_unit
+    return _masked_to_float(col) * unit
 
 
 class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
-    """Sources catalog from the Gaia DR3 catalog [1]_, [2]_.
+    """Sources catalog from the Gaia DR3 catalog via VizieR [1]_, [2]_, [3]_.
 
-    This class wraps ``astroquery.gaia.Gaia``.
+    This class queries the VizieR Gaia DR3 main catalog table
+    (``I/355/gaiadr3``) directly through ``astroquery.vizier.Vizier``,
+    keeping Gaia DR3 separate from the generic YAML VizieR catalog definitions
+    so Gaia-specific astrometric, variability and multiplicity indicators can be
+    exposed directly. It does not expose every supplementary Gaia Archive table.
 
     Parameters
     ----------
@@ -89,18 +84,19 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         information is disabled. If ``'all'`` (default), all available
         filters are queried. If a list, all listed filters are queried.
     max_g_mag
-        Maximum G-band magnitude to query. If `None`, no magnitude
-        filtering will be performed. Default is `None`.
-    query_mode
-        Use asynchronous jobs (default) or synchronous requests. Synchronous
-        queries fetch pages of at most 2000 sources and return the complete
-        result sorted by distance, without creating asynchronous jobs.
+        Maximum G-band magnitude to query (applied server-side via VizieR
+        ``Gmag < max_g_mag``). If `None`, no magnitude filtering is performed.
+        Default is `None`.
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available VizieR mirror
+        (and SIMBAD mirror when resolving object-name centers). Requires
+        ``astroquery>=0.4.12``; older versions emit a warning and use the
+        default servers. Default is `False`.
 
     Raises
     ------
     ValueError
-        If a ``band`` not available in the filters is passed, or
-        ``query_mode`` is not ``'async'`` or ``'sync'``.
+        If a ``band`` not available in the filters is passed.
 
     References
     ----------
@@ -111,16 +107,21 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
        "Gaia Data Release 3. Summary of the content and survey properties",
        Astronomy & Astrophysics, 674, A1, :doi:`10.1051/0004-6361/202243940`,
        :bibcode:`2023A&A...674A...1G`.
+    .. [3] Ochsenbein, F., Bauer, P., & Marcout, J. (2000), "The VizieR
+       database of astronomical catalogues", Astronomy and Astrophysics
+       Supplement Series, 143, 23-32, :doi:`10.1051/aas:2000169`,
+       :bibcode:`2000A&AS..143...23O`.
     """
 
-    _available_filters = ['G', 'BP', 'RP']
-    _columns = ['DESIGNATION', 'ref_epoch', 'ra', 'dec', 'pmra', 'pmdec',
-                'phot_g_mean_mag', 'phot_bp_mean_mag', 'phot_rp_mean_mag',
-                'phot_g_mean_flux_over_error', 'phot_bp_mean_flux_over_error',
-                'phot_rp_mean_flux_over_error', 'parallax', 'parallax_error',
-                'radial_velocity', 'radial_velocity_error',
-                'phot_variable_flag', 'non_single_star',
-                'in_galaxy_candidates']
+    _table: str = 'I/355/gaiadr3'
+    _ref_epoch: float = 2016.0
+    _available_filters: list[str] = ['G', 'BP', 'RP']
+    _columns: list[str] = [
+        '+_r', 'DR3Name', 'Source', 'RA_ICRS', 'DE_ICRS', 'pmRA', 'pmDE',
+        'Gmag', 'e_Gmag', 'BPmag', 'e_BPmag', 'RPmag', 'e_RPmag',
+        'Plx', 'e_Plx', 'RV', 'e_RV',
+        'VarFlag', 'NSS', 'Gal', 'QSO', 'Dup',
+    ]
 
     def __init__(
         self,
@@ -129,174 +130,103 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         band: str | _t.Sequence[str] | None='all',
         max_g_mag: float | None=None,
         *,
-        query_mode: _t.Literal['async', 'sync']='async',
+        find_mirror: bool=False,
     ) -> None:
-        """Configure the Gaia client and immediately query the requested field."""
-        if query_mode not in ('async', 'sync'):
-            raise ValueError("query_mode must be 'async' or 'sync'.")
-        self._query_mode = query_mode
-        self._setup_catalog()
+        """Configure the Gaia VizieR query and immediately query the requested field."""
         self._max_g_mag = max_g_mag
-        _OnlineSourcesCatalog.__init__(self, center, radius=radius, band=band)
+        super().__init__(center, radius=radius, band=band,
+                         find_mirror=find_mirror)
 
     def _setup_catalog(self) -> None:
-        """Copy the Gaia client and select DR3 without a client-side row limit."""
-        self._g = copy.deepcopy(Gaia)
-        self._g.MAIN_GAIA_TABLE = 'gaiadr3.gaia_source'
-        self._g.ROW_LIMIT = -1
+        """Configure the VizieR Gaia DR3 client without a client-side row limit."""
+        column_filters = ({'Gmag': f'<{self._max_g_mag}'}
+                          if self._max_g_mag is not None else {})
+        self._v = _create_astroquery_client(
+            Vizier,
+            catalog=self._table,
+            columns=self._columns,
+            column_filters=column_filters,
+            find_mirror=self._find_mirror,
+        )
+        self._v.ROW_LIMIT = -1
+
+    def source_id(self) -> _npt.NDArray[np.int64]:
+        """Return 64-bit Gaia DR3 numeric source identifiers in source order."""
+        return _masked_to_int(self._query['Source'], dtype=np.int64)
 
     def parallax(self) -> QFloat:
         """Return measured parallaxes and standard errors in milliarcseconds.
 
         Values follow catalog source order; no distance inference is performed.
         """
-        return QFloat(self._query['parallax'],
-                      self._query['parallax_error'],
+        return QFloat(_masked_to_float(self._query['Plx']),
+                      _masked_to_float(self._query['e_Plx']),
                       unit='mas')
 
     def radial_velocity(self) -> QFloat:
         """Return radial velocities and standard errors in km/s, in source order."""
-        return QFloat(np.array(self._query['radial_velocity'], dtype='f4'),
-                      np.array(self._query['radial_velocity_error'],
-                               dtype='f4'),
+        return QFloat(_masked_to_float(self._query['RV'], dtype='f4'),
+                      _masked_to_float(self._query['e_RV'], dtype='f4'),
                       unit='km/s')
 
-    def phot_variable_flag(self) -> _npt.NDArray:
+    def phot_variable_flag(self) -> _npt.NDArray[np.bool_]:
         """Return True for stored values other than 'CONSTANT'.
 
         Unavailable/unclassified strings also satisfy this comparison. Inspect
-        the original query column before interpreting True as variability.
+        the original ``VarFlag`` query column before interpreting True as
+        variability.
         """
-        return np.array(self._query['phot_variable_flag'] != 'CONSTANT')
+        return np.array([string_fix(val) != 'CONSTANT'
+                         for val in self._query['VarFlag']], dtype=bool)
 
-    def non_single_star(self) -> _npt.NDArray:
-        """Return the stored DR3 non_single_star field without Boolean conversion."""
-        return np.array(self._query['non_single_star'])
+    def non_single_star(self) -> _npt.NDArray[np.int16]:
+        """Return the stored DR3 non-single-star (``NSS``) bitmask."""
+        return _masked_to_int(self._query['NSS'], dtype=np.int16)
 
-    def in_galaxy_candidates(self) -> _npt.NDArray:
-        """Return the stored DR3 in_galaxy_candidates field in source order."""
-        return np.array(self._query['in_galaxy_candidates'])
+    def in_galaxy_candidates(self) -> _npt.NDArray[np.bool_]:
+        """Return the DR3 galaxy-candidate indicator (``Gal``) in source order."""
+        return _masked_to_bool(self._query['Gal'])
+
+    def in_qso_candidates(self) -> _npt.NDArray[np.bool_]:
+        """Return the DR3 QSO-candidate indicator (``QSO``) in source order."""
+        return _masked_to_bool(self._query['QSO'])
+
+    def duplicated_source(self) -> _npt.NDArray[np.bool_]:
+        """Return the DR3 duplicated-source flag (``Dup``) in source order."""
+        return _masked_to_bool(self._query['Dup'])
 
     @staticmethod
     def _filter_magnitudes(query: _Table, band: str) -> QFloat:
-        """Get the qfloat magnitudes."""
-        f = band.lower()
-        mag = np.array(query[f'phot_{f}_mean_mag'])
-        # Magnitude errors must be computed from SNR
-        # sigma(mag) approx 1.1/snr
-        mag_err = 1.1/np.array(query[f'phot_{f}_mean_flux_over_error'])
-        return QFloat(mag, mag_err, unit='mag')
-
-    def _query_object(
-        self,
-        center: SkyCoord,
-        radius: float | None=None,
-        columns: _t.Sequence[str] | None=None,
-    ) -> _Table:
-        """Query a cone using the selected TAP mode and sort by distance."""
-        # Based on astroquery.gaia.Gaia.query_object_async. Sync mode bypasses
-        # async job execution/polling, which was slow even when the same SQL
-        # completed promptly through /sync. It can still suffer network or
-        # server timeouts; it is an alternative path, not a timeout guarantee.
-        sync = self._query_mode == 'sync'
-        # Astroquery's synchronous launcher limits results to 2000 rows, even
-        # with Gaia.ROW_LIMIT = -1. Page by unique source_id to avoid truncation.
-        # Distance is not a safe cursor because multiple sources can tie.
-        # Keep IDs as integers (Gaia IDs exceed float's exact-integer range),
-        # and remove this extra column unless the caller requested it.
-        include_id = sync and 'source_id' not in columns
-        columns = ','.join(map(str, columns))
-        if include_id:
-            columns += ',source_id'
-        row_limit = 'TOP 2000' if sync else ''
-        order = 'source_id ASC' if sync else 'dist ASC'
-
-        ra = center.ra.degree
-        dec = center.dec.degree
-
-        if self._max_g_mag is not None:
-            mag_filtering = f'AND phot_g_mean_mag < {self._max_g_mag}'
-        else:
-            mag_filtering = ''
-
-        query = f"""
-            SELECT {row_limit}
-                {columns},
-                DISTANCE(
-                    POINT('ICRS', {self._g.MAIN_GAIA_TABLE_RA},
-                                  {self._g.MAIN_GAIA_TABLE_DEC}),
-                    POINT('ICRS', {ra}, {dec})
-                ) AS dist
-                FROM
-                  {self._g.MAIN_GAIA_TABLE}
-                WHERE
-                  1 = CONTAINS(POINT( 'ICRS', {self._g.MAIN_GAIA_TABLE_RA},
-                                              {self._g.MAIN_GAIA_TABLE_DEC}),
-                      CIRCLE('ICRS', {ra}, {dec}, {radius})
-                  )
-                  {mag_filtering}
-                  {{page_filter}}
-                ORDER BY
-                  {order}
-        """
-
-        if not sync:
-            return self._g.launch_job_async(query.format(page_filter=''),
-                                            dump_to_file=False).get_results()
-
-        pages = []
-        last_id = None
-        while True:
-            page_filter = ('' if last_id is None else
-                           f'AND source_id > {last_id}')
-            page = self._g.launch_job(query.format(page_filter=page_filter),
-                                      dump_to_file=False).get_results()
-            if page is None:
-                raise RuntimeError('No online catalog result found.')
-            if len(page):
-                next_id = int(page['source_id'][-1])
-                if last_id is not None and next_id <= last_id:
-                    raise RuntimeError('Gaia synchronous pagination stalled.')
-                last_id = next_id
-            pages.append(page)
-            # A full page does not prove that the result is complete. An exact
-            # multiple of 2000 therefore needs one final, empty request.
-            if len(page) < 2000:
-                break
-        result = vstack(pages, join_type='exact') if len(pages) > 1 else pages[0]
-        # Page order is by ID; the catalog API promises angular-distance order.
-        result.sort('dist')
-        if include_id:
-            result.remove_column('source_id')
-        return result
+        """Extract QFloat magnitudes and standard errors for a Gaia passband."""
+        mag_col = f'{band}mag'
+        err_col = f'e_{band}mag'
+        unit = query[mag_col].unit
+        if unit is None or isinstance(unit, u.UnrecognizedUnit):
+            unit = u.mag
+        mag = _masked_to_float(query[mag_col])
+        mag_err = (_masked_to_float(query[err_col])
+                   if err_col in query.colnames else None)
+        return QFloat(mag, uncertainty=mag_err, unit=unit)
 
     def _do_query(self) -> None:
-        """Query Gaia and populate source coordinates, IDs and requested bands.
+        """Query VizieR I/355/gaiadr3 and populate coordinates, IDs and photometry."""
+        q = astroquery_query(self._v.query_region,
+                             self._center,
+                             radius=self._radius)
+        if len(q) == 0:
+            raise RuntimeError('No online catalog result found.')
+        self._query = q[0]
 
-        The timeout budget spans retries and synchronous pages. Failures propagate
-        rather than returning a partially populated catalog. Coordinates include
-        proper motions and the reference epoch supplied by Gaia.
-        """
-        # Keep the deadline outside astroquery_query: its timeout retries must
-        # not each get a fresh five-minute budget. In sync mode this same budget
-        # covers every page. An exception propagates instead of exposing a
-        # partial catalog or silently switching back to the slow async path.
-        with _gaia_query_timeout(self._g):
-            self._query = astroquery_query(self._query_object,
-                                           self._center,
-                                           radius=self._radius.to(u.deg).value,
-                                           columns=self._columns)
-        sk = SkyCoord(self._query['ra'], self._query['dec'],
-                      obstime=Time(self._query['ref_epoch'], format='jyear'),
-                      pm_ra_cosdec=self._query['pmra'],
-                      pm_dec=self._query['pmdec'])
-        ids = np.array([string_fix(i) for i in self._query['DESIGNATION']])
+        ra = _column_quantity(self._query['RA_ICRS'], u.deg)
+        dec = _column_quantity(self._query['DE_ICRS'], u.deg)
+        pmra = _column_quantity(self._query['pmRA'], u.mas / u.yr)
+        pmdec = _column_quantity(self._query['pmDE'], u.mas / u.yr)
+        sk = SkyCoord(ra, dec, frame='icrs',
+                      obstime=Time(self._ref_epoch, format='jyear'),
+                      pm_ra_cosdec=pmra, pm_dec=pmdec)
+        ids = np.array([string_fix(i) for i in self._query['DR3Name']])
 
-        # perform magnitude filtering only if available
-        mag = {}
-        for f in self.filters:
-            mag[f] = self._filter_magnitudes(self._query, f)
-
+        mag = {f: self._filter_magnitudes(self._query, f) for f in self.filters}
         SourcesCatalog.__init__(self, sk, ids=ids, mag=mag)
 
 

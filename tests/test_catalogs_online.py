@@ -2,8 +2,6 @@
 # flake8: noqa: F403, F405
 
 import os
-import copy
-import socket
 from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
@@ -14,12 +12,12 @@ from astropy.coordinates import SkyCoord, Angle
 from astropy import units as u
 from astropy.time import Time
 from astroquery.exceptions import NoResultsWarning
+from astroquery.utils import TableList
 from erfa import ErfaWarning
 from astropop.catalogs.simbad import SimbadSourcesCatalog, simbad_query_id, \
                                       _normalize_tap_result
 from astropop.catalogs import vizier
-from astropop.catalogs.gaia import Gaia, GaiaDR3SourcesCatalog, \
-                                    _gaia_query_timeout
+from astropop.catalogs.gaia import GaiaDR3SourcesCatalog, gaiadr3
 from astropop.catalogs._online_tools import _timeout_retry, \
                                             _fix_query_table, \
                                             get_center_radius, \
@@ -1171,177 +1169,222 @@ class Test_Tycho2VizierSourcesCatalog:
         assert_equal(s.filters, ['BT', 'VT'])
 
 
-class Test_GaiaDR3Sync:
-    """Check the async alternative offline, including the sync row-limit trap.
-
-    Mock the server so completeness and failure behavior remain testable when
-    Gaia itself is slow. These tests intentionally have no remote_data marker.
-    """
+class Test_GaiaDR3Unit:
+    """Verify the VizieR-backed Gaia DR3 adapter offline with mocked tables."""
 
     @staticmethod
-    def _catalog(mode='sync'):
-        # Bypass construction, which would resolve coordinates and query Gaia.
-        result = object.__new__(GaiaDR3SourcesCatalog)
-        result._query_mode = mode
-        result._max_g_mag = 12
-        result._g = Mock(MAIN_GAIA_TABLE='gaiadr3.gaia_source',
-                         MAIN_GAIA_TABLE_RA='ra', MAIN_GAIA_TABLE_DEC='dec')
-        return result
-
-    @staticmethod
-    def _page(start, count):
-        # Use integer IDs above 2**53 to catch rounding of the page cursor.
-        # Reverse the synthetic distances so ID order cannot pass as the final
-        # distance order. Units must survive stacking the pages too.
-        ids = np.arange(start, start + count, dtype=np.int64)
-        table = Table({'source_id': ids, 'ra': np.arange(count, dtype=float),
-                       'dist': np.arange(start + count, start, -1, dtype=np.int64)})
-        table['ra'].unit = 'deg'
+    def _make_gaia_table():
+        table = Table()
+        table['_r'] = [0.001, 0.002, 0.003]
+        table['DR3Name'] = ['Gaia DR3 1001', 'Gaia DR3 1002', 'Gaia DR3 1003']
+        table['Source'] = np.array([4923784391133336960,
+                                    4923784391133336961,
+                                    4923784391133336962], dtype=np.int64)
+        table['RA_ICRS'] = [10.0, 10.01, 10.02] * u.deg
+        table['DE_ICRS'] = [-20.0, -20.01, -20.02] * u.deg
+        table['pmRA'] = MaskedColumn([6.2, 0.0, -1.5],
+                                     mask=[False, True, False],
+                                     unit=u.mas / u.yr, fill_value=1e20)
+        table['pmDE'] = MaskedColumn([9.6, 0.0, 2.5],
+                                     mask=[False, True, False],
+                                     unit=u.mas / u.yr, fill_value=1e20)
+        table['Gmag'] = MaskedColumn([10.5, 13.0, 16.0],
+                                     mask=[False, False, True],
+                                     unit=u.mag, fill_value=1e20)
+        table['e_Gmag'] = MaskedColumn([0.003, 0.005, 0.0],
+                                       mask=[False, False, True],
+                                       unit=u.mag, fill_value=1e20)
+        table['BPmag'] = MaskedColumn([10.6, 13.4, 0.0],
+                                      mask=[False, False, True],
+                                      unit=u.mag, fill_value=1e20)
+        table['e_BPmag'] = MaskedColumn([0.004, 0.008, 0.0],
+                                        mask=[False, False, True],
+                                        unit=u.mag, fill_value=1e20)
+        table['RPmag'] = MaskedColumn([10.3, 12.6, 0.0],
+                                      mask=[False, False, True],
+                                      unit=u.mag, fill_value=1e20)
+        table['e_RPmag'] = MaskedColumn([0.004, 0.007, 0.0],
+                                        mask=[False, False, True],
+                                        unit=u.mag, fill_value=1e20)
+        table['Plx'] = MaskedColumn([1.62, 0.0, 0.45],
+                                    mask=[False, True, False],
+                                    unit=u.mas, fill_value=1e20)
+        table['e_Plx'] = MaskedColumn([0.02, 0.0, 0.05],
+                                      mask=[False, True, False],
+                                      unit=u.mas, fill_value=1e20)
+        table['RV'] = MaskedColumn([-8.5, 0.0, 12.0],
+                                   mask=[False, True, False],
+                                   unit=u.km / u.s, fill_value=1e20)
+        table['e_RV'] = MaskedColumn([2.1, 0.0, 1.5],
+                                     mask=[False, True, False],
+                                     unit=u.km / u.s, fill_value=1e20)
+        table['VarFlag'] = ['CONSTANT', 'VARIABLE', 'NOT_AVAILABLE']
+        table['NSS'] = np.array([0, 3, 1], dtype=np.uint8)
+        table['Gal'] = np.array([0, 1, 0], dtype=np.uint8)
+        table['QSO'] = np.array([0, 0, 1], dtype=np.uint8)
+        table['Dup'] = np.array([0, 1, 0], dtype=np.uint8)
         return table
 
-    @staticmethod
-    def _query(cat, columns=('ra',)):
-        return cat._query_object(SkyCoord(10, -20, unit='deg'), .1, columns)
+    def test_alias_and_separation_from_generic_vizier(self):
+        assert gaiadr3 is GaiaDR3SourcesCatalog
+        assert 'gaiadr3' not in vizier.list_vizier_catalogs().lower()
 
-    # Cover both sides of the 2000-row cap and exact multiples, which require
-    # a final empty page to establish completeness.
-    @pytest.mark.parametrize('count', [0, 1, 1999, 2000, 2001, 4000])
-    def test_sync_returns_every_page_and_sorts_by_distance(self, count):
-        cat = self._catalog()
-        start = 4923784391133336960
-        pages = [self._page(start + offset, min(2000, count - offset))
-                 for offset in range(0, count + 1, 2000)]
-        cat._g.launch_job.side_effect = [Mock(get_results=Mock(return_value=p))
-                                        for p in pages]
-        result = self._query(cat)
-        assert len(result) == count
-        assert result.colnames == ['ra', 'dist']
-        assert str(result['ra'].unit) == 'deg'
-        assert list(result['dist']) == sorted(result['dist'])
-        cat._g.launch_job_async.assert_not_called()
-        assert cat._g.launch_job.call_count == len(pages)
-        for i, call in enumerate(cat._g.launch_job.call_args_list):
-            sql = call.args[0]
-            assert 'SELECT TOP 2000' in sql
-            assert 'source_id ASC' in sql
-            assert 'phot_g_mean_mag < 12' in sql
-            assert '10.0, -20.0, 0.1' in sql
-            if i:
-                assert f'AND source_id > {start + i * 2000 - 1}' in sql
-            else:
-                assert 'source_id >' not in sql
+    def test_vizier_client_setup_and_extended_fields(self, monkeypatch):
+        from astropop.catalogs import gaia as gaia_mod
 
-    def test_sync_retains_explicitly_requested_id(self):
-        cat = self._catalog()
-        cat._g.launch_job.return_value.get_results.return_value = self._page(123, 2)
-        result = self._query(cat, columns=('ra', 'source_id'))
-        assert 'source_id' in result.colnames
+        vizier_calls = []
+        created_clients = []
+        table = self._make_gaia_table()
 
-    def test_sync_does_not_return_partial_data_on_failure(self):
-        # Page one succeeding must not hide a failure on page two. Falling
-        # back to async here would reintroduce the service path being avoided.
-        cat = self._catalog()
-        cat._g.launch_job.side_effect = [
-            Mock(get_results=Mock(return_value=self._page(123, 2000))),
-            TimeoutError('sync unavailable')]
-        with pytest.raises(TimeoutError, match='sync unavailable'):
-            self._query(cat)
-        cat._g.launch_job_async.assert_not_called()
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                vizier_calls.append(kwargs)
+                self.ROW_LIMIT = 50
+                created_clients.append(self)
 
-    def test_repeated_page_fails_instead_of_looping(self):
-        # A server returning the same full page must not grow the catalog with
-        # duplicates or keep requesting it until the network budget expires.
-        cat = self._catalog()
-        cat._g.launch_job.return_value.get_results.return_value = self._page(123, 2000)
-        with pytest.raises(RuntimeError, match='pagination stalled'):
-            self._query(cat)
-        assert cat._g.launch_job.call_count == 2
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
 
-    def test_async_path_keeps_original_launcher(self):
-        cat = self._catalog('async')
-        expected = object()
-        cat._g.launch_job_async.return_value.get_results.return_value = expected
-        assert self._query(cat) is expected
-        cat._g.launch_job.assert_not_called()
-        sql = cat._g.launch_job_async.call_args.args[0]
-        assert 'dist ASC' in sql
-        assert 'TOP 2000' not in sql
-        assert 'source_id' not in sql
+            def query_region(self, center, radius):
+                return TableList([('I/355/gaiadr3', table)])
 
-    def test_invalid_mode_rejected_before_query(self):
-        with pytest.raises(ValueError, match='query_mode'):
-            GaiaDR3SourcesCatalog((10, -20), .1, query_mode='invalid')
+        monkeypatch.setattr(gaia_mod, 'Vizier', FakeVizier())
+        vizier_calls.clear()
+        created_clients.clear()
 
+        cat = GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg', max_g_mag=12)
 
-class Test_GaiaDR3Timeout:
-    """Check deadline enforcement without waiting for a real Gaia outage."""
+        assert_equal(len(vizier_calls), 1)
+        assert_equal(vizier_calls[0]['catalog'], 'I/355/gaiadr3')
+        assert_equal(vizier_calls[0]['columns'], GaiaDR3SourcesCatalog._columns)
+        assert_equal(vizier_calls[0]['column_filters'], {'Gmag': '<12'})
+        assert_equal(created_clients[0].ROW_LIMIT, -1)
 
-    def test_timeout_is_local_to_copied_gaia_client(self, monkeypatch):
-        client = copy.deepcopy(Gaia)
-        handler = client._TapPlus__getconnhandler()._TapConn__connectionHandler
-        original = handler.get_connection
-        global_timeout = socket.getdefaulttimeout()
-        global_handler = Gaia._TapPlus__getconnhandler()._TapConn__connectionHandler
-        global_connection = global_handler.get_connection(ishttps=True)
-        original_connection_timeout = global_connection.timeout
-        global_connection.close()
-        # Advance a fake clock between connections: polling consumes one
-        # shared budget, while other Gaia users retain their original settings.
-        now = [10.]
-        monkeypatch.setattr('astropop.catalogs.gaia.time.monotonic', lambda: now[0])
-        with _gaia_query_timeout(client, timeout=5):
-            connection = handler.get_connection(ishttps=True)
-            assert connection.timeout == 5
-            now[0] = 14.
-            assert handler.get_connection(ishttps=True).timeout == 1
-            assert socket.getdefaulttimeout() == global_timeout
-            global_connection = global_handler.get_connection(ishttps=True)
-            assert global_connection.timeout is original_connection_timeout
-            global_connection.close()
-            now[0] = 15.
-            with pytest.raises(TimeoutError, match='Gaia query'):
-                handler.get_connection(ishttps=True)
-        assert handler.get_connection == original
+        assert_equal(cat.sources_id(),
+                     ['Gaia DR3 1001', 'Gaia DR3 1002', 'Gaia DR3 1003'])
+        assert_equal(cat.source_id(),
+                     [4923784391133336960, 4923784391133336961, 4923784391133336962])
+        assert_equal(cat.source_id().dtype, np.int64)
 
-    def test_expired_retry_cannot_create_another_connection(self, monkeypatch):
-        now = [0.]
-        monkeypatch.setattr('astropop.catalogs.gaia.time.monotonic', lambda: now[0])
-        connection = Mock()
-        factory = Mock(return_value=connection)
-        handler = SimpleNamespace(get_connection=factory)
-        client = Mock()
-        client._TapPlus__getconnhandler.return_value = SimpleNamespace(
-            _TapConn__connectionHandler=handler)
+        # Masked entries become NaN rather than leaking VOTable 1e20 fill values.
+        sk = cat.skycoord()
+        assert_almost_equal(sk.pm_ra_cosdec.value[0], 6.2)
+        assert_true(np.isnan(sk.pm_ra_cosdec.value[1]))
+        assert_true(np.isnan(sk.pm_dec.value[1]))
 
-        def stalled_query():
-            # Model a socket wait consuming the entire remaining budget. The
-            # existing retry helper may call again, but must not open another
-            # connection after expiry (and therefore cannot resubmit a job).
-            handler.get_connection(ishttps=True)
-            now[0] = 5.
-            raise TimeoutError('stalled socket')
+        gmag = cat.magnitude('G')
+        assert_almost_equal(gmag.nominal[0], 10.5)
+        assert_almost_equal(gmag.std_dev[0], 0.003)
+        assert_true(np.isnan(gmag.nominal[2]))
+        assert_true(np.isnan(gmag.std_dev[2]))
 
-        with pytest.raises(TimeoutError):
-            with _gaia_query_timeout(client, timeout=5):
-                astroquery_query(stalled_query)
-        factory.assert_called_once_with(ishttps=True)
-        connection.close.assert_called_once()
-        assert handler.get_connection is factory
+        plx = cat.parallax()
+        assert_equal(str(plx.unit), 'mas')
+        assert_almost_equal(plx.nominal[0], 1.62)
+        assert_almost_equal(plx.std_dev[0], 0.02)
+        assert_true(np.isnan(plx.nominal[1]))
+        assert_true(np.isnan(plx.std_dev[1]))
+
+        rv = cat.radial_velocity()
+        assert_equal(str(rv.unit), 'km / s')
+        assert_almost_equal(rv.nominal[0], -8.5, decimal=4)
+        assert_almost_equal(rv.std_dev[0], 2.1, decimal=4)
+        assert_true(np.isnan(rv.nominal[1]))
+
+        assert_equal(cat.phot_variable_flag(), [False, True, True])
+        assert_equal(cat.non_single_star(), [0, 3, 1])
+        assert_equal(cat.non_single_star().dtype, np.int16)
+        assert_equal(cat.in_galaxy_candidates(), [False, True, False])
+        assert_equal(cat.in_galaxy_candidates().dtype, bool)
+        assert_equal(cat.in_qso_candidates(), [False, False, True])
+        assert_equal(cat.in_qso_candidates().dtype, bool)
+        assert_equal(cat.duplicated_source(), [False, True, False])
+        assert_equal(cat.duplicated_source().dtype, bool)
+
+    def test_empty_vizier_result_raises(self, monkeypatch):
+        from astropop.catalogs import gaia as gaia_mod
+
+        class EmptyVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                return TableList([])
+
+        monkeypatch.setattr(gaia_mod, 'Vizier', EmptyVizier())
+        with pytest.raises(RuntimeError, match='No online catalog result found.'):
+            GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg')
+
+    def test_gaia_find_mirror_forwarding(self, monkeypatch):
+        from astropop.catalogs import _online_tools as tools_mod
+        from astropop.catalogs import gaia as gaia_mod
+
+        simbad_calls = []
+        vizier_calls = []
+        table = self._make_gaia_table()
+
+        class FakeSimbad:
+            def __init__(self, **kwargs):
+                simbad_calls.append(kwargs)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_object(self, name):
+                return Table({'ra': [10.0], 'dec': [-20.0]})
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                vizier_calls.append(kwargs)
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                return TableList([('I/355/gaiadr3', table)])
+
+        class LegacyVizier:
+            def __init__(self, *, catalog=None, columns=('*',),
+                         column_filters=None):
+                self.catalog = catalog
+                self.columns = columns
+                self.column_filters = column_filters
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                return TableList([('I/355/gaiadr3', table)])
+
+        monkeypatch.setattr(tools_mod, 'Simbad', FakeSimbad())
+        monkeypatch.setattr(gaia_mod, 'Vizier', FakeVizier())
+        simbad_calls.clear()
+        vizier_calls.clear()
+
+        GaiaDR3SourcesCatalog('Sirius', '0.1 deg', find_mirror=True)
+        assert_equal(simbad_calls, [{'find_mirror': True}])
+        assert_equal(len(vizier_calls), 1)
+        assert_true(vizier_calls[0]['find_mirror'] is True)
+        assert_equal(vizier_calls[0]['column_filters'], {})
+
+        monkeypatch.setattr(gaia_mod, 'Vizier', LegacyVizier())
+        with pytest.warns(UserWarning, match=r'astroquery>=0\.4\.12'):
+            GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg', find_mirror=True)
 
 
 @pytest.mark.flaky(reruns=5)
 @pytest.mark.gaia_query
 class Test_GaiaDR3:
     def _catalog(self, *args, **kwargs):
-        # Use the same synchronous query path for live and replayed tests.
-        # ESA's async queue can stall even for tiny fields; launcher selection
-        # and timeout behavior are covered separately by the focused tests.
-        return GaiaDR3SourcesCatalog(*args, query_mode='sync', **kwargs)
+        return GaiaDR3SourcesCatalog(*args, **kwargs)
 
     hd674_mags = {
-        'G': [10.552819, 0.000337826],
-        'BP': [10.649535, 0.00091911],
-        'RP': [10.365023, 0.00060423]
+        'G': [10.552819, 0.002775],
+        'BP': [10.649535, 0.002934],
+        'RP': [10.365023, 0.003826],
     }
 
     def test_gaiadr3_creation_errors(self):
@@ -1375,6 +1418,9 @@ class Test_GaiaDR3:
         assert_is_instance(s.mag_list('G'), np.ndarray)
         assert_equal(s.mag_list('G').shape, (len(s), 2))
         # properties only for gaia
+        assert_is_instance(s.source_id(), np.ndarray)
+        assert_equal(s.source_id().shape, (len(s),))
+        assert_equal(s.source_id().dtype, np.int64)
         assert_is_instance(s.parallax(), QFloat)
         assert_is_instance(s.radial_velocity(), QFloat)
         # flags
@@ -1387,6 +1433,12 @@ class Test_GaiaDR3:
         assert_is_instance(s.in_galaxy_candidates(), np.ndarray)
         assert_equal(s.in_galaxy_candidates().shape, (len(s),))
         assert_equal(s.in_galaxy_candidates().dtype, bool)
+        assert_is_instance(s.in_qso_candidates(), np.ndarray)
+        assert_equal(s.in_qso_candidates().shape, (len(s),))
+        assert_equal(s.in_qso_candidates().dtype, bool)
+        assert_is_instance(s.duplicated_source(), np.ndarray)
+        assert_equal(s.duplicated_source().shape, (len(s),))
+        assert_equal(s.duplicated_source().dtype, bool)
 
     def test_gaiadr3_properties(self):
         s = self._catalog(hd674_coords[0], search_radius[0], band=['G'])
@@ -1397,9 +1449,7 @@ class Test_GaiaDR3:
         assert_equal(s.filters, ['G'])
 
     def test_gaiadr3_sources_limit(self):
-        # Regression for #94: synchronous TAP caps each page at 2000 rows.
-        # This modest M31 field exceeds that cap without recording the much
-        # larger RMC 40 field. Both live and replay modes must retrieve all pages.
+        # Verify VizieR ROW_LIMIT=-1 returns dense fields without truncation.
         g = self._catalog((10.684, 41.269), radius='0.1 deg')
         assert_greater(len(g), 2001)
 
@@ -1527,30 +1577,6 @@ def test_simbad_empty_name_resolution():
 
     with pytest.raises(ValueError, match='could not be resolved'):
         astroquery_skycoord('missing object', simbad=Resolver())
-
-
-def test_gaia_sync_none_page_raises(monkeypatch):
-    from astropop.catalogs import gaia as gaia_mod
-
-    class FakeJob:
-        def get_results(self):
-            return None
-
-    class FakeGaia:
-        MAIN_GAIA_TABLE = 'gaiadr3.gaia_source'
-        MAIN_GAIA_TABLE_RA = 'ra'
-        MAIN_GAIA_TABLE_DEC = 'dec'
-
-        @staticmethod
-        def launch_job(*args, **kwargs):
-            return FakeJob()
-
-    cat = gaia_mod.GaiaDR3SourcesCatalog.__new__(gaia_mod.GaiaDR3SourcesCatalog)
-    cat._g = FakeGaia()
-    cat._query_mode = 'sync'
-    cat._max_g_mag = None
-    with pytest.raises(RuntimeError, match='No online catalog result found.'):
-        cat._query_object(SkyCoord(10.0, 20.0, unit='deg'), radius=1.0, columns=['ra', 'dec'])
 
 
 def test_simbad_query_id_no_match(monkeypatch):
@@ -1852,6 +1878,7 @@ class Test_FindMirror:
         import astroquery.simbad as aq_simbad
         import astroquery.vizier as aq_vizier
         from astropop.catalogs import _online_tools as tools_mod
+        from astropop.catalogs import gaia as gaia_mod
         from astropop.catalogs import simbad as simbad_mod
         from .conftest import CatalogResponses
 
@@ -1888,6 +1915,7 @@ class Test_FindMirror:
         monkeypatch.setattr(aq_vizier, 'Vizier', vizier_singleton)
         monkeypatch.setattr(simbad_mod, 'Simbad', simbad_singleton)
         monkeypatch.setattr(tools_mod, 'Simbad', simbad_singleton)
+        monkeypatch.setattr(gaia_mod, 'Vizier', vizier_singleton)
         monkeypatch.setattr(vizier, 'Vizier', vizier_singleton)
 
         with CatalogResponses.configure_live_mirrors():
@@ -1895,6 +1923,7 @@ class Test_FindMirror:
             assert_equal(aq_vizier.conf.server, 'vizier.cfa.harvard.edu')
             assert_equal(simbad_mod.Simbad().server, 'simbad.harvard.edu')
             assert_equal(tools_mod.Simbad().server, 'simbad.harvard.edu')
+            assert_equal(gaia_mod.Vizier().VIZIER_SERVER, 'vizier.cfa.harvard.edu')
             assert_equal(vizier.Vizier().VIZIER_SERVER, 'vizier.cfa.harvard.edu')
 
         assert_equal(simbad_calls, [
@@ -1904,6 +1933,7 @@ class Test_FindMirror:
         ])
         assert_equal(vizier_calls, [
             ('vizier.cds.unistra.fr', True),
+            ('vizier.cfa.harvard.edu', False),
             ('vizier.cfa.harvard.edu', False),
         ])
         assert_equal(aq_simbad.conf.server, 'simbad.cds.unistra.fr')
