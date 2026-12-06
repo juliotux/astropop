@@ -16,11 +16,11 @@ jobs:
     if: github.event_name != 'pull_request'
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v6
       with:
         fetch-depth: 0
     - name: Set up Python 3.12
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v6
       with:
         python-version: '3.12'
         cache: 'pip'
@@ -43,33 +43,33 @@ jobs:
     if: github.event_name == 'pull_request'
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v6
       with:
         fetch-depth: 0
     - name: Set up Python 3.12
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v6
       with:
         python-version: '3.12'
         cache: pip
         cache-dependency-path: '**/pyproject.toml'
-    - uses: technote-space/get-diff-action@v6
-      with:
-        PATTERNS: |
-          astropop/**/*.py
-          !tests/*.py
-    - name: Print DIFF
-      run: |
-        echo "GIT_DIFF: ${{ env.GIT_DIFF }}"
-        echo "GIT_DIFF_FILTERED: ${{ env.GIT_DIFF_FILTERED }}"
+    - name: Find changed package Python files
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      # NUL separators preserve filenames containing spaces or shell characters.
+      run: >-
+        git diff --name-only --diff-filter=ACMR -z "$BASE_SHA...HEAD"
+        -- ':(glob)astropop/**/*.py' > "$RUNNER_TEMP/changed-python-files"
     - name: Install base dependencies
       run: |
         python -m pip install --upgrade pip
         python -m pip install ruff
-    - name: Run pycodestyle
+    - name: Run Ruff on changed files
       run: |
-        ruff check ${{ env.GIT_DIFF_FILTERED }}
-        ruff check --statistics ${{ env.GIT_DIFF_FILTERED }}
-      if: env.GIT_DIFF_FILTERED
+        mapfile -d '' changed_files < "$RUNNER_TEMP/changed-python-files"
+        if (( ${#changed_files[@]} )); then
+          ruff check "${changed_files[@]}"
+          ruff check --statistics "${changed_files[@]}"
+        fi
 
   prospector_pull_request:
     name: prospector-pull-request
@@ -77,24 +77,22 @@ jobs:
     if: github.event_name == 'pull_request'
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v6
       with:
         fetch-depth: 0
     - name: Set up Python 3.12
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v6
       with:
         python-version: '3.12'
         cache: 'pip'
         cache-dependency-path: '**/pyproject.toml'
-    - uses: technote-space/get-diff-action@v6
-      with:
-        PATTERNS: |
-          astropop/**/*.py
-          !tests/*.py
-    - name: Print DIFF
-      run: |
-        echo "GIT_DIFF: ${{ env.GIT_DIFF }}"
-        echo "GIT_DIFF_FILTERED: ${{ env.GIT_DIFF_FILTERED }}"
+    - name: Find changed package Python files
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      # NUL separators preserve filenames containing spaces or shell characters.
+      run: >-
+        git diff --name-only --diff-filter=ACMR -z "$BASE_SHA...HEAD"
+        -- ':(glob)astropop/**/*.py' > "$RUNNER_TEMP/changed-python-files"
     - name: Install base dependencies
       run: |
         python -m pip install --upgrade pip
@@ -102,5 +100,8 @@ jobs:
         python -m pip install .[all]
     - name: Code Analyse
       continue-on-error: true
-      run: prospector -w pyflakes -w bandit -F --no-autodetect --doc-warnings ${{ env.GIT_DIFF_FILTERED}}
-      if: env.GIT_DIFF_FILTERED
+      run: |
+        mapfile -d '' changed_files < "$RUNNER_TEMP/changed-python-files"
+        if (( ${#changed_files[@]} )); then
+          prospector -w pyflakes -w bandit -F --no-autodetect --doc-warnings "${changed_files[@]}"
+        fi
