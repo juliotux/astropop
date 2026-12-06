@@ -3,8 +3,9 @@
 
 Use numeric centers and at most five rows per cone search. Adapter setup supplies
 its actual column selection, but normalization is bypassed so dtype coercions
-cannot hide a changed server schema. No automatic reruns or mirror probes are
-used. Astroquery may also request service metadata during client setup.
+cannot hide a changed server schema. Mirror discovery runs once per service
+and is shared across tests; no automatic reruns are used. Astroquery may also
+request service metadata during client setup.
 """
 
 import numpy as np

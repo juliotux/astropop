@@ -1707,6 +1707,26 @@ class Test_FindMirror:
         table['e_Vmag'] = [0.05] * u.mag
         return [table]
 
+    @pytest.mark.parametrize('attribute', ['server', 'VIZIER_SERVER'])
+    def test_conformance_discovers_mirror_once(self, attribute):
+        from .conftest import CatalogConformance
+
+        calls = []
+
+        def factory(*, find_mirror=False, catalog=None):
+            calls.append((find_mirror, catalog))
+            server = 'selected.example' if find_mirror else 'default.example'
+            return SimpleNamespace(**{attribute: server})
+
+        create = CatalogConformance.client_factory(factory, attribute)
+        first = create(catalog='first')
+        second = create(catalog='second')
+        third = create(catalog='third')
+        assert calls == [(True, 'first'), (False, 'second'), (False, 'third')]
+        assert all(getattr(client, attribute) == 'selected.example'
+                   for client in (first, second, third))
+        assert first is not second
+
     def test_supports_and_create_client_helpers(self):
         from astropop.catalogs._online_tools import (
             _create_astroquery_client, _supports_find_mirror)

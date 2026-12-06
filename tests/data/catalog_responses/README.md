@@ -24,8 +24,11 @@ Conformance uses one cone search for SIMBAD, one for Gaia DR3 and one for each
 of the ten configured VizieR adapters covered by the functional suite. Numeric
 centers avoid name-resolution requests; searches return at most five rows.
 Astroquery may also fetch service metadata while configuring a client. There
-are no automatic test reruns, mirror probes, dense-field queries or Astropop
-query retries. Astroquery result caches are disabled in both suites.
+are no automatic test reruns, dense-field queries or Astropop query retries.
+The existing `find_mirror=True` feature discovers the fastest responsive server
+once for SIMBAD and once for VizieR. The VizieR choice is shared by Gaia and
+the generic adapters; subsequent clients reuse it without probing again.
+Astroquery result caches are disabled in both suites.
 `--skip-gaia-online` optionally skips the live Gaia check or explicit Gaia
 recording; it never skips mocked Gaia tests, even with `--remote-data=any`.
 CI includes Gaia and does not use this opt-out.

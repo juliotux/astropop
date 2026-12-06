@@ -143,6 +143,47 @@ class CatalogResponses:
         return response
 
 
+class CatalogConformance:
+    @staticmethod
+    def client_factory(factory, server_attribute):
+        """Discover a service mirror on first use and reuse it for this module."""
+        server = None
+
+        def create(*args, **kwargs):
+            nonlocal server
+            kwargs['find_mirror'] = server is None
+            client = factory(*args, **kwargs)
+            if server is None:
+                server = getattr(client, server_attribute)
+            else:
+                setattr(client, server_attribute, server)
+            return client
+
+        return create
+
+
+@pytest.fixture(scope='module', autouse=True)
+def catalog_conformance_mirrors(request):
+    if request.node.path.name != 'test_catalogs_online_conformance.py':
+        yield
+        return
+
+    from astroquery.simbad import Simbad
+    from astroquery.vizier import Vizier
+    from astropop.catalogs import gaia as gaia_mod
+    from astropop.catalogs import simbad as simbad_mod
+    from astropop.catalogs import vizier as vizier_mod
+
+    simbad = CatalogConformance.client_factory(Simbad, 'server')
+    vizier = CatalogConformance.client_factory(Vizier, 'VIZIER_SERVER')
+    # Share the VizieR choice between Gaia and the generic catalog adapters.
+    # patch restores factories even if discovery, metadata or schema checks fail.
+    with (patch.object(simbad_mod, 'Simbad', simbad),
+          patch.object(gaia_mod, 'Vizier', vizier),
+          patch.object(vizier_mod, 'Vizier', vizier)):
+        yield
+
+
 def pytest_addoption(parser):
     parser.addoption('--skip-gaia-online', action='store_true',
                      help='Skip live Gaia catalog queries; keep offline Gaia '
