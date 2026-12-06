@@ -39,6 +39,7 @@ jobs:
 
   online_conformance:
     name: Online catalog conformance
+    # Only bounded schema checks contact servers; functionality uses recordings.
     uses: OpenAstronomy/github-actions-workflows/.github/workflows/tox.yml@v1
     if: "!(contains(github.event.head_commit.message, '[skip ci]') || contains(github.event.head_commit.message, '[ci skip]'))"
     with:

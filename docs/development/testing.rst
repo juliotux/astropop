@@ -12,8 +12,11 @@ Ordinary tests must not depend on live astronomical services::
 
     python -m pytest tests docs --remote-data=none
 
-The catalog suite shares test cases between recorded responses and live
-conformance. Recorded responses are stored by catalog under
+``tests/test_catalogs_online.py`` tests functionality with mocked responses,
+even if ``--remote-data=any`` is supplied. The separate
+``tests/test_catalogs_online_conformance.py`` performs only small live schema
+checks of required columns, units and value types, with numeric search centers
+and at most five rows per cone search. Recorded responses are stored under
 ``tests/data/catalog_responses``. Missing recordings must be fixed explicitly;
 they are not permission to access the network during an offline run.
 
