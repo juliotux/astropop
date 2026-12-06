@@ -189,7 +189,7 @@ def propagate_2(
         if len(shape) == 0:
             return np.nan
         else:
-            return np.empty(shape).fill(np.nan)
+            return np.full(shape, fill_value=np.nan)
 
 
 def numerical_derivative(
