@@ -20,7 +20,7 @@ import shutil
 from subprocess import CalledProcessError
 import copy
 from packaging import version
-from tempfile import NamedTemporaryFile, mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
 import warnings
 
 import numpy as np
@@ -826,12 +826,13 @@ def solve_astrometry_xy(
     else:
         image_header = fits.Header()
 
-    f = NamedTemporaryFile(suffix='.xyls')
-    create_xyls(f.name, x, y, flux, width, height,
-                header=image_header)
-    solver = AstrometrySolver(solve_field=command)
-    options.update({'width': width, 'height': height})
-    return solver.solve_field(f.name, options=options, **kwargs)
+    with TemporaryDirectory() as tmpdir:
+        fname = os.path.join(tmpdir, 'field.xyls')
+        create_xyls(fname, x, y, flux, width, height,
+                    header=image_header)
+        solver = AstrometrySolver(solve_field=command)
+        options.update({'width': width, 'height': height})
+        return solver.solve_field(fname, options=options, **kwargs)
 
 
 def solve_astrometry_framedata(
@@ -865,11 +866,12 @@ def solve_astrometry_framedata(
     result
         Astrometric solution of the field.
     """
-    f = NamedTemporaryFile(suffix='.fits')
-    frame.write(f.name, no_fits_standard_units=True)
-    options = options or {}
-    solver = AstrometrySolver(solve_field=command)
-    return solver.solve_field(f.name, options=options, **kwargs)
+    with TemporaryDirectory() as tmpdir:
+        fname = os.path.join(tmpdir, 'field.fits')
+        frame.write(fname, no_fits_standard_units=True)
+        options = options or {}
+        solver = AstrometrySolver(solve_field=command)
+        return solver.solve_field(fname, options=options, **kwargs)
 
 
 def solve_astrometry_image(
@@ -941,8 +943,9 @@ def solve_astrometry_hdu(
     """
     options = options or {}
     hdu.header, _ = extract_header_wcs(hdu.header)
-    f = NamedTemporaryFile(suffix='.fits')
-    hdu = fits.PrimaryHDU(hdu.data, header=hdu.header)
-    hdu.writeto(f.name)
-    solver = AstrometrySolver(solve_field=command)
-    return solver.solve_field(f.name, options=options, **kwargs)
+    with TemporaryDirectory() as tmpdir:
+        fname = os.path.join(tmpdir, 'field.fits')
+        hdu = fits.PrimaryHDU(hdu.data, header=hdu.header)
+        hdu.writeto(fname)
+        solver = AstrometrySolver(solve_field=command)
+        return solver.solve_field(fname, options=options, **kwargs)

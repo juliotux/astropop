@@ -529,6 +529,12 @@ Table({{'field_x': [16.0], 'field_y': [16.0],
         'index_ra': [120.0], 'index_dec': [-30.0]}}).write(corr_path, format='fits', overwrite=True)
 """
         script.write_text(code)
+        if sys.platform == 'win32':
+            wrapper = tmp_path / 'fake_solve_field.cmd'
+            wrapper.write_text(
+                f'@echo off\r\n"{sys.executable}" "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+            )
+            return str(wrapper)
         os.chmod(script, 0o755)
         return str(script)
 
