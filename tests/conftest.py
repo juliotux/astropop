@@ -1,11 +1,9 @@
 """Shared test configuration, including offline catalog response playback."""
 
-from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from unittest.mock import patch
-import warnings
 
 import pytest
 import yaml
@@ -144,73 +142,6 @@ class CatalogResponses:
                                if k.lower() != 'set-cookie'}
         return response
 
-    @staticmethod
-    @contextmanager
-    def configure_live_mirrors():
-        """Select fastest SIMBAD and VizieR mirrors once for live conformance runs."""
-        with ExitStack() as stack:
-            from astroquery.simbad import Simbad, conf as simbad_conf
-            from astroquery.vizier import Vizier, conf as vizier_conf
-            from astropop.catalogs import _online_tools as online_tools_mod
-            from astropop.catalogs import gaia as gaia_mod
-            from astropop.catalogs import simbad as simbad_mod
-            from astropop.catalogs import vizier as vizier_mod
-            from astropop.catalogs._online_tools import (
-                _create_astroquery_client, _supports_find_mirror)
-
-            if _supports_find_mirror(Simbad):
-                try:
-                    simbad_client = _create_astroquery_client(Simbad, find_mirror=True)
-                except Exception as exc:
-                    warnings.warn(
-                        f'SIMBAD mirror selection failed ({exc}); using default server.',
-                        UserWarning,
-                        stacklevel=2,
-                    )
-                    simbad_client = None
-                simbad_mirror = getattr(simbad_client, 'server', None)
-                if simbad_mirror:
-                    stack.enter_context(simbad_conf.set_temp('server', simbad_mirror))
-
-                    def _simbad_with_mirror(
-                        *args, _orig=Simbad, _mirror=simbad_mirror, **kwargs
-                    ):
-                        if not kwargs.get('find_mirror'):
-                            kwargs.setdefault('simbad_server', _mirror)
-                        return _orig(*args, **kwargs)
-
-                    stack.enter_context(
-                        patch.object(simbad_mod, 'Simbad', _simbad_with_mirror))
-                    stack.enter_context(
-                        patch.object(online_tools_mod, 'Simbad', _simbad_with_mirror))
-
-            if _supports_find_mirror(Vizier):
-                try:
-                    vizier_client = _create_astroquery_client(Vizier, find_mirror=True)
-                except Exception as exc:
-                    warnings.warn(
-                        f'VizieR mirror selection failed ({exc}); using default server.',
-                        UserWarning,
-                        stacklevel=2,
-                    )
-                    vizier_client = None
-                vizier_mirror = getattr(vizier_client, 'VIZIER_SERVER', None)
-                if vizier_mirror:
-                    stack.enter_context(vizier_conf.set_temp('server', vizier_mirror))
-
-                    def _vizier_with_mirror(
-                        *args, _orig=Vizier, _mirror=vizier_mirror, **kwargs
-                    ):
-                        if not kwargs.get('find_mirror'):
-                            kwargs.setdefault('vizier_server', _mirror)
-                        return _orig(*args, **kwargs)
-
-                    stack.enter_context(
-                        patch.object(vizier_mod, 'Vizier', _vizier_with_mirror))
-                    stack.enter_context(
-                        patch.object(gaia_mod, 'Vizier', _vizier_with_mirror))
-            yield
-
 
 def pytest_addoption(parser):
     parser.addoption('--skip-gaia-online', action='store_true',
@@ -223,7 +154,7 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     config.addinivalue_line(
-        'markers', 'gaia_query: catalog tests that query Gaia in online mode')
+        'markers', 'gaia_query: Gaia conformance or fixture-recording tests')
     if (config.getoption('--record-catalogs') and
             config.getoption('--remote-data') != 'any'):
         raise pytest.UsageError('--record-catalogs requires --remote-data=any')
@@ -235,7 +166,9 @@ def pytest_collection_modifyitems(config, items):
         skip = pytest.mark.skip(reason='Live Gaia queries disabled by '
                                        '--skip-gaia-online')
         for item in items:
-            if item.get_closest_marker('gaia_query'):
+            if (item.get_closest_marker('gaia_query') and
+                    (item.path.name == 'test_catalogs_online_conformance.py' or
+                     config.getoption('--record-catalogs'))):
                 item.add_marker(skip)
 
 
@@ -245,13 +178,7 @@ def catalog_responses(request):
         yield
         return
 
-    online = request.config.getoption('--remote-data') == 'any'
     recording = request.config.getoption('--record-catalogs')
-    if online and not recording:
-        with CatalogResponses.configure_live_mirrors():
-            yield
-        return
-
     import vcr
 
     recorder = vcr.VCR()
@@ -271,17 +198,16 @@ def catalog_responses(request):
 
 @pytest.fixture(autouse=True)
 def catalog_cache(request, catalog_responses):
-    if request.node.path.name != 'test_catalogs_online.py':
+    if request.node.path.name not in {
+            'test_catalogs_online.py', 'test_catalogs_online_conformance.py'}:
         yield
         return
 
     from astroquery import cache_conf
     from astroquery.query import BaseQuery
-    from astroquery.simbad import Simbad
 
     # A warm developer cache must not hide requests from the recordings or
     # turn a live test into an offline test.
-    Simbad.clear_cache()
     uncached = CatalogResponses.uncached_request(BaseQuery._request)
     with (cache_conf.set_temp('cache_active', False),
           patch.object(BaseQuery, '_request', uncached)):

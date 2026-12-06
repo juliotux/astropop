@@ -1,38 +1,38 @@
 # Catalog response fixtures
 
-`tests/test_catalogs_online.py` runs the same catalog tests in two modes:
+Catalog tests have two separate roles:
+
+- `tests/test_catalogs_online.py` tests catalog behavior with recorded HTTP
+  responses and mocked tables. It always uses playback, including when
+  `--remote-data=any` is set. Missing recordings fail without network fallback.
+- `tests/test_catalogs_online_conformance.py` checks live response columns,
+  units and value types. It is skipped unless `--remote-data=any` is set.
+  It does not repeat functional tests or assert fixed source counts/magnitudes.
 
 ```sh
-# Replay saved HTTP responses; an unknown request fails without network access.
-pytest tests/test_catalogs_online.py
+# All functional tests, with no live queries.
+pytest tests/test_catalogs_online.py --remote-data=none
 
-# Use the real services, without response playback or Astroquery result caches.
-pytest tests/test_catalogs_online.py --remote-data=any
+# Only small live schema checks.
+pytest tests/test_catalogs_online_conformance.py --remote-data=any
 
-# Query the other services while skipping potentially slow Gaia requests.
-pytest tests/test_catalogs_online.py --remote-data=any --skip-gaia-online
-```
-
-`--skip-gaia-online` skips only the live `Test_GaiaDR3` online catalog tests.
-The deterministic offline Gaia unit tests still run. Without
-`--remote-data=any`, the option has no effect: all Gaia tests run against the
-saved responses. It also skips Gaia fixture refreshes when used with
-`--record-catalogs`.
-
-CI runs live service checks, including Gaia, only in the separate
-`online_conformance` job using the Linux/Python 3.14 `py314-catalogs-online`
-environment. That job runs only `tests/test_catalogs_online.py`. When running live
-tests (`--remote-data=any` without `--record-catalogs`), `tests/conftest.py`
-automatically selects the fastest SIMBAD and VizieR mirrors once per test module
-via Astroquery's `find_mirror=True` (when supported by the installed
-`astroquery` version), while `--record-catalogs` and offline fixture playback
-keep the canonical hosts. The regular
-Python matrix (including 3.14), development dependency jobs, macOS, Windows and
-coverage use the saved responses. To run the conformance job locally:
-
-```sh
+# The single live CI environment runs only the conformance file.
 tox -e py314-catalogs-online
 ```
+
+Conformance uses one cone search for SIMBAD, one for Gaia DR3 and one for each
+of the ten configured VizieR adapters covered by the functional suite. Numeric
+centers avoid name-resolution requests; searches return at most five rows.
+Astroquery may also fetch service metadata while configuring a client. There
+are no automatic test reruns, mirror probes, dense-field queries or Astropop
+query retries. Astroquery result caches are disabled in both suites.
+`--skip-gaia-online` optionally skips the live Gaia check or explicit Gaia
+recording; it never skips mocked Gaia tests, even with `--remote-data=any`.
+CI includes Gaia and does not use this opt-out.
+
+Ordinary Python/platform/dependency jobs and coverage use playback. Only the
+separate `online_conformance` CI job runs the live conformance file. New catalog
+behavior tests belong in the mocked suite, not in conformance.
 
 Responses are grouped by catalog: `simbad.yaml`, `gaia.yaml`, and one file for
 each VizieR catalog, such as `ucac4.yaml`, `twomass.yaml` and `skymapper.yaml`.
@@ -44,7 +44,7 @@ Requests are matched by URL, method and body, so different catalogs, coordinates
 filters and column selections cannot silently receive an unrelated response.
 Repeated tests reuse the same examples. Gaia DR3 (`I/355/gaiadr3`) uses the
 VizieR endpoint with `ROW_LIMIT = -1`, including a dense M31 field (>2000 rows)
-to confirm completeness in both live and replay modes.
+to test completeness offline without repeating a dense live search.
 SIMBAD's simple SELECT column lists are compared without regard to order:
 Astroquery builds some of them from sets, while Astropop accesses fields by name.
 Expressions and query criteria still have to match.
@@ -59,7 +59,8 @@ To refresh responses, run:
 pytest tests/test_catalogs_online.py --remote-data=any --record-catalogs
 ```
 
-Recording always contacts the services and replaces examples for requests it
+Recording is the explicit maintenance exception to mocked functional tests.
+It always contacts the services and replaces examples for requests it
 observes. A selection with `-k` updates just those examples. To rebuild all
 examples without retaining unused requests, remove the YAML response files
 before a full recording. Record in one pytest process; concurrent writers to

@@ -1,5 +1,10 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 # flake8: noqa: F403, F405
+"""Catalog behavior tests using recorded HTTP responses and mocked tables.
+
+Even --remote-data=any uses playback unless --record-catalogs is explicitly set.
+Small live schema checks belong in test_catalogs_online_conformance.py.
+"""
 
 import os
 from types import SimpleNamespace
@@ -74,6 +79,14 @@ search_radius = ['0.1d', 0.1, Angle('0.1d')]
 
 
 class Test_CatalogResponseMatching:
+    def test_unknown_query_does_not_fall_back_to_network(self, request):
+        if request.config.getoption('--record-catalogs'):
+            pytest.skip('Unknown requests are intentional only during playback')
+        from vcr.errors import CannotOverwriteExistingCassetteException
+
+        with pytest.raises(CannotOverwriteExistingCassetteException):
+            vizier.ucac4((1.234567, -5.678912), '0.001 arcsec')
+
     @staticmethod
     def _vizier_request(metadata='huUD', **changes):
         params = {'-source': 'ucac4', '-c': '2.71676018-54.29064769',
@@ -105,7 +118,77 @@ class Test_CatalogResponseMatching:
                                         self._vizier_request('huD', **changes))
 
 
-@pytest.mark.flaky(reruns=5)
+class Test_CatalogConformanceChecks:
+    """Validate schema guards offline without spending requests on bad schemas."""
+
+    @pytest.mark.parametrize('column', [
+        None,
+        np.array(['10.5']),  # numeric-looking strings must not pass as floats
+        np.array([10.5 + 0j]),
+    ])
+    def test_reject_missing_or_wrong_numeric_column(self, column):
+        from .test_catalogs_online_conformance import _SchemaChecks
+
+        table = Table() if column is None else Table({'ra': column})
+        with pytest.raises(AssertionError):
+            _SchemaChecks.column(table, 'ra', 'f', u.deg)
+
+    @pytest.mark.parametrize('unit', [None, u.s])
+    def test_reject_missing_or_incompatible_unit(self, unit):
+        from .test_catalogs_online_conformance import _SchemaChecks
+
+        table = Table({'ra': [10.]})
+        table['ra'].unit = unit
+        with pytest.raises(AssertionError):
+            _SchemaChecks.column(table, 'ra', 'f', u.deg)
+
+    def test_masked_measurements_are_allowed(self):
+        from .test_catalogs_online_conformance import _SchemaChecks
+
+        column = MaskedColumn([10.], mask=[True], unit=u.deg)
+        table = Table({'ra': column})
+        _SchemaChecks.column(table, 'ra', 'f', u.deg)
+
+    def test_object_columns_must_contain_strings(self):
+        from .test_catalogs_online_conformance import _SchemaChecks
+
+        table = Table({'id': np.array([123], dtype=object)})
+        with pytest.raises(AssertionError):
+            _SchemaChecks.column(table, 'id', 'USO')
+
+    def test_search_is_bounded_and_uncached(self):
+        from .test_catalogs_online_conformance import _SchemaChecks
+
+        calls = []
+        table = Table({'ra': [10.]})
+
+        class Client:
+            def query_region(self, center, **kwargs):
+                calls.append((center, kwargs))
+                return TableList([('catalog', table)])
+
+        client = Client()
+        cat = SimpleNamespace(center=SkyCoord(10., -20., unit='deg'),
+                              radius=Angle('30 arcsec'))
+        assert _SchemaChecks.query(cat, client) is table
+        assert client.ROW_LIMIT == 5
+        assert client.TIMEOUT == 30
+        assert len(calls) == 1
+        assert calls[0][0] is cat.center
+        assert calls[0][1] == {'radius': cat.radius, 'cache': False}
+
+    @pytest.mark.parametrize('result', [None, TableList([]), Table({'ra': []}),
+                                       Table({'ra': np.arange(6.)})])
+    def test_search_rejects_empty_or_unbounded_response(self, result):
+        from .test_catalogs_online_conformance import _SchemaChecks
+
+        client = SimpleNamespace(query_region=lambda *args, **kwargs: result)
+        cat = SimpleNamespace(center=SkyCoord(10., -20., unit='deg'),
+                              radius=Angle('30 arcsec'))
+        with pytest.raises(AssertionError):
+            _SchemaChecks.query(cat, client)
+
+
 class Test_OnlineTools:
     def test_timeout_retry_error(self):
         def _only_fail(*args, **kwargs):
@@ -431,7 +514,6 @@ class Test_SimbadTAP:
         assert module.simbad_query_id(20., -2., '1s', name_order=['NAME']) == 'Target'
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_Simbad():
     def test_simbad_creation_errors(self):
         # Need arguments
@@ -521,7 +603,6 @@ class Test_Simbad():
                       'u', 'g', 'r', 'i', 'z'])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_SimbadQueryID:
     @pytest.mark.parametrize('order, expect', [(None, 'alf CMa'),
                                                (['NAME'], 'Sirius'),
@@ -590,7 +671,6 @@ class Test_VizierAliases:
         np.testing.assert_allclose(result.mag_list('g_'), [[12., 0.1]])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_VizierGeneral:
     def test_print_available_catalogs(self):
         assert_is_instance(vizier.list_vizier_catalogs(), str)
@@ -623,7 +703,6 @@ class Test_VizierGeneral:
                         for identifier in cat.sources_id()))
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_Vizier_UCAC4:
     hd674_mags = {
         'J': [10.157, 0.02],
@@ -691,7 +770,6 @@ class Test_Vizier_UCAC4:
         assert_equal(s.filters, ['V'])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_Vizier_APASS9:
     hd674_mags = {
         'B': [10.775, 0.031],
@@ -758,7 +836,6 @@ class Test_Vizier_APASS9:
         assert_equal(s.filters, ['V'])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_Vizier_GSC242:
     hd674_mags = {
         'G': [10.551350, 0.000404],
@@ -847,7 +924,6 @@ class Test_Vizier_GSC242:
         assert_equal(s.filters, ['V'])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_VSXVizierCatalog:
     def test_vsx_creation_errors(self):
         # Need arguments
@@ -904,7 +980,6 @@ class Test_VSXVizierCatalog:
         assert_equal(s.filters, [])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_2MASSVizierSourcesCatalog:
     hd674_mags = {
         'J': [10.157, 0.021],
@@ -968,7 +1043,6 @@ class Test_2MASSVizierSourcesCatalog:
         assert_equal(s.filters, ['J', 'H', 'K'])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_WISEVizierSourcesCatalog:
     hd674_mags = {
         'W1': [10.013, 0.024],
@@ -1036,7 +1110,6 @@ class Test_WISEVizierSourcesCatalog:
         assert_equal(s.filters, ['W1', 'W2', 'W3', 'W4'])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_AllWISEVizierSourcesCatalog:
     hd674_mags = {
         'W1': [10.026, 0.023],
@@ -1104,7 +1177,6 @@ class Test_AllWISEVizierSourcesCatalog:
         assert_equal(s.filters, ['W1', 'W2', 'W3', 'W4'])
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_Tycho2VizierSourcesCatalog:
     hd674_mags = {
         'BT': [10.809, 0.034],
@@ -1374,7 +1446,6 @@ class Test_GaiaDR3Unit:
             GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg', find_mirror=True)
 
 
-@pytest.mark.flaky(reruns=5)
 @pytest.mark.gaia_query
 class Test_GaiaDR3:
     def _catalog(self, *args, **kwargs):
@@ -1490,7 +1561,6 @@ class Test_GaiaDR3:
                                    rtol=1e-4)
 
 
-@pytest.mark.flaky(reruns=5)
 class Test_SMSSDR4:
     hd674_mags = {
         'u': [11.9227, 0.0135],
@@ -1872,129 +1942,3 @@ class Test_FindMirror:
         assert_equal(list(s.sources_id()), ['* target'])
         assert_equal(obj_id, 'target')
         assert_equal(list(v.sources_id()), ['UCAC4 001-000001'])
-
-    def test_conftest_live_mirror_configuration(self, monkeypatch):
-        import astroquery.simbad as aq_simbad
-        import astroquery.vizier as aq_vizier
-        from astropop.catalogs import _online_tools as tools_mod
-        from astropop.catalogs import gaia as gaia_mod
-        from astropop.catalogs import simbad as simbad_mod
-        from .conftest import CatalogResponses
-
-        simbad_calls = []
-        vizier_calls = []
-        initial_simbad_server = aq_simbad.conf.server
-        initial_vizier_server = aq_vizier.conf.server
-        selected_simbad = (
-            'simbad.cds.unistra.fr'
-            if initial_simbad_server != 'simbad.cds.unistra.fr'
-            else 'simbad.harvard.edu'
-        )
-        selected_vizier = (
-            'vizier.nao.ac.jp'
-            if initial_vizier_server != 'vizier.nao.ac.jp'
-            else 'vizier.cfa.harvard.edu'
-        )
-
-        class ModernSimbad:
-            def __init__(self, *, simbad_server='simbad.cds.unistra.fr',
-                         find_mirror=False):
-                simbad_calls.append((simbad_server, find_mirror))
-                self.server = (selected_simbad if find_mirror
-                               else simbad_server)
-
-            def __call__(self, *args, **kwargs):
-                return self.__class__(*args, **kwargs)
-
-        class ModernVizier:
-            def __init__(self, *, catalog=None, columns=None,
-                         vizier_server='vizier.cds.unistra.fr',
-                         find_mirror=False):
-                vizier_calls.append((vizier_server, find_mirror))
-                self.VIZIER_SERVER = (selected_vizier if find_mirror
-                                      else vizier_server)
-
-            def __call__(self, *args, **kwargs):
-                return self.__class__(*args, **kwargs)
-
-        simbad_singleton = ModernSimbad()
-        vizier_singleton = ModernVizier()
-        simbad_calls.clear()
-        vizier_calls.clear()
-
-        monkeypatch.setattr(aq_simbad, 'Simbad', simbad_singleton)
-        monkeypatch.setattr(aq_vizier, 'Vizier', vizier_singleton)
-        monkeypatch.setattr(simbad_mod, 'Simbad', simbad_singleton)
-        monkeypatch.setattr(tools_mod, 'Simbad', simbad_singleton)
-        monkeypatch.setattr(gaia_mod, 'Vizier', vizier_singleton)
-        monkeypatch.setattr(vizier, 'Vizier', vizier_singleton)
-
-        with CatalogResponses.configure_live_mirrors():
-            assert_equal(aq_simbad.conf.server, selected_simbad)
-            assert_equal(aq_vizier.conf.server, selected_vizier)
-            assert_equal(simbad_mod.Simbad().server, selected_simbad)
-            assert_equal(tools_mod.Simbad().server, selected_simbad)
-            assert_equal(gaia_mod.Vizier().VIZIER_SERVER, selected_vizier)
-            assert_equal(vizier.Vizier().VIZIER_SERVER, selected_vizier)
-
-        assert_equal(simbad_calls, [
-            ('simbad.cds.unistra.fr', True),
-            (selected_simbad, False),
-            (selected_simbad, False),
-        ])
-        assert_equal(vizier_calls, [
-            ('vizier.cds.unistra.fr', True),
-            (selected_vizier, False),
-            (selected_vizier, False),
-        ])
-        assert_equal(aq_simbad.conf.server, initial_simbad_server)
-        assert_equal(aq_vizier.conf.server, initial_vizier_server)
-
-    def test_conftest_live_mirror_probe_failure_falls_back(self, monkeypatch):
-        import astroquery.simbad as aq_simbad
-        import astroquery.vizier as aq_vizier
-        from astropop.catalogs import gaia as gaia_mod
-        from .conftest import CatalogResponses
-
-        initial_simbad_server = aq_simbad.conf.server
-        initial_vizier_server = aq_vizier.conf.server
-        selected_vizier = (
-            'vizier.nao.ac.jp'
-            if initial_vizier_server != 'vizier.nao.ac.jp'
-            else 'vizier.cfa.harvard.edu'
-        )
-
-        class FailingSimbad:
-            def __init__(self, *, simbad_server='simbad.cds.unistra.fr',
-                         find_mirror=False):
-                if find_mirror:
-                    raise TimeoutError('no SIMBAD mirrors reachable')
-                self.server = simbad_server
-
-            def __call__(self, *args, **kwargs):
-                return self.__class__(*args, **kwargs)
-
-        class ModernVizier:
-            def __init__(self, *, catalog=None, columns=None,
-                         vizier_server='vizier.cds.unistra.fr',
-                         find_mirror=False):
-                self.VIZIER_SERVER = (selected_vizier if find_mirror
-                                      else vizier_server)
-
-            def __call__(self, *args, **kwargs):
-                return self.__class__(*args, **kwargs)
-
-        monkeypatch.setattr(aq_simbad, 'Simbad', FailingSimbad())
-        monkeypatch.setattr(aq_vizier, 'Vizier', ModernVizier())
-        monkeypatch.setattr(gaia_mod, 'Vizier', ModernVizier())
-        monkeypatch.setattr(vizier, 'Vizier', ModernVizier())
-
-        with pytest.warns(UserWarning, match='SIMBAD mirror selection failed'):
-            with CatalogResponses.configure_live_mirrors():
-                assert_equal(aq_simbad.conf.server, initial_simbad_server)
-                assert_equal(aq_vizier.conf.server, selected_vizier)
-                assert_equal(gaia_mod.Vizier().VIZIER_SERVER, selected_vizier)
-                assert_equal(vizier.Vizier().VIZIER_SERVER, selected_vizier)
-
-        assert_equal(aq_simbad.conf.server, initial_simbad_server)
-        assert_equal(aq_vizier.conf.server, initial_vizier_server)
