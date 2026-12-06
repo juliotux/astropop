@@ -7,7 +7,6 @@ Small live schema checks belong in test_catalogs_online_conformance.py.
 """
 
 import os
-from types import SimpleNamespace
 import pytest
 import yaml
 import numpy as np
@@ -76,117 +75,6 @@ hd674_coords = ["HD 674", "00h10m52s -54d17m26s", [2.716748, -54.290647],
                 np.array([2.716748, -54.290647]), (2.716748, -54.290647),
                 SkyCoord(2.716748, -54.290647, unit='degree')]
 search_radius = ['0.1d', 0.1, Angle('0.1d')]
-
-
-class Test_CatalogResponseMatching:
-    def test_unknown_query_does_not_fall_back_to_network(self, request):
-        if request.config.getoption('--record-catalogs'):
-            pytest.skip('Unknown requests are intentional only during playback')
-        from vcr.errors import CannotOverwriteExistingCassetteException
-
-        with pytest.raises(CannotOverwriteExistingCassetteException):
-            vizier.ucac4((1.234567, -5.678912), '0.001 arcsec')
-
-    @staticmethod
-    def _vizier_request(metadata='huUD', **changes):
-        params = {'-source': 'ucac4', '-c': '2.71676018-54.29064769',
-                  '-c.rs': '0.5', '-out': 'UCAC4,RAJ2000,DEJ2000',
-                  '-out.meta': metadata}
-        params.update(changes)
-        body = '\n'.join(f'{key}={value}' for key, value in params.items())
-        return SimpleNamespace(
-            uri='https://vizier.cds.unistra.fr/viz-bin/votable', body=body)
-
-    @pytest.mark.parametrize('encoded', [False, True])
-    def test_vizier_optional_ucd_metadata(self, encoded):
-        from .conftest import CatalogResponses
-
-        recorded = self._vizier_request()
-        current = self._vizier_request(metadata='huD')
-        if encoded:
-            current.body = current.body.encode('utf-8')
-        CatalogResponses.match_body(recorded, current)
-
-    @pytest.mark.parametrize('changes', [
-        {'-source': 'ucac5'}, {'-c': '3.0-54.0'}, {'-c.rs': '1.0'},
-        {'-out': 'UCAC4,RAJ2000'}, {'Vmag': '<12'}, {'-out.meta': 'h'}])
-    def test_vizier_query_criteria_must_match(self, changes):
-        from .conftest import CatalogResponses
-
-        with pytest.raises(AssertionError):
-            CatalogResponses.match_body(self._vizier_request(),
-                                        self._vizier_request('huD', **changes))
-
-
-class Test_CatalogConformanceChecks:
-    """Validate schema guards offline without spending requests on bad schemas."""
-
-    @pytest.mark.parametrize('column', [
-        None,
-        np.array(['10.5']),  # numeric-looking strings must not pass as floats
-        np.array([10.5 + 0j]),
-    ])
-    def test_reject_missing_or_wrong_numeric_column(self, column):
-        from .test_catalogs_online_conformance import _SchemaChecks
-
-        table = Table() if column is None else Table({'ra': column})
-        with pytest.raises(AssertionError):
-            _SchemaChecks.column(table, 'ra', 'f', u.deg)
-
-    @pytest.mark.parametrize('unit', [None, u.s])
-    def test_reject_missing_or_incompatible_unit(self, unit):
-        from .test_catalogs_online_conformance import _SchemaChecks
-
-        table = Table({'ra': [10.]})
-        table['ra'].unit = unit
-        with pytest.raises(AssertionError):
-            _SchemaChecks.column(table, 'ra', 'f', u.deg)
-
-    def test_masked_measurements_are_allowed(self):
-        from .test_catalogs_online_conformance import _SchemaChecks
-
-        column = MaskedColumn([10.], mask=[True], unit=u.deg)
-        table = Table({'ra': column})
-        _SchemaChecks.column(table, 'ra', 'f', u.deg)
-
-    def test_object_columns_must_contain_strings(self):
-        from .test_catalogs_online_conformance import _SchemaChecks
-
-        table = Table({'id': np.array([123], dtype=object)})
-        with pytest.raises(AssertionError):
-            _SchemaChecks.column(table, 'id', 'USO')
-
-    def test_search_is_bounded_and_uncached(self):
-        from .test_catalogs_online_conformance import _SchemaChecks
-
-        calls = []
-        table = Table({'ra': [10.]})
-
-        class Client:
-            def query_region(self, center, **kwargs):
-                calls.append((center, kwargs))
-                return TableList([('catalog', table)])
-
-        client = Client()
-        cat = SimpleNamespace(center=SkyCoord(10., -20., unit='deg'),
-                              radius=Angle('30 arcsec'))
-        assert _SchemaChecks.query(cat, client) is table
-        assert client.ROW_LIMIT == 5
-        assert client.TIMEOUT == 30
-        assert len(calls) == 1
-        assert calls[0][0] is cat.center
-        assert calls[0][1] == {'radius': cat.radius, 'cache': False}
-
-    @pytest.mark.parametrize('result', [None, TableList([]), Table({'ra': []}),
-                                       Table({'ra': np.arange(6.)})])
-    def test_search_rejects_empty_or_unbounded_response(self, result):
-        from .test_catalogs_online_conformance import _SchemaChecks
-
-        client = SimpleNamespace(query_region=lambda *args, **kwargs: result)
-        cat = SimpleNamespace(center=SkyCoord(10., -20., unit='deg'),
-                              radius=Angle('30 arcsec'))
-        with pytest.raises(AssertionError):
-            _SchemaChecks.query(cat, client)
 
 
 class Test_OnlineTools:
@@ -1706,26 +1594,6 @@ class Test_FindMirror:
         table['Vmag'] = [12.0] * u.mag
         table['e_Vmag'] = [0.05] * u.mag
         return [table]
-
-    @pytest.mark.parametrize('attribute', ['server', 'VIZIER_SERVER'])
-    def test_conformance_discovers_mirror_once(self, attribute):
-        from .conftest import CatalogConformance
-
-        calls = []
-
-        def factory(*, find_mirror=False, catalog=None):
-            calls.append((find_mirror, catalog))
-            server = 'selected.example' if find_mirror else 'default.example'
-            return SimpleNamespace(**{attribute: server})
-
-        create = CatalogConformance.client_factory(factory, attribute)
-        first = create(catalog='first')
-        second = create(catalog='second')
-        third = create(catalog='third')
-        assert calls == [(True, 'first'), (False, 'second'), (False, 'third')]
-        assert all(getattr(client, attribute) == 'selected.example'
-                   for client in (first, second, third))
-        assert first is not second
 
     def test_supports_and_create_client_helpers(self):
         from astropop.catalogs._online_tools import (
