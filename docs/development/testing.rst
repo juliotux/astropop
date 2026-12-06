@@ -51,17 +51,13 @@ HTML documentation::
 
     python -m pytest docs --remote-data=none
 
-    python -m pytest --doctest-modules astropop --ignore=astropop/catalogs/gaia.py --remote-data=none
+    python -m pytest --doctest-modules astropop --remote-data=none
 
     python -m sphinx -b html -E -a -n -W --keep-going docs docs/_build/html
 
     python docs/development/check_docs.py --html docs/_build/html
 
     python docs/development/check_docs.py --notebooks
-
-The Gaia module has no offline docstring examples and is excluded from this
-collection: the current Astroquery Gaia client requests service status when
-imported. Recorded and live catalog tests cover that adapter separately.
 
 The ``-a -n`` options check references while rewriting every page, including
 unchanged guides. Notebook checks validate generated companions, rather than
