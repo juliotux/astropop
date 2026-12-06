@@ -42,7 +42,8 @@ class _SchemaChecks:
         """One bounded search without Astropop's retry/normalization path."""
         client.ROW_LIMIT = row_limit
         client.TIMEOUT = 30
-        result = client.query_region(catalog.center, radius=catalog.radius, cache=False)
+        # The cache fixture disables caching; SIMBAD deprecated its cache argument.
+        result = client.query_region(catalog.center, radius=catalog.radius)
         assert result is not None and len(result), 'Empty server response'
         table = result if isinstance(result, Table) else result[0]
         assert len(table) > 0, 'Choose a populated field for schema checks'
