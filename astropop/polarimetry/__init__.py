@@ -359,8 +359,11 @@ class StokesParameters:
         """Linear polarization position angle in degrees, modulo 180.
 
         Uses half of atan2(u, q) to preserve the quadrant. The approximate
-        uncertainty is 28.6 * p.std_dev / p.nominal degrees and is undefined
-        for zero linear polarization.
+        uncertainty ``28.6 * p.std_dev / p.nominal`` degrees assumes high-SNR
+        isotropic errors (``q.std_dev == u.std_dev``) and is undefined at zero
+        linear polarization. For quarter-wave measurements, where ``u`` and
+        ``q`` have unequal uncertainties, this approximation can differ from
+        first-order propagation by up to ``sqrt(3)``.
         """
         theta = _compute_theta(self.q, self.u).nominal
         err = 28.6*self.p.std_dev/self.p.nominal
@@ -390,7 +393,13 @@ class StokesParameters:
 
     @property
     def theor_sigma(self) -> dict[str, _NumberArray]:
-        """Theoretical error of stokes parameters from the fluxes SNR."""
+        """Expected Stokes uncertainties estimated from the total-flux SNR.
+
+        Assumes a complete retarder cycle with small polarization and fixed
+        ``k`` and ``zero``. Half-wave uses the exact ``sqrt(2) / SNR`` formula;
+        quarter-wave currently uses heuristic weights (0.396, 0.1464, 0.4571)
+        rather than exact orthogonal Fisher weights (3/8, 1/8, 1/2).
+        """
         if self.flux is None:
             raise ValueError('The theoretical sigma is only available when '
                              'fluxes are present.')
@@ -732,19 +741,20 @@ class SLSDualBeamPolarimetry(_DualBeamPolarimetry):
 
     References
     ----------
-    .. [1] Campagnolo, J. C. N., et al. (2019), "Astropop: Astronomical
-       Polarimetry and Photometry Pipeline", Publications of the Astronomical
-       Society of the Pacific, 131(996), 024501,
+    .. [1] Campagnolo, J. C. N. (2019), "ASTROPOP: the ASTROnomical POlarimetry
+       and Photometry Pipeline", Publications of the Astronomical Society of
+       the Pacific, 131(996), 024501,
        :doi:`10.1088/1538-3873/aaecc2`, :bibcode:`2019PASP..131b4501C`.
     .. [2] Magalhães, A. M., Benedetti, E., & Roland, E. H. (1984), "A
-       Simultaneous Five-Color Sky-Compensating Polarimeter", Publications of
-       the Astronomical Society of the Pacific, 96, 383,
+       Photoelectric Polarimeter with Tilt-Scanning Capability", Publications
+       of the Astronomical Society of the Pacific, 96, 383,
        :doi:`10.1086/131351`, :bibcode:`1984PASP...96..383M`.
     .. [3] Rodrigues, C. V., Cieslinski, D., & Steiner, J. E. (1998),
-       "Polarimetry of magnetic cataclysmic variables", Astronomy &
-       Astrophysics, 335, 979-989, :bibcode:`1998A&A...335..979R`.
-    .. [4] Lima, I. J., et al. (2021), "Optical Circular Polarimetry of
-       Magnetic Cataclysmic Variables", The Astronomical Journal, 161(5), 225,
+       "Polarimetry and spectroscopy of the polar RX J1141.3-6410", Astronomy
+       & Astrophysics, 335, 979-984, :bibcode:`1998A&A...335..979R`.
+    .. [4] Lima, I. J., Rodrigues, C. V., Ferreira Lopes, C. E., et al.
+       (2021), "Search for Magnetic Accretion in SW Sextantis Systems", The
+       Astronomical Journal, 161(5), 225,
        :doi:`10.3847/1538-3881/abe713`, :bibcode:`2021AJ....161..225L`.
 
     Examples
