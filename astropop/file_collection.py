@@ -134,9 +134,6 @@ class FitsFileGroup():
     show_progress_bar : bool, optional
         If True, show a progress bar while reading the files. Default is
         False. Requires ``tqdm`` module.
-    update : bool, optional
-        If True, rebuild an existing SQLite database table immediately upon
-        initialization. Default is False.
 
     Raises
     ------
@@ -623,7 +620,12 @@ class FitsFileGroup():
         Parameters
         ----------
         ext
-            FITS extension to load. Defaults to the group's ``ext``.
+            FITS extension forwarded as ``hdu`` to
+            `~astropop.framedata.check_framedata`. Defaults to the group's
+            ``ext``. Note that the FITS reader currently selects the first HDU
+            containing image data in multi-image files; iterate over ``hdus``
+            and call ``read_framedata`` directly when selecting a later image
+            extension.
         **kwargs
             Additional keyword arguments forwarded to
             `~astropop.framedata.check_framedata`.
