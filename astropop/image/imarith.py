@@ -359,7 +359,8 @@ def imarith(
     allocating optional arrays. They are evaluated at call time, but disabling
     storage after loading hides existing arrays without freeing their memory.
     Non-inplace calls leave source arrays unchanged.
-    Images are not aligned, and WCS is not propagated to a new result.
+    Images are not aligned, and WCS is not preserved (any existing WCS is
+    cleared even when ``inplace=True``).
 
     See Also
     --------
