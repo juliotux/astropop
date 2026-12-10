@@ -222,8 +222,7 @@ class PSFMoffat1D(Fittable1DModel):
     Parameters
     ----------
     x_0 : float, optional
-        Profile center in coordinate units. Default is 0 for each
-        axis.
+        Profile center in coordinate units. Default is 0.
     flux : float, optional
         Amplitude coefficient, not the integral over a line or plane.
         Default is 1.
@@ -258,7 +257,7 @@ class PSFMoffat1D(Fittable1DModel):
 
     x_0 = Parameter(default=0, description='X center')
     flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='Total integrated flux')
+                     description='Amplitude coefficient')
     width = Parameter(default=1, fixed=False, bounds=(0, None),
                       description='Moffat width parameter',)
     power = Parameter(default=1.5, fixed=False, bounds=(1, None),
@@ -268,7 +267,7 @@ class PSFMoffat1D(Fittable1DModel):
     @staticmethod
     def evaluate(x, x_0, flux, width, power, sky):
         # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the normalized profile and additive sky at the supplied coordinates."""
+        """Evaluate the 1D Moffat profile and additive sky at the supplied coordinates."""
         return MoffatEquations.model_1d(x, x0=x_0, width=width, power=power,
                                         flux=flux, sky=sky)
 
@@ -317,7 +316,7 @@ class PSFMoffatRadial(Fittable1DModel):
     """
 
     flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='Total integrated flux')
+                     description='Amplitude coefficient')
     width = Parameter(default=1, fixed=False, bounds=(0, None),
                       description='Moffat width parameter')
     power = Parameter(default=1.5, fixed=False, bounds=(1, None),
@@ -327,7 +326,7 @@ class PSFMoffatRadial(Fittable1DModel):
     @staticmethod
     def evaluate(x, flux, width, power, sky):
         # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the normalized profile and additive sky at the supplied coordinates."""
+        """Evaluate the radial Moffat profile and additive sky at the supplied radii."""
         return MoffatEquations.model_radial(x, width=width, power=power,
                                             flux=flux, sky=sky)
 
@@ -543,8 +542,7 @@ class PSFGaussian1D(Fittable1DModel):
     Parameters
     ----------
     x_0 : float, optional
-        Profile center in coordinate units. Default is 0 for each
-        axis.
+        Profile center in coordinate units. Default is 0.
     flux : float, optional
         Integral above sky on the infinite line. Default is 1.
     sigma : float, optional
@@ -625,7 +623,7 @@ class PSFGaussianRadial(Fittable1DModel):
     """
 
     flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='Total integrated flux')
+                     description='1D Gaussian amplitude coefficient')
     sigma = Parameter(default=1, fixed=False, bounds=(0, None),
                       description='Gaussian standard deviation')
     sky = Parameter(default=0, fixed=False,
@@ -634,7 +632,7 @@ class PSFGaussianRadial(Fittable1DModel):
     @staticmethod
     def evaluate(x, flux, sigma, sky):
         # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the normalized profile and additive sky at the supplied coordinates."""
+        """Evaluate the radial Gaussian profile and additive sky at the supplied radii."""
         return GaussianEquations.model_radial(x, sigma=sigma, flux=flux,
                                               sky=sky)
 

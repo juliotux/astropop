@@ -2,7 +2,7 @@
 """
 Math operations with uncertainties and units.
 
-Simplified version of `uncertainties` python package with some
+Simplified version of ``uncertainties`` python package with some
 `~astropy.units` addings, in a much more free form.
 """
 
