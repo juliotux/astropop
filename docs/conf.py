@@ -83,8 +83,6 @@ numpydoc_show_class_members = False
 numpydoc_attributes_as_param_list = False
 # numpydoc_xref_aliases = {}
 
-# Add any paths that contain templates here, relative to this directory.
-templates_path = ['_templates']
 # The suffix of source filenames.
 source_suffix = '.rst'
 # Doc entrypoint
@@ -127,5 +125,4 @@ intersphinx_mapping = {
     "astropy": ('https://docs.astropy.org/en/stable/', None),
     'astroquery': ('https://astroquery.readthedocs.io/en/latest/', None),
     'packaging': ('https://packaging.pypa.io/en/stable/', None),
-    'uncertainties': ('https://uncertainties.readthedocs.io/en/latest/', None)
 }

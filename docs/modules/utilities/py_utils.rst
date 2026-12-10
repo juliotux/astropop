@@ -11,7 +11,8 @@ Strings and scalar numbers
 
 ``string_fix`` decodes bytes using ``encode='utf-8'`` by default, preserves
 strings, and applies ``str`` to other objects. ``check_number`` accepts real
-scalar numbers, excluding booleans, complex numbers, and arrays::
+scalar numbers and excludes booleans, Python ``complex`` values, and arrays
+(NumPy complex scalars such as ``np.complex128`` are currently accepted)::
 
     >>> from astropop.py_utils import string_fix, check_number
 
@@ -25,10 +26,10 @@ scalar numbers, excluding booleans, complex numbers, and arrays::
 Iterating with scalar defaults
 ------------------------------
 
-``broadcast`` repeats scalars and ``None`` alongside iterable inputs of equal
-length. Unlike NumPy broadcasting, it compares iterable lengths rather than
+``broadcast`` repeats scalars and ``None`` alongside sized sequences of equal
+length. Unlike NumPy broadcasting, it compares sequence lengths rather than
 multidimensional shapes. With only scalars it yields one tuple; unequal
-iterable lengths raise ``ValueError``::
+sequence lengths raise ``ValueError``::
 
     >>> from astropop.py_utils import broadcast
 

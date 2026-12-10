@@ -140,15 +140,16 @@ and expected results and use local temporary data.
   diagnostics, never a substitute for estimating a result from measurements.
 * Catalog help is rendered from bundled YAML configuration using
   ``catalog-help``; it does not construct a catalog or query a remote service.
-* The former worked notebooks have been consolidated into the CCD tutorials
-  and the Astrometry.net/online-catalog tutorials. Keep external recipes as
-  standard Python blocks, with prerequisites stated explicitly. Those calls
-  require user-supplied images and indexes or live services and do not execute
-  during documentation builds. Do not keep a second numerical notebook copy.
-  ``check_docs.py --notebooks`` checks the generated offline companions;
-  ``run_tutorials.py`` separately executes them.
-* Large-image timing/memory studies belong in the studies repository. They are
-  benchmarks, not stable correctness assertions or routine documentation builds.
+* External-tool and live-service recipes (such as Astrometry.net and online
+  catalog queries) are kept as static ``code-block:: python`` examples with
+  explicit prerequisites because they require user-supplied images, index
+  files, or network access and do not execute during documentation builds.
+  Do not maintain a second numerical notebook copy alongside the RST sources;
+  ``check_docs.py --notebooks`` validates the generated offline companions and
+  ``run_tutorials.py`` executes them.
+* Large-image timing and memory studies belong outside this documentation tree
+  (see :doc:`benchmarking`); they are environment-dependent benchmarks rather
+  than stable correctness assertions or routine documentation builds.
 
 API and editorial checklist
 -----------------------------
@@ -206,8 +207,9 @@ Do not assume a preview exists just because the YAML file is present.
 The Read the Docs project administrator enables previews in **Settings → Pull
 request builds → Build pull requests for this project → Update**. Existing
 pull requests need another pushed commit to trigger their first preview after
-enablement. That project setting is not controlled by ``.readthedocs.yml`` and
-its enabled state has not been verified in this checkout. See the
+enablement. Because that setting lives in the Read the Docs dashboard rather
+than ``.readthedocs.yml``, verify that a preview build actually ran on the PR
+status check. See the
 `official preview configuration guide
 <https://docs.readthedocs.com/platform/stable/guides/pull-requests.html>`_
 and `build configuration reference

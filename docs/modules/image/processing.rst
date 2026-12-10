@@ -185,12 +185,19 @@ step subtracts the sky. Add the appropriate calibration variances for actual
 observations; gain conversion itself only multiplies existing values/errors.
 
 Bias, dark, flat, and gain corrections preserve the first image's header and
-add correction provenance, but currently use ``merge_flags='no_merge'``.
-Consequently their arithmetic results have zero flags when storage is enabled;
-input masks do not exclude pixels from the calculations. If your workflow must
-retain input quality flags, explicitly retain/merge them, or use ``imarith``
-with the required flag strategy. Configure optional-array settings before
-loading frames; see :ref:`optional-frame-arrays`.
+add correction provenance, but currently use ``merge_flags='no_merge'`` and
+delegate to ``imarith``. Consequently:
+
+- Their results have zero flags when flag storage is enabled, and input masks
+  do not exclude pixels from the calculations. Retain or merge quality flags
+  explicitly (or call ``imarith`` with the desired flag strategy) when input
+  flags must be preserved.
+- Any attached ``wcs`` is cleared by these four routines (even when
+  ``inplace=True``), unlike ``trim_image`` (which slices WCS) and
+  ``cosmics_lacosmic`` (which preserves it).
+
+Configure optional-array settings before loading frames; see
+:ref:`optional-frame-arrays`.
 
 Low flat response and quality maps
 ----------------------------------

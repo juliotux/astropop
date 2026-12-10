@@ -30,6 +30,8 @@ def run_tutorials(output: Path, kernel: str = 'python3',
     for execution_mode in modes:
         destination = output / 'executed' / execution_mode
         destination.mkdir(parents=True, exist_ok=True)
+        if execution_mode == 'sequence' and (bundle / 'reduced').exists():
+            shutil.rmtree(bundle / 'reduced')
         for path in sorted((bundle / 'notebooks').glob('*.ipynb')):
             working = bundle
             if execution_mode == 'independent':

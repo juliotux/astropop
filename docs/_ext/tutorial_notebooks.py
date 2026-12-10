@@ -30,17 +30,10 @@ SOURCE_PAGES = {
     'master_bias': 'ccd_reduction/master_bias',
     'master_flat': 'ccd_reduction/master_flat',
     'science_reduction': 'ccd_reduction/science_reduction',
-    'dark_correction': 'ccd_reduction/dark_correction',
     'photometry': 'photometry/photometry',
     'photometric_calibration': 'photometry/photometric_calibration',
     'light_curve': 'photometry/light_curve',
-    'local_catalog_matching': 'astrometry_catalogs/local_catalog_matching',
     'astrometric_calibration': 'astrometry_catalogs/astrometric_calibration',
-    'astrometry_net': 'astrometry_catalogs/astrometry_net',
-    'online_catalogs': 'astrometry_catalogs/online_catalogs',
-    'fits_collections': 'diagnostics/fits_collections',
-    'quality_propagation': 'diagnostics/quality_propagation',
-    'registration_diagnostics': 'diagnostics/registration_diagnostics',
     'polarimetry': 'polarimetry/halfwave',
     'quarterwave': 'polarimetry/quarterwave',
 }
@@ -94,11 +87,13 @@ def markdown(text: str, source: str = '') -> str:
     """Translate the limited inline RST vocabulary used in these tutorial pages."""
     def document_link(match: re.Match[str]) -> str:
         """Keep workflow links local to the generated notebook collection."""
+        import posixpath
+
         target = match[1]
-        label = target.replace('_', ' ')
         if '<' in target:
             label, target = target.rstrip('>').split('<', 1)
-        import posixpath
+        else:
+            label = posixpath.basename(target.rstrip('/')).replace('_', ' ')
         path = posixpath.normpath(posixpath.join(
             'tutorials', posixpath.dirname(source), target))
         names = {'tutorials/' + SOURCE_PAGES[key]: name for key, name in WORKFLOWS}
@@ -107,7 +102,7 @@ def markdown(text: str, source: str = '') -> str:
         return f'[{label.strip()}](https://astropop.readthedocs.io/en/latest/{path}.html)'
 
     text = re.sub(r':doc:`([^`]+)`', document_link, text)
-    text = re.sub(r':(?:ref|download):`([^`]+)`', r'\1', text)
+    text = re.sub(r':(?:ref|download):`([^`<]+?)(?:\s*<[^>]+>)?`', r'\1', text)
     text = re.sub(r':(?:class|func|mod):`~?([^`]+)`', r'`\1`', text)
     text = text.replace('``', '`')
     lines = text.splitlines()
@@ -169,8 +164,6 @@ def plot_code(args: list[str], body: list[str]) -> str:
         from workflow_figures import NOTEBOOK_PLOTS
         call = NOTEBOOK_PLOTS[function]
         return f'from workflow_figures import {call.partition("(")[0]}\n{call}'
-    if function == 'plot_polarimetry':
-        return 'from guide_figures import plot_polarimetry\nplot_polarimetry(psi, result)'
     return f'from {module} import {function}\n{function}()'
 
 
@@ -196,11 +189,42 @@ def plot_cells(directive: str, block: list[str]) -> list[NotebookNode]:
     return cells
 
 
+def list_table_markdown(directive: str, block: list[str]) -> list[str]:
+    """Convert an RST list-table directive into a Markdown table."""
+    title = directive.partition('::')[2].strip()
+    rows: list[list[str]] = []
+    for raw in block:
+        part = raw[4:] if raw.startswith('    ') else ''
+        stripped = part.strip()
+        if not stripped or stripped.startswith(':'):
+            continue
+        if stripped.startswith('* - '):
+            rows.append([stripped[4:].strip()])
+        elif stripped.startswith('- '):
+            if not rows:
+                rows.append([])
+            rows[-1].append(stripped[2:].strip())
+        elif rows and rows[-1]:
+            rows[-1][-1] = f'{rows[-1][-1]} {stripped}'
+    if not rows:
+        return []
+    ncols = max(len(row) for row in rows)
+    padded = [row + [''] * (ncols - len(row)) for row in rows]
+    output = [f'**{title}**', ''] if title else []
+    output.append('| ' + ' | '.join(padded[0]) + ' |')
+    output.append('| ' + ' | '.join(['---'] * ncols) + ' |')
+    for row in padded[1:]:
+        output.append('| ' + ' | '.join(row) + ' |')
+    output.append('')
+    return output
+
+
 def recipe_text(directive: str, block: list[str]) -> list[str]:
     """Render a static recipe, replacing the data path supplied by notebook setup."""
     language = directive.partition('::')[2].strip()
     text = '\n'.join(line[4:] if line.startswith('    ') else '' for line in block).strip()
-    if text == "data = Path('data')":
+    normalized = '\n'.join(line.strip() for line in text.splitlines() if line.strip())
+    if normalized in {"data = Path('data')", "from pathlib import Path\ndata = Path('data')"}:
         return ['The hidden setup cell locates the bundled data automatically.']
     return ['```' + language, text, '```', '']
 
@@ -228,6 +252,13 @@ def build_notebook(page: Path) -> NotebookNode:
         line = lines[i]
         if line.startswith(('.. tutorial-data::', '.. tutorial-notebook::', '.. include::')):
             i += 1
+            continue
+        if re.fullmatch(r'\.\.\s+_[^:]+:', line):
+            i += 1
+            continue
+        if line.startswith('.. list-table::'):
+            block, i = indented_block(lines, i + 1)
+            narrative.extend(list_table_markdown(line, block))
             continue
         if line.lstrip().startswith('>>>'):
             flush()

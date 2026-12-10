@@ -50,10 +50,11 @@ To select basenames across subdirectories, build the list explicitly:
 Files Summary and Header Keyword Values
 ---------------------------------------
 
-``group.summary`` returns a Table copy. Modifying that copy does not update the
-index. ``group.files`` returns resolved file paths. Persistent databases store
-paths relative to the database directory, so moving the database alone can
-break its relationship to the observations.
+``group.summary`` returns a Table copy, so modifying that copy does not update
+the index. ``group.files`` resolves stored relative paths for persistent
+databases and returns paths as supplied for in-memory databases. Persistent
+databases store paths relative to the database directory, so moving a database
+file without its observations breaks those paths.
 
 .. code-block:: python
 
@@ -121,8 +122,9 @@ database-relative filenames and filesystem paths (``full_path`` also accepts an
 integer row index). In-memory databases have no database directory, so there is
 no relative-path conversion in that case.
 
-The alternate iterators below read the same selected ``SCI`` extension but
-return different objects. This example retains only short summaries::
+The alternate iterators below read the selected ``SCI`` extension (which is
+the first image HDU in these files) and return different objects. This example
+retains only short summaries::
 
     >>> print('Header filters:', [header['FILTER'] for header in small.headers(ext='SCI')])
     Header filters: ['R', 'B', 'R']
@@ -231,7 +233,11 @@ iterating, even if you indexed another extension's header:
         print('Shape:', frame.shape, 'median:', float(np.median(frame.data)))
 
 ``headers`` yields headers, ``data`` yields image arrays, and ``hdus`` yields
-image HDUs. ``framedata`` converts the selected HDU to |FrameData|. Keep only
+image HDUs for the selected ``ext``. ``framedata`` delegates to
+``check_framedata``, which currently reads the **first** HDU containing image
+data rather than an arbitrary later extension in a multi-image FITS file; to
+load a specific image extension from a multi-image file, iterate over
+``group.hdus(ext=...)`` and pass each HDU to ``read_framedata``. Keep only
 measurements or output paths when processing a large group: converting an
 iterator to a list retains all its objects, and the last loop variable also
 remains bound after iteration.

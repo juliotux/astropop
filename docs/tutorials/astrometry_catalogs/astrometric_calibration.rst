@@ -12,7 +12,7 @@ Seven reference stars constrain the fit; two others check it independently.
 Use the combined image and instrumental table from :doc:`../photometry/photometry`, or a
 complete reference pair. This stage saves an image with the fitted WCS and
 a table of reference matches in ``reduced``.
-See :doc:`../index` for archive layout, configuration and rerun policy.
+See :doc:`../../getting_started/examples` for archive layout, configuration, and rerun policy.
 Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path

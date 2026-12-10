@@ -126,8 +126,8 @@ Use a measured ``k=value`` or set ``compute_k=True`` to estimate it. The default
 ``k=None`` with ``compute_k=False``, uses :math:`k=1`.
 
 * For half-wave plates, the estimator groups measurements into four phases
-  modulo 90 degrees: 0, 22.5, 45 and 67.5 degrees. It takes the median flux
-  within each phase for each beam, ignoring NaNs, then uses
+  modulo 90 degrees: 0, 22.5, 45, and 67.5 degrees. It takes the median flux
+  within each phase for each beam, ignoring NaNs, then computes
 
   .. math::
 
@@ -136,34 +136,44 @@ Use a measured ``k=value`` or set ``compute_k=True`` to estimate it. The default
 
   Each phase needs usable measurements in both beams. Check phase occupancy
   and finite fluxes before estimating normalization: a phase containing only
-  NaNs raises ``ValueError``; a completely absent phase can currently produce
-  an internal ``TypeError``. With one measurement per phase, this reduces to
-  the ordinary-to-extraordinary total-flux ratio [1]_.
+  NaNs raises ``ValueError``, and an absent phase can currently raise an
+  internal ``TypeError``. Note also that phase binning currently uses
+  ``np.floor_divide(psi, 22.5)`` rather than rounding, so encoder jitter
+  slightly below a multiple of 22.5 degrees (for example, 22.49 degrees) can
+  pass ``psi_deviation`` yet land in the preceding bin. With one measurement
+  per phase, this estimator reduces to the ordinary-to-extraordinary
+  total-flux ratio [1]_.
 
 * For quarter-wave plates, :math:`Q\cos^2(2\psi_i)` generally has a nonzero
-  mean, with the sign of :math:`Q`. The half-wave estimator therefore cannot
-  be used unchanged. The code iterates the normalization and Stokes fit using
-  the fitted :math:`Q`, following [4]_ and [6]_. Its initial phase ratio uses
-  eight phases modulo 180 degrees, all of which need usable beam measurements.
-  The convergence controls and current iteration behavior are described below.
+  mean with the sign of :math:`Q`, so the half-wave estimator cannot be used
+  unchanged. Following [4]_ and [6]_, the solver starts at :math:`k = 1` for
+  the initial fit and then iterates between updating :math:`k` (combining the
+  eight-phase ratio modulo 180 degrees with the fitted :math:`Q`) and refitting
+  the Stokes parameters. All eight phases need usable beam measurements, and
+  the same floor-based phase binning caveat applies. Convergence controls and
+  iteration behavior are described below.
 
 Angle Zero of the Retarder
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The mechanical retarder zero need not coincide with the analyzer reference or
 with the sky position-angle reference. The models evaluate ``psi + zero``.
-A half-wave zero offset rotates the recovered ``q,u`` components and changes
-``theta``, while preserving ``p = hypot(q,u)`` for an ideal rotation. It therefore
-matters even for purely linear polarization. A half-wave sequence cannot
-independently determine that offset and both linear Stokes components; observe
-suitable standards to calibrate the sky-angle convention.
+A half-wave zero offset rotates the recovered ``q, u`` components and shifts
+``theta`` while preserving ``p = hypot(q, u)`` for an ideal rotation, so it
+matters even for purely linear polarization. A half-wave sequence alone cannot
+separate that offset from the linear Stokes components; observe polarized
+standards to calibrate the sky-angle convention.
 
-In the quarter-wave model, the zero also enters the circular modulation term.
-An incorrect zero can mix the inferred components. Supply a measured zero when
-available. A circularly polarized standard can help constrain a fitted zero;
-the result still needs the instrument's beam-sign and sky-angle calibration.
-Recheck calibration when the optical setup changes rather than assuming the
-same offset applies indefinitely.
+In the quarter-wave model, ``zero`` also enters the circular modulation term,
+so an inaccurate offset mixes the inferred components. In addition, shifting
+``zero`` by 90 degrees leaves :math:`\cos^2(2\psi)` and
+:math:`\sin(2\psi)\cos(2\psi)` unchanged while flipping the sign of
+:math:`-V\sin(2\psi)`. Restricting ``zero_range`` to ``(0, 90)`` breaks that
+degeneracy only if the true offset lies in that interval; if the physical
+offset lies in ``[90, 180)`` degrees, the fit converges to ``zero - 90`` with
+the opposite sign of :math:`V`. Supply a measured zero whenever available, use
+a circularly polarized standard to check the beam-sign and sky-angle
+conventions, and recalibrate whenever the optical setup changes.
 
 Polarimetry Reduction in |astropop|
 -----------------------------------
@@ -307,9 +317,11 @@ These constructor examples show the common configurations:
 
 * ``zero=value`` fixes the retarder offset in degrees; for example,
   ``zero=30.2`` uses 30.2 degrees in the model. With ``zero=None``, ``'halfwave'``
-  uses zero degrees, while ``'quarterwave'`` fits the offset together with the
-  Stokes components. ``zero_range=(0, 45)`` bounds a fitted offset to that
-  interval; the default range is ``(0, 90)`` degrees.
+  evaluates the fit at 0 degrees (and stores ``result.zero = None``), while
+  ``'quarterwave'`` fits the offset together with the Stokes components.
+  ``zero_range=(0, 45)`` bounds a fitted offset to that interval; the default
+  range is ``(0, 90)`` degrees (see the 90-degree sign symmetry for :math:`V`
+  above).
 
 * For a quarter-wave sequence with little or no circular signal, fitting both
   ``zero`` and ``k`` can be degenerate. A numerical fit does not establish that
@@ -359,31 +371,42 @@ And with errors:
 Fit uncertainties and quality selection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Beam uncertainties propagate to ``zi``. The fit uses them as relative weights
-only when **every** propagated uncertainty is positive. If any is zero or NaN,
-the entire fit is unweighted. Supply finite fluxes and uncertainties and select
-usable measurements before calling ``compute``; ``min_snr`` is currently an
-unused compatibility parameter and does not reject low-SNR points.
+Beam uncertainties propagate to ``zi`` through |QFloat| arithmetic, which
+treats the numerator :math:`F_o - k F_e` and denominator :math:`F_o + k F_e`
+as uncorrelated. That approximation is accurate for small polarization
+(:math:`|Z_i| \ll 1`), where Poisson variance is :math:`\approx 1/(F_o+F_e)`,
+but overestimates :math:`\sigma_{Z_i}` at large :math:`|Z_i|` by
+:math:`\sqrt{(1+Z_i^2)/(1-Z_i^2)}` relative to exact first-order propagation.
+The fit uses propagated ``zi`` errors as relative weights only when **every**
+value is positive; if any is zero or NaN, the entire fit is unweighted. Supply
+finite fluxes and uncertainties and filter out unusable measurements before
+calling ``compute``; ``min_snr`` is currently an unused compatibility parameter
+and does not reject low-SNR points.
 
-The fitter uses ``scipy.optimize.curve_fit`` with its default
-``absolute_sigma=False``: parameter covariance is scaled by the residual
-variance. Returned Stokes errors are square roots of its diagonal, so noiseless
-data can give almost zero fitted errors even with nonzero input errors.
-The result does not retain the off-diagonal covariance; subsequent ``p`` and
-``theta`` errors do not include correlations between fitted Stokes parameters.
-Use ``theor_sigma`` for the separate flux-SNR estimate described below.
+The fitter calls ``scipy.optimize.curve_fit`` with its default
+``absolute_sigma=False``, scaling parameter covariance by the residual
+variance. Returned Stokes errors are the square roots of the covariance
+diagonal, so noiseless synthetic data can yield near-zero fitted errors even
+when nonzero flux uncertainties are supplied. Off-diagonal covariances are not
+retained, so derived ``p`` and ``theta`` uncertainties neglect correlations
+between fitted Stokes parameters. Use ``theor_sigma`` for the separate
+flux-SNR estimate described below.
 
 `~astropop.polarimetry.StokesParameters` class
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 `~astropop.polarimetry.SLSDualBeamPolarimetry.compute` returns a
-`~astropop.polarimetry.StokesParameters` container. It stores fitted ``q,u``
-and, for quarter-wave data, ``v``, together with normalization, zero angle,
-retarder positions, modulation and total flux when available. Most numerical
-properties are |QFloat| values, carrying units and standard uncertainties.
-The container also derives linear polarization, position angle and diagnostics.
-It can be constructed directly from calibrated Stokes measurements, as the
-low-polarization example below demonstrates.
+`~astropop.polarimetry.StokesParameters` container. It stores fitted ``q, u``
+and (for quarter-wave data) ``v``, along with the normalization ``k``, zero
+angle, retarder positions, modulation ``zi``, and total flux when available.
+Most numerical properties are |QFloat| values carrying units and standard
+uncertainties, except ``k`` (always stored as a plain ``float``) and ``rms``
+(a scalar float). When ``SLSDualBeamPolarimetry('halfwave')`` is called with
+``zero=None``, ``result.zero`` is ``None``; direct
+``StokesParameters('halfwave', ...)`` construction instead defaults ``zero``
+to ``0 deg``. The container also derives linear polarization, position angle,
+and diagnostics, and can be constructed directly from calibrated Stokes
+measurements as shown below.
 
 The stored parameters are:
 
@@ -419,38 +442,43 @@ statistic. Both ``zi`` and ``psi`` must be stored in the result.
 
   print(f'Residual standard deviation: {result.rms:.4f}')
 
-A theoretical expected error based on the fluxes SNR can be also computed by `~astropop.polarimetry.StokesParameters` using `~astropop.polarimetry.StokesParameters.theor_sigma` property. It is only available if ``flux`` is stored in the class.
+A flux-SNR uncertainty estimate is available from
+`~astropop.polarimetry.StokesParameters.theor_sigma` whenever ``flux`` is
+stored on the result:
 
 .. code-block:: python
 
   print('Flux-SNR Stokes uncertainties:', result.theor_sigma)
 
 Here ``SNR`` is the quadrature sum of the per-position total-flux SNRs,
-``sqrt(sum((flux.nominal / flux.std_dev)**2))``. These estimates require meaningful
-flux uncertainties and are separate from the residual-scaled fitted errors.
-For ``halfwave`` retarders:
+``sqrt(sum((flux.nominal / flux.std_dev)**2))``. These estimates require
+meaningful flux uncertainties, assume a complete 22.5-degree cycle with
+:math:`|Z_i| \ll 1` and fixed :math:`k \approx 1` and ``zero``, and are
+separate from the residual-scaled fitted errors. For ``halfwave`` retarders,
+the exact least-squares relation is:
 
 .. math::
 
-  \sigma_P = \sigma_Q = \sigma_U = \frac{\sqrt{2}}{SNR}
+  \sigma_P = \sigma_Q = \sigma_U = \frac{\sqrt{2}}{\mathrm{SNR}}
 
-and for ``quarterwave`` retarders it is:
-
-.. math::
-
-  \sigma_Q = \frac{1}{\sqrt{0.396} \cdot SNR}
+For ``quarterwave`` retarders, the current implementation computes:
 
 .. math::
 
-  \sigma_U = \frac{1}{\sqrt{0.1464} \cdot SNR}
+  \sigma_Q = \frac{1}{\sqrt{0.396}\,\mathrm{SNR}}, \qquad
+  \sigma_U = \frac{1}{\sqrt{0.1464}\,\mathrm{SNR}}, \qquad
+  \sigma_V = \frac{1}{\sqrt{0.4571}\,\mathrm{SNR}}, \qquad
+  \sigma_P = \frac{\sqrt{Q^2 \sigma_Q^2 + U^2 \sigma_U^2}}{P}
 
-.. math::
-
-  \sigma_V = \frac{1}{\sqrt{0.4571} \cdot SNR}
-
-.. math::
-
-  \sigma_P = \frac{\sqrt{Q^2 \cdot \sigma_Q^2 + U^2\sigma_U^2}}{P}
+Note that the quarter-wave weights ``0.396``, ``0.1464``, and ``0.4571`` are
+heuristic values rather than the exact orthogonal least-squares Fisher weights
+(:math:`3/8 = 0.375`, :math:`1/8 = 0.125`, and :math:`1/2 = 0.500`), so they
+underestimate the exact fixed-:math:`k` theoretical :math:`\sigma_Q` by 2.7%
+and :math:`\sigma_U` by 7.6%, and overestimate :math:`\sigma_V` by 4.6%. If
+:math:`k` is also fitted from the data, absorbing the DC term :math:`Q/2`
+increases the true :math:`\sigma_Q` to :math:`2\sqrt{2}/\mathrm{SNR}`. In
+addition, :math:`\sigma_P` divides by :math:`P` and returns NaN when
+:math:`P = 0`.
 
 The `~astropop.polarimetry.StokesParameters.model` property returns a callable
 with the fitted parameters fixed. Its argument is the retarder position
@@ -501,12 +529,17 @@ component errors::
     q=+0.000, u=+0.001: theta=45.0 +/- 57.2 deg
     q=-0.001, u=+0.000: theta=90.0 +/- 57.2 deg
 
-``theta.uncertainty`` uses the approximation ``28.6 * p.uncertainty / p.nominal``
-in degrees. It is undefined at zero linear polarization and should not be
-interpreted as a calibrated confidence interval at low signal-to-noise.
-The nonnegative ``p = hypot(q,u)`` also has positive noise bias; Astropop does
-not apply a debiasing estimator. For inference in that regime, use an appropriate
-polarization likelihood and interval method; see the statistical
+``theta.uncertainty`` uses the high-SNR isotropic approximation
+``28.6 * p.uncertainty / p.nominal`` in degrees (approximating
+:math:`90^\circ / \pi \approx 28.65^\circ`). It is undefined at zero linear
+polarization, assumes :math:`\sigma_Q \approx \sigma_U` (so for quarter-wave
+measurements where :math:`\sigma_U \approx \sqrt{3}\,\sigma_Q`, it can under-
+or overestimate :math:`\sigma_\theta` by up to :math:`\sqrt{3}` depending on
+:math:`\theta`, even at high SNR), and should not be interpreted as a
+calibrated confidence interval at low signal-to-noise.
+The nonnegative ``p = hypot(q, u)`` also has positive noise bias; Astropop does
+not apply a debiasing estimator. For inference in that regime, use an
+appropriate polarization likelihood and interval method; see the statistical
 analysis of `polarization fraction and angle estimators
 <https://www.aanda.org/articles/aa/full_html/2015/02/aa24451-14/aa24451-14.html>`_
 [7]_.
@@ -640,34 +673,34 @@ References
    of the Interstellar Medium, ASP Conference Series, 97, 118,
    :bibcode:`1996ASPC...97..118M`.
 
-.. [2] Rodrigues, C. V., Taylor, K., Jablonski, F. J., et al. (2012), "SPARC4:
-   Simultaneous Polarimeter and Rapid Camera in 4 Bands", AIP Conference
-   Proceedings, 1429, 252-255, :doi:`10.1063/1.3701936`,
+.. [2] Rodrigues, C. V., Jablonski, F. J., Taylor, K., et al. (2012), "SPARC4:
+   A simultaneous polarimeter and rapid camera in 4 bands", AIP Conference
+   Proceedings, 1429, 252-255, :doi:`10.1063/1.3701935`,
    :bibcode:`2012AIPC.1429..252R`.
 
-.. [3] Wiersema, K., Covino, S., Toma, K., et al. (2023), "ike: a precise data
-   reduction pipeline for imaging polarimetry", RAS Techniques and Instruments,
-   2(1), 106-119, :doi:`10.1093/rasti/rzad005`,
+.. [3] Wiersema, K., Starling, R. L. C., Campagnolo, J. C. N., Thanki, D., &
+   McErlean, R. (2023), "LE2Pol: the Leicester dual-beam imaging polarimeter",
+   RAS Techniques and Instruments, 2(1), 106-113, :doi:`10.1093/rasti/rzad005`,
    :bibcode:`2023RASTI...2..106W`.
 
 .. [4] Rodrigues, C. V., Cieslinski, D., & Steiner, J. E. (1998), "Polarimetry
-   of magnetic cataclysmic variables", Astronomy & Astrophysics, 335, 979-989,
-   :bibcode:`1998A&A...335..979R`.
+   and spectroscopy of the polar RX J1141.3-6410", Astronomy & Astrophysics,
+   335, 979-984, :bibcode:`1998A&A...335..979R`.
 
-.. [5] Campagnolo, J. C. N., et al. (2019), "Astropop: Astronomical Polarimetry
+.. [5] Campagnolo, J. C. N. (2019), "ASTROPOP: the ASTROnomical POlarimetry
    and Photometry Pipeline", Publications of the Astronomical Society of the
    Pacific, 131(996), 024501, :doi:`10.1088/1538-3873/aaecc2`,
    :bibcode:`2019PASP..131b4501C`.
 
-.. [6] Lima, I. J., Rodrigues, C. V., Lopes, C. E. F., et al. (2021), "Optical
-   Circular Polarimetry of Magnetic Cataclysmic Variables", The Astronomical
+.. [6] Lima, I. J., Rodrigues, C. V., Ferreira Lopes, C. E., et al. (2021),
+   "Search for Magnetic Accretion in SW Sextantis Systems", The Astronomical
    Journal, 161(5), 225, :doi:`10.3847/1538-3881/abe713`,
    :bibcode:`2021AJ....161..225L`.
 
 .. [7] Montier, L., Plaszczynski, S., Levrier, F., et al. (2015),
-   "Polarization fraction and angle measurements: classical and Bayesian
-   estimators", Astronomy & Astrophysics, 574, A135,
-   :doi:`10.1051/0004-6361/201322271`, :bibcode:`2015A&A...574A.135M`.
+   "Polarization measurements analysis. II. Best estimators of polarization
+   fraction and angle", Astronomy & Astrophysics, 574, A136,
+   :doi:`10.1051/0004-6361/201424451`, :bibcode:`2015A&A...574A.136M`.
 
 
 

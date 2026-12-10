@@ -55,15 +55,16 @@ optional: registration computes its own transforms.
 The ``CrossCorrelationRegister`` and ``AsterismRegister`` classes
 -----------------------------------------------------------------
 
-``algorithm='cross-correlation'`` is the default. It compares the image pixels
-using phase cross-correlation and estimates translation only. Increase
-``upsample_factor`` for subpixel sampling of the correlation peak; for example,
-10 gives a sampling interval of one tenth of a pixel. This interval is not a
-guarantee of measurement accuracy. The implementation delegates to
-`scikit-image phase cross-correlation
+``algorithm='cross-correlation'`` is the default. It estimates translation
+only using `scikit-image phase cross-correlation
 <https://scikit-image.org/docs/stable/api/skimage.registration.html#skimage.registration.phase_cross_correlation>`_
-[1]_;
-its Fourier sampling assumptions and ambiguity for periodic images still apply:
+[1]_. On ``scikit-image >= 0.19``, Astropop forces ``normalization=None``
+(unnormalized FFT cross-correlation rather than phase-normalized correlation),
+which is usually better suited to noisy astronomical images. Increase
+``upsample_factor`` for subpixel sampling of the correlation peak; for example,
+10 gives a sampling interval of one tenth of a pixel (though finer sampling
+does not by itself guarantee higher accuracy). Fourier sampling assumptions and
+ambiguity for periodic images still apply:
 
 
 .. code-block:: python
@@ -195,8 +196,10 @@ image, even when registration uses a window.
 
 ``clip_output=True`` trims all output frames using the measured translations.
 This cropping does not account for rotation or scale, so it is not a guarantee
-of a fully valid common footprint for asterism matching. Check output masks
-when selecting pixels for further analysis.
+of a fully valid common footprint for asterism matching. In addition, the
+current clipping helper swaps height and width on non-square images when shifts
+are non-positive; verify output shapes and masks when cropping non-square
+frames.
 
 Both algorithms currently ignore input masks when estimating the transform.
 A window excludes pixels outside its rectangle, but masked pixels inside it

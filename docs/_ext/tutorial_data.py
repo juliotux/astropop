@@ -155,7 +155,7 @@ def build_bundle(folder: Path) -> Path:
     for name in helpers:
         shutil.copyfile(Path(__file__).with_name(name), folder / name)
     (folder / 'README.txt').write_text(
-        'Install astropop with its docs extra, then open notebooks/ in Jupyter.\n'
+        'Install astropop[all] together with jupyterlab and ipykernel, then open notebooks/ in Jupyter.\n'
         'Run from this extracted bundle; notebook setup locates data/ automatically.\n'
         'Each numbered notebook is independent, using data/reference if earlier products\n'
         'are absent. Running in order uses your preceding products in reduced/.\n'
@@ -184,7 +184,7 @@ def setup(app: Sphinx) -> dict[str, bool]:
     from sphinx.util.docutils import SphinxDirective
 
     class TutorialData(SphinxDirective):
-        """Link the archive generated for both tutorial pages."""
+        """Link the shared tutorial archive generated for the offline workflows."""
 
         def run(self) -> list[nodes.Node]:
             """Return a standard Sphinx download link with build-relative storage."""

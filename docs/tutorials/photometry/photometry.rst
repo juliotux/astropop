@@ -16,7 +16,7 @@ Load the image
 For a standalone run, extract the archive and use its
 ``data/reference/combined.fits``. If you completed the CCD reduction, use your
 own ``reduced/combined.fits`` instead. The reference image was produced with the
-same calibration, registration and combination steps. See :doc:`../index` for
+same calibration, registration and combination steps. See :doc:`../../getting_started/examples` for
 configuration and rerun policy.
 
 .. code-block:: python

@@ -147,10 +147,10 @@ Match detections measured from an image
 ---------------------------------------
 
 Apply the same matching interface to measured image positions. This section
-uses the :doc:`shared tutorial archive <../index>`: the reference image has a WCS
+uses the :doc:`shared tutorial archive <../../getting_started/examples>`: the reference image has a WCS
 fitted in :doc:`astrometric_calibration`, and ``standards.ecsv`` supplies local
 reference positions and magnitudes. Keep optional arrays enabled before loading
-frames as described in :doc:`../index`. Detection and matching remain separate
+frames as described in :doc:`../../getting_started/examples`. Detection and matching remain separate
 steps; a WCS is required to convert image centroids into sky coordinates.
 
 Run from the extracted archive root:

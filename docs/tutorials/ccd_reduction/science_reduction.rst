@@ -12,7 +12,7 @@ deep photometry, while individual frames retain time variability.
 Use the raw science exposures and the bias/flat masters from the preceding
 stages, or their reference equivalents. Save corrected exposures and the
 registered stack in ``reduced``.
-See :doc:`../index` for archive layout, configuration and rerun policy.
+See :doc:`../../getting_started/examples` for archive layout, configuration, and rerun policy.
 Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path

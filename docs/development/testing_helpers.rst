@@ -1,5 +1,3 @@
-.. include:: ../references.txt
-
 Testing helpers
 ===============
 
@@ -56,9 +54,12 @@ Exceptions, warnings, and paths
 
 ``assert_raises``, ``assert_raises_regex``, ``assert_warns``, and
 ``assert_not_warnings`` wrap NumPy's corresponding testing context managers.
-Pass an explicit expected exception or warning class to the context manager
-and put the operation being checked inside its block. Unexpected exceptions
-propagate instead of being treated as a successful check.
+For ``assert_raises``, ``assert_raises_regex``, and ``assert_warns``, pass the
+expected exception or warning class to the context manager and place the
+checked operation inside its block. ``assert_not_warnings()`` does **not** take
+a warning class: use it with no arguments as a context manager (or pass a
+callable and its arguments) to require warning-free execution. Unexpected
+exceptions propagate instead of being treated as a successful check.
 
 ``assert_path_exists`` and ``assert_path_not_exists`` check filesystem paths.
 Create disposable fixtures in a test-specific temporary directory rather than

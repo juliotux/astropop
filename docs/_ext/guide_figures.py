@@ -12,19 +12,10 @@ if TYPE_CHECKING:
     from astropop.polarimetry import StokesParameters
 
 
-def plot_polarimetry(psi: np.ndarray | None = None,
-                     result: StokesParameters | None = None) -> Figure:
+def plot_polarimetry(psi: np.ndarray, result: StokesParameters) -> Figure:
     """Plot the supplied retarder modulation and fitted residuals."""
     from astropy import units as u
-    from astropop.polarimetry import SLSDualBeamPolarimetry
 
-    if psi is None or result is None:
-        psi = np.arange(8) * 22.5
-        z = 0.03 * np.cos(np.deg2rad(4 * psi)) - 0.02 * np.sin(np.deg2rad(4 * psi))
-        ordinary = 10000 * (1 + z) / 2
-        extraordinary = 10000 * (1 - z) / 2
-        result = SLSDualBeamPolarimetry('halfwave', k=1., zero=0.).compute(
-            psi, ordinary, extraordinary, np.sqrt(ordinary), np.sqrt(extraordinary))
     stop = max(180., 90 * np.ceil(np.max(psi) / 90))
     angles = np.linspace(0, stop, 601)
     kind = 'Half-wave' if result.retarder == 'halfwave' else 'Quarter-wave'

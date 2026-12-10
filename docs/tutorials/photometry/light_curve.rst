@@ -11,7 +11,7 @@ one variable target, three comparison stars and small pointing shifts.
 
 Use the separate exposures in ``data/time_series/raw`` and the bias/flat
 masters. This stage writes individual measurements and a differential light curve.
-See :doc:`../index` for archive layout, configuration and rerun policy.
+See :doc:`../../getting_started/examples` for archive layout, configuration, and rerun policy.
 Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path
@@ -126,19 +126,29 @@ work requiring BJD in TDB, the correction also needs the observatory location
 and target sky position; changing a column name or time scale alone does not
 apply the light-travel correction.
 
-The input noise estimate uses the header's read noise and assumes this dataset's
-gain of one electron per ADU. For another gain, convert the Poisson and read
-noise terms to the image's units before combining them. Fixed apertures are
-suitable here because the simulated PSF width is constant. On observations,
-inspect widths and centering across the sequence, especially near bad pixels
-or when seeing changes.
+Note that the per-pixel ``frame.uncertainty`` attached during calibration is
+carried on each ``FrameData`` for frame-level diagnostics, but
+``aperture_photometry`` does **not** read ``frame.uncertainty``: it computes
+its own pixel errors from ``bkg_error=rms`` and ``frame.data / gain`` prior to
+annulus subtraction (using ``gain=1.`` for this dataset's 1 electron/ADU
+camera, and carrying the pre-annulus sky-variance double-counting caveat
+described in :doc:`photometry` and :doc:`../../modules/photometry/index`).
+For another detector gain, convert the calibrated pixels and background RMS to
+electrons first and pass ``gain=1.``. Fixed apertures are suitable here because
+the simulated PSF width is constant; on real observations, inspect widths and
+centering across the sequence, especially near bad pixels or when seeing
+changes.
 
 Normalize a comparison ensemble
 --------------------------------
 
 Normalize each comparison star by its own median flux, then average those
-relative curves. Divide the target's relative flux by that ensemble. Propagate
-independent per-exposure measurement errors through the division::
+relative curves. Divide the target's relative flux by that ensemble and
+propagate independent per-exposure measurement errors through the division.
+(Normalizing ``target`` by its median before dividing out ``ensemble`` keeps
+``target_relative`` on the same plot scale as ``ensemble``; on observations
+where transparency trends correlate strongly with target brightness, divide
+``flux[:, 0] / ensemble`` first and normalize the resulting ratio afterward.)::
 
     >>> flux, error = fluxes[usable], errors[usable]
 

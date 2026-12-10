@@ -10,15 +10,19 @@ Managed paths
 -------------
 
 ``BaseTempDir`` is the shared manager rooted at ``CACHE_DIR``, beneath Astropy's
-cache directory. A ``TempDir`` with a relative name is placed beneath its
-parent (or BaseTempDir). An absolute name creates a managed top-level directory.
-A ``TempFile`` name must be a basename; use a parent directory to choose its
-location. Creating a TempFile manager does not open or populate the file.
+cache directory. A ``TempDir`` with a relative basename (no path separators) is
+placed beneath its parent (or ``BaseTempDir``); an absolute path creates a
+managed top-level directory. A ``TempFile`` name must also be a basename; use a
+parent directory to choose its location. Creating a ``TempFile`` manager does
+not open or populate the file.
 
 Use a dedicated directory, never an existing directory containing observations
-or unrelated files: deleting a removable TempDir recursively removes its
-contents, including unmanaged files. The context managers request deletion on
-exit, including exception paths::
+or unrelated files: deleting a removable ``TempDir`` recursively removes its
+contents, including unmanaged files. ``TempDir`` and ``TempFile`` context
+managers request deletion on exit, including exception paths. Note that
+``TempFile.__exit__`` and ``TempFile.close()`` currently require ``open()`` to
+have been called at least once (exiting a ``with TempFile(...)`` block without
+calling ``open()`` raises ``AttributeError``)::
 
     >>> from tempfile import TemporaryDirectory
     >>> from pathlib import Path

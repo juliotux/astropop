@@ -26,10 +26,11 @@ and ``'median'`` selects a median. ``rms_method='std'`` uses standard deviation;
 ``'mad_std'`` uses Gaussian-scaled median absolute deviation. ``sigma_clip``
 controls clipping within the meshes.
 
-With ``global_bkg=True`` (default), the function returns the medians of the
-background and RMS maps as two scalars. With ``global_bkg=False``, it returns
-the two maps. Background and RMS use the input pixel scale; RMS is a standard
-deviation, not a variance. The
+With ``global_bkg=True`` (default), the function returns the medians of
+Photutils' low-resolution background and RMS meshes (``background_median`` and
+``background_rms_median``) as two scalars. With ``global_bkg=False``, it
+returns the two interpolated full-resolution maps. Background and RMS use the
+input pixel scale; RMS is a standard deviation, not a variance. The
 `Photutils background description
 <https://photutils.readthedocs.io/en/stable/user_guide/background.html>`_
 explains mesh estimation and the importance of excluding source contamination.
@@ -111,13 +112,13 @@ star without imposing a Gaussian detection kernel::
 Combined detection with ``starfind``
 ------------------------------------
 
-``starfind`` first uses segmentation to find candidates and a representative
-width, refines that width with Gaussian profile fits, then calls ``daofind``
-with a kernel FWHM of 1.5 times the refined width. Its output follows the DAO
-table schema; segmentation-only columns are not retained. The refined width
-is stored in ``table.meta['astropop fwhm']``. The current implementation
-re-estimates the width rather than using the supplied ``fwhm`` argument as a
-fixed kernel size::
+``starfind`` first runs ``segfind`` to locate candidates and estimate a
+representative width, refines that width with Gaussian profile fits, and then
+calls ``daofind`` with a kernel FWHM of 1.5 times the refined width. Its output
+follows the DAO table schema; segmentation-only columns are not retained. The
+refined width is stored in ``table.meta['astropop fwhm']``. The ``fwhm``
+parameter in ``starfind``'s signature is currently ignored because the width is
+always estimated from the segmentation pass::
 
     >>> refined = starfind(image, threshold=5, background=sky, noise=noise)
 
@@ -153,9 +154,12 @@ can give unrepresentative widths.
 When no sources are detected
 -----------------------------
 
-The wrappers do not share an empty-table return convention. ``segfind`` and
-``starfind`` raise ``ValueError('No sources found')`` after Photutils emits a
-``NoDetectionsWarning``. A blank field illustrates the segmentation case::
+The wrappers do not share an empty-table return convention. ``segfind`` raises
+``ValueError('No sources found')`` after Photutils emits a
+``NoDetectionsWarning``. ``starfind`` raises the same ``ValueError`` when its
+initial segmentation pass finds no candidates, or ``TypeError`` if segmentation
+finds candidates that are all subsequently rejected by ``daofind``. A blank
+field illustrates the segmentation case::
 
     >>> from astropop.photometry import segfind
 
@@ -181,9 +185,12 @@ No detected source does not imply zero measured flux at a known position.
 Aperture measurement with ``aperture_photometry``
 -------------------------------------------------
 
-Use a numerical ``r`` for a fixed circular radius. ``r='auto'`` estimates
-``0.6371 * median Gaussian FWHM``. ``r_ann=(inner, outer)`` measures a local
-sky annulus, ``'auto'`` chooses ``(4*r, 6*r)``, and ``None`` disables local sky
+Use a numerical ``r`` for a fixed circular radius. ``r='auto'`` sets
+``r = 0.6371 * median Gaussian FWHM`` (computed via ``median_fwhm`` with
+``box_size`` and its default lower clamp ``min_fwhm=3.0``; note this factor is
+slightly smaller than the exact background-limited Gaussian optimum
+:math:`0.6732\,\mathrm{FWHM}`). ``r_ann=(inner, outer)`` measures a local sky
+annulus, ``'auto'`` chooses ``(4*r, 6*r)``, and ``None`` disables local sky
 subtraction. In this example the image still contains sky, which the annulus
 estimates and subtracts during measurement::
 
@@ -284,10 +291,13 @@ for the underlying aperture/sky calculation.
 Keep the gain and error scale explicit
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The wrapper's ``gain`` both divides input pixels and becomes Photutils'
-effective gain. It is therefore not a drop-in replacement for a detector gain
-argument that leaves ADU values unchanged. One explicit route for a single
-exposure is to convert bias-subtracted ADU data and its background RMS to
+The wrapper's ``gain`` divides input pixels before measurement **and** is
+passed as Photutils' ``effective_gain``. For an ADU image with gain
+:math:`G` (in :math:`e^-/\mathrm{ADU}`), dividing both the signal and the
+Poisson noise by :math:`G` leaves the Poisson SNR equal to :math:`\sqrt{D}`
+rather than the true electron-counting SNR :math:`\sqrt{G D}` (off by
+:math:`\sqrt{G}`). It is therefore not a drop-in detector gain argument for ADU
+data. Instead, convert bias-subtracted ADU data and its background RMS to
 electrons first, then measure with ``gain=1``. For a detector gain of two
 electrons per ADU, the example's background-subtracted flux doubles::
 
@@ -325,8 +335,10 @@ Recentering an aperture
 
 Recentering is disabled by default (``recenter_limit=None``). With a numerical
 limit, ``recenter_method='com'`` uses a center of mass, ``'gaussian'`` fits a
-Gaussian, and ``'quadratic'`` fits a quadratic centroid. The output records
-both the original positions and adopted ``x``/``y`` positions.
+Gaussian, and ``'quadratic'`` fits a quadratic centroid. Recentering runs on
+the un-background-subtracted cutout, so a bright sky can bias ``'com'`` toward
+the initial coordinate. The output records both the original positions and
+adopted ``x``/``y`` positions.
 
 Compare those coordinates and inspect the flag before trusting a shifted
 aperture. This candidate starts one pixel off the star; allowing only 0.1 pixel
@@ -436,7 +448,9 @@ Reference/API
 .. py:attribute:: astropop.photometry.aperture.PhotometryFlags.dtype
     :value: numpy.uint16
 
-    Unsigned 16-bit storage type used for photometry flags.
+    Unsigned 16-bit storage type defined for photometry flags (note that
+    ``aperture_photometry`` currently allocates its output ``flags`` column
+    with ``numpy.int16``).
 
 
 References

@@ -140,7 +140,8 @@ Units and Conversion
 
 ``to(unit)`` and ``<< unit`` return a converted QFloat, scaling both nominal
 values and uncertainties. Compatible units are converted automatically during
-arithmetic. Incompatible conversion raises Astropy ``UnitConversionError``::
+addition, subtraction, multiplication, and division. Incompatible conversion
+raises Astropy ``UnitConversionError``::
 
     >>> distance = QFloat(1000, 0.01, 'm')
     >>> kilometers = distance.to('km')
@@ -175,7 +176,10 @@ Supported Math Operations
 
 The operators ``+``, ``-``, ``*``, ``/``, ``//``, ``%`` and ``**`` are supported;
 matrix multiplication is not. Addition and subtraction require compatible
-units; multiplication and division form the resulting unit::
+units; multiplication and division form the resulting unit. Note that ``//``
+and ``%`` operate on raw numerical values without converting units (``//``
+forms the quotient unit with zero propagated error, and ``%`` keeps the first
+operand's unit), and ``**`` requires a dimensionless scalar exponent::
 
     >>> first = QFloat(1, 0.1, 'm')
     >>> second = QFloat(200, 10, 'cm')
@@ -535,10 +539,13 @@ Universal functions
 
 ``abs`` aliases ``absolute``; ``mod`` aliases ``remainder``; ``true_divide``
 aliases ``divide``. Predicate/sign ufuncs such as ``isfinite`` and ``sign``
-inspect nominal values and return ordinary NumPy results. They do not test the
+inspect nominal values and return ordinary NumPy results without testing the
 uncertainty array. ``floor``, ``ceil`` and ``trunc`` return QFloat and round
 its uncertainty to zero decimal places. ``arctan2(y, x)`` accepts compatible
 units and returns radians, unlike the dimensionless-input inverse functions.
+Note that ``np.square(q)`` currently evaluates ``q * q`` as two independent
+operands (yielding :math:`\sqrt{2}\,|x|\sigma_x`), whereas ``q ** 2`` and
+``np.power(q, 2)`` apply the univariate derivative :math:`2|x|\sigma_x`.
 
 
 .. currentmodule:: None

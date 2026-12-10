@@ -55,17 +55,9 @@ Currently available catalogs are:
 
   .. catalog-help:: apass9
 
-- ``vizier.denis``
-
-  .. catalog-help:: denis
-
 - ``vizier.gsc242``
 
   .. catalog-help:: gsc242
-
-- ``vizier.hip``
-
-  .. catalog-help:: hip
 
 - ``vizier.skymapper``
 
@@ -95,6 +87,13 @@ Currently available catalogs are:
 
   .. catalog-help:: wise
 
+.. note::
+
+    The packaged ``denis.yml`` and ``hip.yml`` files are currently incomplete
+    metadata stubs (missing ``columns``, ``coordinates``, ``ids``, and
+    photometry mappings) and raise ``KeyError`` if instantiated. Define a full
+    custom YAML configuration as shown below if you need DENIS or Hipparcos.
+
 
 Configure a New Catalog
 -----------------------
@@ -111,9 +110,9 @@ identifier, requested columns, coordinates, magnitudes, epoch and source IDs:
     description: "UCAC4 Catalogue (Zacharias+, 2012)"
     # bibcode string reference
     bibcode: "2012yCat.1322....0Z"
-    # list of columns to be downloaded in the query. Use '**' for all columns
-    # Photometric columns will be added later based on selected
-    # photometric bands.
+    # list of columns to be downloaded in the query. Use '**' for all columns.
+    # Photometric columns for all configured available_filters are appended
+    # automatically from the magnitudes mapping below.
     columns: ['+_r', 'UCAC4', 'RAJ2000', 'DEJ2000', 'pmRA', 'pmDE', 'EpRA']
 
     # dictionary of available photometric bands and their descriptions

@@ -169,10 +169,11 @@ first occurrence. ``'no_merge'`` returns an empty header::
     Exposure retained: False
 
 By default, operands remain unchanged. ``inplace=True`` updates and returns the
-first operand when it is FrameData; otherwise a new FrameData is returned.
-The updated frame receives the result's data, unit, uncertainty, flags, and
-merged header. Skipping propagation therefore clears an in-place result's old
-uncertainty. Arithmetic does not propagate WCS to a new result.
+first operand when it is a |FrameData|; otherwise a new |FrameData| is
+returned. The updated frame receives the result's data, unit, uncertainty,
+flags, and merged header, so disabling uncertainty propagation also clears an
+in-place result's previous uncertainty. Arithmetic does not preserve WCS and
+clears any existing WCS even when ``inplace=True``.
 
 The ``ImArith`` class
 ---------------------

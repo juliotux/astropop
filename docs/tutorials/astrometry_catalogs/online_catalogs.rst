@@ -47,11 +47,15 @@ footprint rather than only its center pixel:
     print('Requested filters:', catalog.filters)
     print(catalog.table()[:5])
 
-Inspect the actual count and columns before accessing a row. An empty result
-differs from a failed request; keep timeout or service errors visible. The
-shared ``table()`` contains normalized IDs, coordinates and magnitudes.
-``query_table`` retains the service-specific auxiliary columns. Check survey
-quality, missing photometry and completeness before choosing standards.
+Inspect the returned row count and columns before accessing a row. Keep
+timeout or service errors visible rather than silently swallowing them; note
+also that ``VizierSourcesCatalog`` and ``GaiaDR3SourcesCatalog`` currently
+raise ``RuntimeError`` when a query cone returns no matching tables or rows,
+so callers cannot rely on ``len(catalog) == 0`` for an empty cone without
+catching that exception and checking the search region. The shared ``table()``
+contains normalized IDs, coordinates, and magnitudes, while ``query_table``
+retains service-specific auxiliary columns. Check survey quality, missing
+photometry, and completeness before choosing standards.
 
 Save the query and its provenance
 ---------------------------------
@@ -138,6 +142,7 @@ the intended bands explicitly, then inspect the references for each measurement:
 
 .. code-block:: python
 
+    from astropy.coordinates import SkyCoord
     from astropop.catalogs.simbad import SimbadSourcesCatalog, simbad_query_id
 
     sirius = SkyCoord(ra=101.28715, dec=-16.71612, unit='deg')

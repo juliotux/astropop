@@ -11,7 +11,7 @@ a single scalar subtraction would not remove that structure.
 
 Use the bias exposures in ``data/raw``. This stage writes
 ``reduced/master_bias.fits``; see :doc:`index` for the dataset assumptions.
-See :doc:`../index` for archive layout, configuration and rerun policy.
+See :doc:`../../getting_started/examples` for archive layout, configuration, and rerun policy.
 Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path

@@ -11,7 +11,7 @@ out of the fit. This example fits only a zero point, not color or extinction.
 
 Use the solved image and instrumental measurements from the preceding
 stages, or a complete reference pair. Save calibrated magnitudes in ``reduced``.
-See :doc:`../index` for archive layout, configuration and rerun policy.
+See :doc:`../../getting_started/examples` for archive layout, configuration, and rerun policy.
 Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path

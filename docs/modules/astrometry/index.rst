@@ -168,13 +168,16 @@ your own calibrated FITS image and installed indexes:
 
     print('Matched stars:', len(solution.correspondences))
 
-Numbers supplied for ``'ra'``, ``'dec'`` and ``'radius'`` are in degrees.
-Unitless sexagesimal RA strings are interpreted as hour angles; declination
-strings use degrees. Use explicit units to avoid ambiguous numeric strings:
-``'ra': '08h50m00s'`` and ``'dec': '+11d49m48s'`` describe the same center as
-above. A ``'center'`` SkyCoord is another alternative, but cannot be combined
-with ``'ra'`` or ``'dec'``. Both RA and Dec must be supplied to constrain the
-center; specifying only one leaves the center search blind.
+Decimal numbers supplied for ``'ra'``, ``'dec'``, and ``'radius'`` are
+interpreted in degrees. Pass ``'radius'`` as a ``float`` (not an ``int``), an
+``Angle``, or a unit-bearing string such as ``'1 deg'``. For ``'ra'`` and
+``'dec'``, pass decimal numbers or strings rather than ``Angle`` objects
+directly; unitless sexagesimal RA strings are interpreted as hour angles,
+while declination strings use degrees. Use explicit units to avoid ambiguous
+strings: ``'ra': '08h50m00s'`` and ``'dec': '+11d49m48s'`` describe the same
+center as above. A ``'center'`` |SkyCoord| is another alternative, but cannot
+be combined with ``'ra'`` or ``'dec'``. Both RA and Dec must be supplied to
+constrain the center; specifying only one leaves the center search blind.
 
 The default temporary solver directory is removed after success and handled
 solver failures. ``keep_files=True`` retains it for diagnosis. An explicit

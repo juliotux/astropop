@@ -11,7 +11,7 @@ select calibrations from their filenames alone on a real observing run.
 
 Extract the shared archive and start with ``data/raw``. This first stage
 inspects the raw exposures and saves their selection in ``reduced``.
-See :doc:`../index` for archive layout, configuration and rerun policy.
+See :doc:`../../getting_started/examples` for archive layout, configuration, and rerun policy.
 Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path

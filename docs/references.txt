@@ -5,34 +5,11 @@
 .. |FitsFileGroup| replace:: `~astropop.file_collection.FitsFileGroup`
 .. |imarith| replace:: `~astropop.image.imarith.imarith`
 .. |imcombine| replace:: `~astropop.image.imcombine.imcombine`
-.. |ImCombiner| replace:: `~astropop.image.imcombine.ImCombiner`
-.. |MemMapArray| replace:: `~numpy.memmap`
 .. |QFloat| replace:: `~astropop.math.physical.QFloat`
 .. |run_command| replace:: `~astropop.py_utils.run_command`
 .. |SourcesCatalog| replace:: `~astropop.catalogs.SourcesCatalog`
 
-.. |astropy| replace:: `Astropy <https://docs.astropy.org/en/stable/>`__
 .. |CCDData| replace:: `~astropy.nddata.ccddata.CCDData`
-.. |dimensionless_angles| replace:: `~astropy.units.dimensionless_angles`
-.. |dimensionless_unscaled| replace:: ``astropy.units.dimensionless_unscaled``
-.. |HDUList| replace:: `~astropy.io.fits.HDUList`
-.. |Header| replace:: `~astropy.io.fits.Header`
-.. |ImageHDU| replace:: `~astropy.io.fits.ImageHDU`
 .. |Quantity| replace:: `~astropy.units.Quantity`
 .. |SkyCoord| replace:: `~astropy.coordinates.SkyCoord`
-.. |Table| replace:: `~astropy.table.Table`
-.. |Unit| replace:: `~astropy.units.Unit`
-.. |UnitsError| replace:: `~astropy.units.UnitsError`
 .. |WCS| replace:: `~astropy.wcs.WCS`
-
-.. |astroquery| replace:: `Astroquery <https://astroquery.readthedocs.io/en/latest/>`__
-
-.. |uncertainties| replace:: :mod:`uncertainties`
-
-.. |numpy| replace:: :mod:`numpy`
-.. |dtype| replace:: `~numpy.dtype`
-.. |memmap| replace:: `~numpy.memmap`
-.. |ndarray| replace:: `~numpy.ndarray`
-.. |ufunc| replace:: `~numpy.ufunc`
-
-.. _astrometry.net: https://astrometry.net

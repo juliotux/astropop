@@ -29,14 +29,15 @@ PSF photometry or an automatic end-to-end reduction for every instrument.
 Support and Community
 ^^^^^^^^^^^^^^^^^^^^^
 
-We have a community of people using astropop to perform data reduction. Also, we use this community to offer support for astropop users. Join the community at `astropop-users Google-Groups <https://groups.google.com/g/astropop-users>`_
+Questions, discussions, and user support are hosted on the
+`astropop-users Google Group <https://groups.google.com/g/astropop-users>`_.
 
 Dependencies
 ^^^^^^^^^^^^
 
 Astropop requires Python 3.11 or newer. Required Python packages are declared
 in ``pyproject.toml`` and installed automatically by pip. The current checkout
-requires NumPy >= 2.0, Astropy >= 6.1.4, SciPy >= 1.13, and Photutils >= 3.0,
+requires NumPy >= 2.0, Astropy >= 7.0, SciPy >= 1.13, and Photutils >= 3.0,
 along with the other dependencies listed in that metadata. Matplotlib is an
 optional plotting dependency, available through ``astropop[all]``.
 
@@ -92,22 +93,22 @@ Citing
 An article was published in `Publications of the Astronomical Society of the Pacific, vol.131, n.996, pp.024501 <https://iopscience.iop.org/article/10.1088/1538-3873/aaecc2>`_,
 which is the main reference to this work. If you do not have access to PASP, the preprint was uploaded to `arXiv:1811.01408 <https://arxiv.org/abs/1811.01408>`_.
 
-Also, for latex citation, you can use the following BibTex:
+Also, for LaTeX citations, you can use the following BibTeX entry:
 
-.. code-block::
+.. code-block:: bibtex
 
-    @article{Campagnolo_2018,
-    	doi = {10.1088/1538-3873/aaecc2},
-	    url = {https://doi.org/10.1088%2F1538-3873%2Faaecc2},
-	    year = 2018,
-	    month = {dec},
-	    publisher = {{IOP} Publishing},
-	    volume = {131},
-	    number = {996},
-	    pages = {024501},
-	    author = {Julio Cesar Neves Campagnolo},
-	    title = {{ASTROPOP}: the {ASTROnomical} {POlarimetry} and Photometry Pipeline},
-	    journal = {Publications of the Astronomical Society of the Pacific},
+    @article{Campagnolo_2019,
+        doi = {10.1088/1538-3873/aaecc2},
+        url = {https://doi.org/10.1088/1538-3873/aaecc2},
+        year = 2019,
+        month = {feb},
+        publisher = {{IOP} Publishing},
+        volume = {131},
+        number = {996},
+        pages = {024501},
+        author = {Julio Cesar Neves Campagnolo},
+        title = {{ASTROPOP}: the {ASTROnomical} {POlarimetry} and Photometry Pipeline},
+        journal = {Publications of the Astronomical Society of the Pacific},
     }
 
 Documentation
@@ -127,12 +128,8 @@ The user guides and API reference can be found at `astropop.readthedocs.io <http
     :target: https://astropop.readthedocs.io/en/latest/?badge=latest
     :alt: Astropop's Documentation Status
 
-.. |Powered by Astropy|  image:: http://img.shields.io/badge/powered%20by-AstroPy-orange.svg?style=flat
-    :target: http://www.astropy.org/
-    :alt: Powered by AstroPy
-
-.. |ADS|  image:: http://img.shields.io/badge/ADS-2019PASP..131b4501N-blue.svg?style=flat
-    :target: https://ui.adsabs.harvard.edu/abs/2019PASP..131b4501N/abstract
+.. |ADS|  image:: http://img.shields.io/badge/ADS-2019PASP..131b4501C-blue.svg?style=flat
+    :target: https://ui.adsabs.harvard.edu/abs/2019PASP..131b4501C/abstract
     :alt: ADS Reference
 
 .. |PASP| image:: http://img.shields.io/badge/PASP-pp.024501-blue.svg?style=flat

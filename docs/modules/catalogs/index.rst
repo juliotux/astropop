@@ -167,9 +167,12 @@ model, including its reference epoch, distance and radial velocity::
 Row selection, query columns and copying
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-An integer, slice, index list or Boolean array selects rows into a new catalog.
-Even an integer returns a one-row catalog. A string instead selects a column
-from the auxiliary query table, not from ``table()``::
+An integer, slice, index list, or Boolean array selects rows into a new
+base ``SourcesCatalog`` (even an integer returns a one-row catalog; subclass
+accessors such as ``GaiaDR3SourcesCatalog.parallax()`` or
+``SimbadSourcesCatalog.coordinates_bibcode()`` are not preserved on sliced or
+matched results, though ``query_table`` is retained). A string instead selects
+a column from the auxiliary query table, not from ``table()``::
 
     >>> print('First row IDs:', cat[0].sources_id().tolist())
     First row IDs: ['a']
@@ -291,10 +294,12 @@ example creates a source moving approximately one arcsecond east per year::
     >>> print('at_original.sources_id().tolist():', at_original.sources_id().tolist())
     at_original.sources_id().tolist(): ['']
 
-Matching selects rows; it is not a coordinate-correction operation. Recompute
-coordinates explicitly with ``get_coordinates(target_epoch)`` when inspecting
-propagated positions, rather than assuming the returned match coordinates are
-the input positions.
+Matching selects rows; it is not a coordinate-correction operation. In the
+current implementation, ``match_objects(..., obstime=target_epoch)`` returns
+the matched reference-epoch RA/Dec values tagged with ``obstime=target_epoch``
+(and drops ``distance`` and ``radial_velocity``). To inspect propagated
+positions at ``target_epoch``, call ``get_coordinates(target_epoch)`` on the
+**original** reference catalog rather than on the returned matched catalog.
 
 .. _catalog-motion-snapshot:
 

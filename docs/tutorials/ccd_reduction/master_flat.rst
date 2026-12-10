@@ -11,7 +11,7 @@ sensitivity correction, unlike the additive bias.
 
 Use the raw flats and the bias master from :doc:`master_bias`, or its
 reference equivalent. This stage writes ``reduced/master_flat.fits``.
-See :doc:`../index` for archive layout, configuration and rerun policy.
+See :doc:`../../getting_started/examples` for archive layout, configuration, and rerun policy.
 Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path
@@ -74,11 +74,13 @@ reference product included in the download::
 
 Bias subtraction must precede normalization. The median level is appropriate
 for these star-free, smoothly illuminated flats. Inspect real flats for stars,
-vignetting, shutter structure and changes in illumination before adopting the
-same estimator. Normalizing only after combining would weight brighter flats
-differently. The normalized flat is dimensionless. The measured scalar levels
-are treated as exact in these divisions; their estimation uncertainty and the
-correlations introduced by normalization are not modeled.
+vignetting, shutter structure, and changes in illumination before adopting the
+same estimator. Skipping per-frame normalization before ``method='median'``
+combination causes the median to pick only middle-brightness exposures and
+undermines outlier rejection (while with ``method='mean'`` it weights brighter
+flats more heavily). The normalized flat is dimensionless. The measured scalar
+levels are treated as exact in these divisions; their estimation uncertainty
+and the correlations introduced by normalization are not modeled.
 
 Inspect response and save
 --------------------------

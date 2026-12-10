@@ -29,7 +29,11 @@ Reference/API
 
 .. py:data:: astropop._typing.QuantityInput
 
-    Values convertible to QFloat, including arrays, frames, quantities and units.
+    Quantity-like values used in arithmetic and conversion signatures,
+    including arrays, ``QFloat``, ``FrameData``, ``CCDData``, Astropy
+    ``Quantity`` objects, and units. Individual functions accept specific
+    subsets or unit strings (for example, ``convert_to_qfloat`` accepts unit
+    strings but rejects ``CCDData``, whereas ``imarith`` accepts both).
     Conversion does not waive compatible-unit requirements in arithmetic.
 
 .. py:data:: astropop._typing.NumberArray

@@ -48,7 +48,11 @@ output is not a bitwise accumulation of every input quality bit.
 custom workflows. ``merge_header`` uses ``'only_equal'`` for keys equal in all
 headers, ``'first'`` for the first header, ``'selected_keys'`` for explicitly
 named keys by first occurrence, or ``'no_merge'`` for an empty header. Always
-specify the intended method when calling these lower-level helpers.
+specify the intended method when calling these lower-level helpers. Note that
+``method='only_equal'`` expects already normalized headers (such as
+``FrameData.header``): passing a raw FITS header containing structural,
+commentary, or lowercase keys stripped during normalization can currently
+produce an empty result.
 
 For a custom array operation, inspect the lower-level flag strategies directly.
 The example uses two-bit integer arrays so each result is visible::

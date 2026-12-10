@@ -121,6 +121,7 @@ Increasing the match radius to span ten years of motion would also accept a
 larger neighborhood of unrelated sources. Propagate coordinates using available
 motion and epoch metadata before choosing the radius; this noiseless motion
 model does not include astrometric uncertainty or prove a unique association.
+
 Input and result diagnostics
 ----------------------------
 

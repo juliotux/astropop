@@ -13,14 +13,12 @@ beams and angles in degrees. Read the beam and angle definitions in
 
 .. tutorial-data::
 
-Extract the shared archive and locate ``data/polarimetry/images`` and
-``data/polarimetry_quarterwave.ecsv``. These are separate polarimetric sequences,
-not the ordinary imaging stack. The half-wave images contain ideal Gaussian
-beams on a constant sky of 100 electrons per pixel, with no random noise or
-detector defects. They represent already calibrated images; real images need
-bias/flat correction and quality masks before measurement. The quarter-wave
-table contains independent Poisson counts. Neither supplies an instrumental
-polarization calibration.
+Extract the shared archive and locate ``data/polarimetry/images``. This is a
+separate polarimetric sequence, not the ordinary imaging stack. The half-wave
+images contain ideal Gaussian beams on a constant sky of 100 electrons per
+pixel, with no random noise or detector defects. They represent already
+calibrated images; real observations need bias/flat correction, quality masks,
+and an instrumental polarization calibration before measurement.
 
 .. code-block:: python
 
@@ -68,10 +66,10 @@ Read the first calibrated image and detect its two sources::
 
     >>> pair = pairs[0]
 
-The negative displacement follows ``match_pairs``'s ``(x-dx,y-dy)`` convention.
+The negative displacement follows ``match_pairs``'s ``(x-dx, y-dy)`` convention.
 The images have no drift, so the first image's measured centroids can be reused.
-Use an annulus to subtract sky from each beam; supply its counting-noise standard
-deviation separately from the source Poisson term::
+Use an annulus to subtract sky from each beam and supply the sky background
+noise estimate ``bkg_error=10.``::
 
     >>> rows = []
     >>> for filename in image_files:
@@ -100,9 +98,14 @@ deviation separately from the source Poisson term::
 
 A finite aperture loses the same profile fraction from both identical beams
 here, so their normalized difference is preserved. Unequal PSFs, a truncated
-aperture or contamination can instead bias it. The nominal images are noiseless;
-the nonzero errors describe an illustrative source-plus-sky counting model,
-not measured scatter in these images.
+aperture, or contamination can instead bias it. The nominal images are
+noiseless, so the nonzero errors are illustrative. Because
+``aperture_photometry`` evaluates ``calc_total_error`` on sky-containing pixels
+*before* annulus subtraction, passing ``bkg_error=10.`` on a 100-electron sky
+counts the sky Poisson variance twice (inflating ``flux_error`` by ~30%
+relative to an exact source-plus-sky count model); for strict error budgets,
+subtract the sky model first and call ``aperture_photometry`` with
+``r_ann=None`` (see :doc:`../../modules/photometry/index`).
 
 .. plot:: _ext/workflow_figures.py plot_beam_image
     :include-source: false
@@ -151,7 +154,7 @@ with the supplied beam uncertainties propagated to each point. The curve is
 computed from the recovered Stokes parameters. Half-wave modulation repeats
 every 90 degrees of retarder rotation; this is why several distinct retarder
 positions constrain the same linear polarization. When evaluating
-``result.model`` yourself, supply angles with units; the fitted zero angle also
+``result.model`` yourself, supply angles with units; the stored zero angle also
 carries an angular unit::
 
     >>> from astropy import units as u
@@ -209,11 +212,11 @@ a well-constrained fit. Inspect angular coverage and covariance/uncertainties
 as well as nominal values. Invalid inputs raise an exception rather than
 representing an unpolarized source.
 
-The advanced guide covers ``compute_k=True`` for fitting normalization,
-quarter-wave circular polarization, zero offsets and convergence controls.
-Do not fit both normalization and zero blindly for purely linear quarter-wave
-data: those parameters can be degenerate. This tutorial does not implement a
-full instrumental-polarization calibration.
+The :doc:`../../modules/polarimetry/index` module guide covers ``compute_k=True``
+for fitting normalization, quarter-wave circular polarization, zero offsets,
+and convergence controls. Do not fit both normalization and zero blindly for
+purely linear quarter-wave data: those parameters can be degenerate. This
+tutorial does not implement a full instrumental-polarization calibration.
 
 
 For example, retaining alternate half-wave positions leaves phases with no

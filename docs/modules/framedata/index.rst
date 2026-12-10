@@ -461,6 +461,8 @@ CCDData output uses ``StdDevUncertainty`` when uncertainties are present and
 uncertainties, converting them to standard deviations. Masks are transferred
 as Boolean arrays; individual FrameData flag bits are not preserved. Dedicated
 FrameData history and comment lists are not transferred by ``to_ccddata()``.
+While ``to_ccddata()`` transfers ``frame.wcs``, ``read_framedata(ccd)`` does
+not currently import ``ccd.wcs`` (pass ``wcs=ccd.wcs`` explicitly if needed).
 The optional-storage settings above also apply when importing CCDData or FITS.
 
 

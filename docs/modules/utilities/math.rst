@@ -35,7 +35,8 @@ same order::
 
 ``trim_array`` clips the requested region to image boundaries. Its
 ``box_size`` describes the width used to compute integer bounds; the inclusive
-upper center can yield ``box_size + 1`` pixels for even sizes. The default
+upper bound yields ``box_size + 1`` pixels along an unclipped axis for integer
+sizes (both odd and even). The default
 return is ``(cutout, local_x, local_y)``. With ``indices=(y_grid, x_grid)`` it
 instead returns ``(cutout, x_grid_cutout, y_grid_cutout)``. ``origin`` is added
 to the supplied center before selecting bounds; prefer the default zero-based
@@ -176,7 +177,7 @@ parameter constraints and fitting these fittable models.
 Short identifiers
 -----------------
 
-``hasher(value, size=8)`` stringifies its input, computes its UTF-8 SHA-256
+``hasher(string, size=8)`` stringifies its input, computes its UTF-8 SHA-256
 hex digest, and returns the first ``size`` characters::
 
     >>> from astropop.math.hasher import hasher

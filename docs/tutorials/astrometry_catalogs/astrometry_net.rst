@@ -59,7 +59,8 @@ Solve and inspect the result
 
 .. code-block:: python
 
-    solution = solver.solve_field(image_path, options=options,
+    # Pass a string path: solve_field forwards filenames directly to the CLI command.
+    solution = solver.solve_field(str(image_path), options=options,
                                   stdout_loglevel='INFO')
     center = solution.wcs.pixel_to_world((width - 1) / 2, (height - 1) / 2)
 
