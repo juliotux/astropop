@@ -75,9 +75,10 @@ def background(
         and ``'mad_std'`` uses the median absolute deviation.
         Default: ``'std'``
     global_bkg
-        If True, the algorithm returns a single value for background and rms,
-        else, a 2D image with local values will be returned. The global value
-        is computed as the median of the 2D local values.
+        If True, return scalar background and RMS values taken from the medians
+        of Photutils' low-resolution background meshes (``background_median``
+        and ``background_rms_median``); otherwise return the two interpolated
+        2D maps.
         Default: True
 
     Returns

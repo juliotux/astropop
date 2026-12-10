@@ -232,9 +232,11 @@ def aperture_photometry(
 
     - Calculate the total error (bkg+poisson) from input data, based on data
       and bkg_error.
-    - It assumes the ``'exact'`` method of subpixel sampling.
-    - Compute an optimal aperture radius, considering only the gaussian
-      background-only error. This radius is defined as r=0.6371*GFWHM.
+    - Use ``'exact'`` subpixel sampling for the source aperture and
+      ``'center'`` sampling for the background annulus.
+    - Estimate an automatic aperture radius from the median Gaussian FWHM as
+      ``r = 0.6371 * GFWHM`` when ``r='auto'`` (slightly below the exact
+      background-limited Gaussian optimum of ``0.6732 * GFWHM``).
     - Use sigma clipping for annulus background calculation.
     - Perform photometry flags generation. See
       `~astropop.photometry.aperture.PhotometryFlags`.
@@ -271,9 +273,12 @@ def aperture_photometry(
         for more information.
         Default: 'com'
     gain
-        Divide data by this value before measurement and use it as the
-        effective gain for the Poisson error calculation. Returned fluxes
-        are not multiplied back by gain.
+        Divide data by this value before measurement and pass it as
+        ``effective_gain`` to Photutils' Poisson error calculation. Returned
+        fluxes are not multiplied back by gain. Because both signal and Poisson
+        noise are divided by ``gain``, passing ADU data with ``gain != 1`` does
+        not recover electron-counting SNR; convert ADU data and ``bkg_error``
+        to electrons first and call with ``gain=1.0``.
         Default: 1.0
     bkg_error
         1-sigma gaussian error of the background-only error of input data.
@@ -317,7 +322,8 @@ def aperture_photometry(
         - ``bkg_stddev``: background standard deviation inside the annulus
         - ``bkg_area``: geometric annulus area, without a reduction for masked
           or sigma-clipped pixels; NaN when no annulus is requested
-        - ``flags``: flag for the sources
+        - ``flags``: integer bitmask flags for the sources (stored as
+          ``int16``)
         - ``original_x``, ``original_y``: original input positions
 
         The metadata of the table will contain the following information:
@@ -325,10 +331,12 @@ def aperture_photometry(
         - ``photutils``: photutils version used
         - ``astropy``: astropy version used
         - ``astropop``: astropop version used
-        - ``fwhm``: median FWHM of the sources
+        - ``fwhm``: median FWHM of the sources (when ``r='auto'``)
         - ``r``: aperture radius used
+        - ``r_auto``: whether ``r='auto'`` was requested
         - ``r_in``: inner annulus radius used
         - ``r_out``: outer annulus radius used
+        - ``r_ann_auto``: whether ``r_ann='auto'`` was requested
 
     Notes
     -----

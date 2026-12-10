@@ -50,8 +50,7 @@ def segfind(
         RMS or any other noise estimation to use in the detection. Can be a
         single global value, or a 2D array with by-pixel values.
     mask
-        Boolean mask where 1 pixels are masked out in the background
-        calculation.
+        Boolean mask where True pixels are excluded from source detection.
         Default: `None`
     fwhm
         FWHM to generate the convolution kernel. If `None`, no convolution
@@ -73,8 +72,8 @@ def segfind(
         - ``id``: source ID
         - ``x``, ``y``: x and y coordinates of the source centroid
         - ``peak``: value of the source peak
-        - ``flux``: integrated (background-subtracted) source flux within the
-          segment
+        - ``flux``: background-subtracted sum of pixels inside a circular
+          footprint of radius ``fwhm`` around each centroid
         - ``sigma_x``, ``sigma_y``: one-sigma semimajor and semiminor axis
           lengths, respectively, from source second moments
         - ``theta``: rotation angle of the source ellipsoid (degrees) from the
@@ -233,8 +232,7 @@ def daofind(
         the roundness filtering.
         Default: (-1.0,1.0)
     mask
-        Boolean mask where 1 pixels are masked out in the background
-        calculation.
+        Boolean mask where True pixels are excluded from source detection.
         Default: `None`
     exclude_border
         If `True`, sources found within half the size of the convolution
@@ -256,8 +254,8 @@ def daofind(
         - ``x``, ``y``: x and y coordinates of the source centroid
         - ``xcentroid``, ``ycentroid``: same as ``x`` and ``y``
         - ``peak``: value of the source peak
-        - ``flux``: integrated (background-subtracted) source flux within the
-          segment
+        - ``flux``: background-subtracted sum of pixels inside a circular
+          footprint of radius ``fwhm`` around each centroid
         - ``fwhm``: Circularized FWHM derived from source second moments
         - ``sharpness``: The source DAOFIND sharpness statistic.
         - ``roundness``: The source DAOFIND roundness statistic. Maximum absolute
@@ -378,8 +376,8 @@ def starfind(
         limitations of photutils, if a 2D array is provided, it will be
         converted to a scalar using the median.
     fwhm
-        Initial guess of the FWHM to be used in the convolve filter. No need to
-        be precise. Will be recomputed in the function.
+        Currently ignored; ``starfind`` always estimates a representative FWHM
+        from its initial segmentation pass.
         Default: `None`
     sharp_limit
         Low and high cutoff for the sharpness statistic. `None` will disable
@@ -390,8 +388,7 @@ def starfind(
         the roundness filtering.
         Default: (-1.0,1.0)
     mask
-        Boolean mask where 1 pixels are masked out in the background
-        calculation.
+        Boolean mask where True pixels are excluded from source detection.
         Default: `None`
     exclude_border
         If `True`, sources found within half the size of the convolution
