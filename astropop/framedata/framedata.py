@@ -90,7 +90,7 @@ def extract_units(
         unit = None
 
     if dunit is not None and unit is not None:
-        if dunit is not unit:
+        if dunit != unit:
             raise ValueError(f"Unit {unit} cannot be set for a data with"
                              f" unit {dunit}")
 
@@ -550,18 +550,12 @@ class FrameData:
             self._unct = delete_array_memmap(self._unct, read=False, remove=True)
             return
 
-        if self.dtype.kind in 'iu':
-            value = uncertainty_unit_consistency(self.unit, value)
-            if not np.all(np.isfinite(value)):
-                raise ValueError('Integer uncertainties require finite values.')
-            value = np.asarray(value, dtype=self.dtype)
-        elif np.isscalar(value):
-            value = float(value)
-        else:
-            value = np.asarray(value, dtype=self.dtype)
-
-        # units and shape must be consistent
         value = uncertainty_unit_consistency(self.unit, value)
+        if self.dtype.kind in 'iu' and not np.all(np.isfinite(value)):
+            raise ValueError('Integer uncertainties require finite values.')
+        value = np.asarray(value, dtype=self.dtype)
+
+        # shape must be consistent (expanding scalars to data shape)
         _, value, _, _ = shape_consistency(self.data, uncertainty=value)
 
         # Copy a possible view before closing/replacing the original mapping.
