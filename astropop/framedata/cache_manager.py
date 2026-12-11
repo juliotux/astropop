@@ -31,7 +31,7 @@ def cleanup() -> None:
     """Remove the cache folder."""
     logger.debug('Cleaning up cache folder: %s', CACHE_DIR)
     if DELETE_ON_EXIT:
-        for i in managed_folders:
+        for i in list(managed_folders):
             i.delete()
 
 
@@ -234,10 +234,8 @@ class TempFile:
     """A managed temporary file in a `TempDir` cache directory.
 
     Construction registers the basename with its parent without creating or
-    opening the file on disk. Exiting the context closes a stream opened via
-    `open` and deletes the file if ``delete_on_remove`` is `True`. Currently,
-    exiting the context (or calling `close`) without first calling `open`
-    raises `AttributeError`.
+    opening the file on disk. Exiting the context closes any stream opened via
+    `open` and deletes the file if ``delete_on_remove`` is `True`.
 
     Parameters
     ----------
@@ -296,6 +294,7 @@ class TempFile:
             raise ValueError('parent must be None or a TempDir instance.')
 
         self.delete_on_remove = delete_on_remove
+        self.file = None
 
     @property
     def full_path(self) -> str:

@@ -19,10 +19,7 @@ not open or populate the file.
 Use a dedicated directory, never an existing directory containing observations
 or unrelated files: deleting a removable ``TempDir`` recursively removes its
 contents, including unmanaged files. ``TempDir`` and ``TempFile`` context
-managers request deletion on exit, including exception paths. Note that
-``TempFile.__exit__`` and ``TempFile.close()`` currently require ``open()`` to
-have been called at least once (exiting a ``with TempFile(...)`` block without
-calling ``open()`` raises ``AttributeError``)::
+managers request deletion on exit, including exception paths::
 
     >>> from tempfile import TemporaryDirectory
     >>> from pathlib import Path
