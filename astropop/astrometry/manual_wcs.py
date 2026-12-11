@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import typing as _t
 
-import six
 import numpy as np
 from astropy.wcs import WCS
 
@@ -87,7 +86,7 @@ def wcs_from_coords(
     sk = guess_coordinates(ra, dec)
     ra, dec = sk.ra.degree, sk.dec.degree
 
-    if isinstance(north, six.string_types):
+    if isinstance(north, str):
         if north in _angles.keys():
             north = _angles[north]
         else:
