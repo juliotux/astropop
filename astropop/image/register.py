@@ -58,10 +58,10 @@ def _get_clip_slices(
     ymin, ymax = np.nanmin(shifts[:, 1]), np.nanmax(shifts[:, 1])
 
     xstart = int(np.ceil(-xmin)) if xmin < 0 else 0
-    xstop = int(np.floor(-xmax)) if xmax > 0 else imshape[0]
+    xstop = int(np.floor(-xmax)) if xmax > 0 else imshape[1]
 
     ystart = int(np.ceil(-ymin)) if ymin < 0 else 0
-    ystop = int(np.floor(-ymax)) if ymax > 0 else imshape[1]
+    ystop = int(np.floor(-ymax)) if ymax > 0 else imshape[0]
 
     return slice(xstart, xstop), slice(ystart, ystop)
 

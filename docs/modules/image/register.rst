@@ -196,10 +196,8 @@ image, even when registration uses a window.
 
 ``clip_output=True`` trims all output frames using the measured translations.
 This cropping does not account for rotation or scale, so it is not a guarantee
-of a fully valid common footprint for asterism matching. In addition, the
-current clipping helper swaps height and width on non-square images when shifts
-are non-positive; verify output shapes and masks when cropping non-square
-frames.
+of a fully valid common footprint for asterism matching. Check output masks
+when selecting pixels for further analysis.
 
 Both algorithms currently ignore input masks when estimating the transform.
 A window excludes pixels outside its rectangle, but masked pixels inside it

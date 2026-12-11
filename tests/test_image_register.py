@@ -488,3 +488,20 @@ class Test_Register_FrameData_List:
         monkeypatch.setattr(skimage, '__version__', '0.20.0')
         reg = CrossCorrelationRegister()
         assert_equal(reg._pcc.keywords.get('return_error'), 'always')
+
+    def test_clip_output_nonsquare_nonpositive_shifts(self):
+        rng = np.random.default_rng(7)
+        y, x = np.indices((40, 80))
+        base = rng.normal(0, 0.01, (40, 80))
+        for cx, cy in ((20, 15), (50, 22), (35, 30), (62, 12)):
+            base += 50 * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 4.0)
+        # Moving frame rolled by (-3, -5) gives shifts (-5, -3), leaving xmax=ymax=0.
+        moving = np.roll(base, (-3, -5), axis=(0, 1))
+        reg_list = register_framedata_list(
+            [FrameData(base), FrameData(moving)],
+            clip_output=True,
+            cval=0,
+        )
+        assert_equal(reg_list[0].shape, (37, 75))
+        assert_equal(reg_list[1].shape, (37, 75))
+        assert_equal(reg_list[0].meta['astropop trimmed_section'], '5:80,3:40')
