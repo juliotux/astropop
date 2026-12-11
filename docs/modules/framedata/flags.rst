@@ -32,7 +32,7 @@ bit occurs. Supply flag members, not raw integer bit numbers. The optional
 FrameData's ``mask`` corresponds specifically to the ``MASKED`` bit. A pixel
 marked only ``SATURATED`` is not automatically masked. Use ``add_flags`` to
 record status and ``mask_pixels`` when an algorithm should exclude the pixel.
-See :doc:`../framedata/index` for storage and configuration behavior.
+See :doc:`index` for storage and configuration behavior.
 
 Combining flags
 ---------------

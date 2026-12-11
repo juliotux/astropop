@@ -8,7 +8,6 @@ Each owns its corresponding API declarations.
     :maxdepth: 1
 
     configuration
-    flags
     cache
     math
     logger

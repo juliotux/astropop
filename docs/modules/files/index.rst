@@ -3,12 +3,37 @@
 Fits File Collections
 =====================
 
-|FitsFileGroup| indexes FITS headers in a SQLite database so you can select
-observations without loading every image. This chapter explains the constructor,
-summary properties, filtering/grouping methods and image iterators, with simple
-examples for each interface. For a complete extension-selection and database
-reuse workflow, see :doc:`../../tutorials/diagnostics/fits_collections`. Editing a group changes its index,
-not the FITS files on disk.
+Observing runs often span hundreds of FITS images across multiple nights,
+filters, exposure times, and calibration types. Loading every pixel array just
+to group biases, flats, and science exposures wastes memory and disk I/O.
+|FitsFileGroup| solves this by scanning only the selected FITS header
+extension of each file and indexing its metadata in a SQLite database (either
+in memory or saved to disk for reuse).
+
+From that lightweight index, |FitsFileGroup| lets you inspect headers as a
+table via ``summary`` and column indexing (``group['FILTER']``), select subsets
+with SQL-backed ``filtered()`` queries, split nights or configurations with
+``group_by()``, add custom classification columns or tracks without modifying
+the source FITS files, and lazily stream only the observations you need through
+``headers()``, ``data()``, ``hdus()``, or ``framedata()`` iterators. For a
+complete extension-selection and database-reuse workflow, see
+:doc:`../../tutorials/diagnostics/fits_collections`.
+
+.. mermaid::
+    :align: center
+    :alt: FITS files and directories are scanned for a selected HDU extension and indexed into a SQLite database, which feeds summary tables, filtered views, and grouped sub-collections before lazily yielding headers, arrays, HDUs, or FrameData objects without modifying FITS files on disk.
+    :caption: Operational flow of FitsFileGroup: headers are indexed once into SQLite, queried or grouped in place, and pixel data are read lazily only when iterating.
+
+    flowchart LR
+        accTitle: FitsFileGroup operational workflow
+        accDescr: FITS files and directories are scanned for a selected HDU extension and indexed into a SQLite database, which feeds summary tables, filtered views, and grouped sub-collections before lazily yielding headers, arrays, HDUs, or FrameData objects without modifying FITS files on disk.
+        inputs["FITS files, directories, or patterns"] --> index["Scan selected HDU header"]
+        index --> db["SQLite index (in-memory or .db file)"]
+        db --> organize["Inspect & organize: summary, values, filtered, group_by, add_column"]
+        organize --> iter["Lazy iterators: headers, data, hdus, framedata"]
+        iter --> safe["Source FITS files on disk stay unmodified"]
+
+Editing a group updates only its SQLite index, never the FITS files on disk.
 
 Initializing a |FitsFileGroup|
 ------------------------------

@@ -11,6 +11,51 @@ supports disk-backed arrays for reductions that need to limit memory use.
 Use ``read_framedata`` to convert FITS images or |CCDData| objects into this
 container; the constructor accepts image arrays.
 
+.. list-table:: Main members of ``FrameData``
+    :header-rows: 1
+    :widths: 22 24 54
+
+    * - Member
+      - Type / storage
+      - Role
+    * - ``data``
+      - 2D ``ndarray``
+      - Nominal two-dimensional pixel array (RAM or memory-mapped).
+    * - ``uncertainty``
+      - 2D ``ndarray`` or ``None``
+      - Optional pixel standard deviations in ``unit``; omitted when
+        ``FRAMEDATA_DISABLE_UNCERTAINTY`` is enabled.
+    * - ``flags``
+      - 2D ``uint8`` ``ndarray`` or ``None``
+      - Optional bitfield (``PixelMaskFlags``) storing pixel-quality reasons;
+        see :doc:`flags`.
+    * - ``mask``
+      - 2D ``bool`` ``ndarray`` or ``None``
+      - Read-only Boolean exclusion mask derived from the ``MASKED`` bit in
+        ``flags``.
+    * - ``unit``
+      - ``astropy.units.UnitBase``
+      - Shared physical unit for ``data`` and ``uncertainty`` (defaults to
+        dimensionless).
+    * - ``wcs``
+      - ``astropy.wcs.WCS`` or ``None``
+      - Optional sky-to-pixel coordinate transformation extracted from or stored
+        independently of headers.
+    * - ``header`` / ``meta``
+      - ``astropy.io.fits.Header``
+      - Aliased normalized FITS header holding non-WCS, non-commentary metadata
+        cards.
+    * - ``history``
+      - ``list[str]``
+      - Ordered FITS ``HISTORY`` strings separated from ``header``/``meta``.
+    * - ``comment``
+      - ``list[str]``
+      - Ordered FITS ``COMMENT`` strings separated from ``header``/``meta``.
+    * - ``origin_filename``
+      - ``str``, path, or ``None``
+      - Optional source filename recorded when loading or constructing the
+        frame.
+
 Creating and copying frames
 ---------------------------
 
@@ -498,3 +543,4 @@ Related topics
     :maxdepth: 1
 
     uncertainties
+    flags

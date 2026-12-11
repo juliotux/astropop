@@ -465,10 +465,12 @@ For ``quarterwave`` retarders, the current implementation computes:
 
 .. math::
 
-  \sigma_Q = \frac{1}{\sqrt{0.396}\,\mathrm{SNR}}, \qquad
-  \sigma_U = \frac{1}{\sqrt{0.1464}\,\mathrm{SNR}}, \qquad
-  \sigma_V = \frac{1}{\sqrt{0.4571}\,\mathrm{SNR}}, \qquad
-  \sigma_P = \frac{\sqrt{Q^2 \sigma_Q^2 + U^2 \sigma_U^2}}{P}
+  \begin{aligned}
+  \sigma_Q &= \frac{1}{\sqrt{0.396}\,\mathrm{SNR}}, \\
+  \sigma_U &= \frac{1}{\sqrt{0.1464}\,\mathrm{SNR}}, \\
+  \sigma_V &= \frac{1}{\sqrt{0.4571}\,\mathrm{SNR}}, \\
+  \sigma_P &= \frac{\sqrt{Q^2 \sigma_Q^2 + U^2 \sigma_U^2}}{P}
+  \end{aligned}
 
 Note that the quarter-wave weights ``0.396``, ``0.1464``, and ``0.4571`` are
 heuristic values rather than the exact orthogonal least-squares Fisher weights

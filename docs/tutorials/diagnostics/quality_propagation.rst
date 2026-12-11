@@ -194,6 +194,6 @@ Astropop version in your product provenance. A same-shaped sidecar from another
 exposure can be assigned successfully but describes the wrong pixels. This
 recipe stores Astropop reason bits, not an arbitrary instrument DQ definition.
 
-See :doc:`../../modules/utilities/flags` for bit decoding and :doc:`../../modules/framedata/index`
+See :doc:`../../modules/framedata/flags` for bit decoding and :doc:`../../modules/framedata/index`
 for the FITS interchange contract. If flag storage is disabled before frame
 construction, these maps are not retained; choose the policy before loading.
