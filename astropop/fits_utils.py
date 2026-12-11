@@ -13,7 +13,7 @@ _fits_extensions_with_compress = _fits_extensions.copy()
 
 for k in _fits_compression:
     _fits_extensions_with_compress.extend(
-        [i+k for i in _fits_extensions_with_compress]
+        [i+k for i in _fits_extensions]
     )
 
 

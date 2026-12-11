@@ -2,11 +2,20 @@
 # flake8: noqa: F403, F405
 
 import pytest
-from astropop.fits_utils import string_to_header_key
+from astropop.fits_utils import _fits_extensions, \
+                                _fits_extensions_with_compress, \
+                                string_to_header_key
 from astropop.testing import assert_equal
 
 
 class Test_Fits_Utils():
+    def test_fits_extensions_with_compress(self):
+        expected = len(_fits_extensions) * 5  # raw + 4 compression suffixes
+        assert_equal(len(_fits_extensions_with_compress), expected)
+        assert_equal(len(set(_fits_extensions_with_compress)), expected)
+        assert '.fits.gz' in _fits_extensions_with_compress
+        assert '.fits.gz.zip' not in _fits_extensions_with_compress
+
     @pytest.mark.parametrize('string, expect', [('aaa', 'AAA'),
                                                 ('AAA', 'AAA'),
                                                 ('AaA', 'AAA'),
