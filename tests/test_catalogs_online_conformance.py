@@ -8,11 +8,28 @@ and is shared across tests; no automatic reruns are used. Astroquery may also
 request service metadata during client setup.
 """
 
+from contextlib import contextmanager
+import socket
+import ssl
+
 import numpy as np
 import pytest
+import requests
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.table import Table
+from astroquery.exceptions import RemoteServiceError
+from astroquery.exceptions import TimeoutError as AstroqueryTimeoutError
+
+try:
+    from pyvo.dal.exceptions import DALServiceError
+except ImportError:
+    DALServiceError = ()
+
+try:
+    from urllib3.exceptions import HTTPError as Urllib3HTTPError
+except ImportError:
+    Urllib3HTTPError = ()
 
 from astropop.catalogs import vizier
 from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
@@ -23,6 +40,65 @@ pytestmark = pytest.mark.remote_data
 
 
 class _SchemaChecks:
+    _UNAVAILABLE_HTTP_STATUS = frozenset({404, 408, 429})
+
+    @staticmethod
+    def _is_connection_error(exc):
+        """Return True for network, timeout, or remote service availability errors."""
+        seen = set()
+        stack = [exc]
+        while stack:
+            current = stack.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+
+            if isinstance(current, (
+                ConnectionError,
+                TimeoutError,
+                socket.gaierror,
+                socket.herror,
+                ssl.SSLError,
+                requests.exceptions.ConnectionError,
+                requests.exceptions.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.RetryError,
+                Urllib3HTTPError,
+                AstroqueryTimeoutError,
+                RemoteServiceError,
+            )):
+                return True
+
+            if isinstance(current, requests.exceptions.HTTPError):
+                status = current.response.status_code if current.response is not None else None
+                if status is None or status in _SchemaChecks._UNAVAILABLE_HTTP_STATUS or status >= 500:
+                    return True
+
+            if DALServiceError and isinstance(current, DALServiceError):
+                code = getattr(current, 'code', None)
+                if (code in (None, 0) or code in _SchemaChecks._UNAVAILABLE_HTTP_STATUS
+                        or (isinstance(code, int) and code >= 500)):
+                    return True
+
+            stack.append(getattr(current, '__cause__', None))
+            stack.append(getattr(current, '__context__', None))
+            cause = getattr(current, 'cause', None)
+            if isinstance(cause, BaseException):
+                stack.append(cause)
+
+        return False
+
+    @staticmethod
+    @contextmanager
+    def _skip_on_connection_error(service):
+        """Skip live conformance checks when the remote catalog cannot be reached."""
+        try:
+            yield
+        except Exception as exc:
+            if _SchemaChecks._is_connection_error(exc):
+                pytest.skip(f'{service} unavailable: {type(exc).__name__}: {exc}')
+            raise
+
     @staticmethod
     def column(table, name, kinds, unit=None):
         """Validate raw types, allowing missing measurements but not missing fields."""
@@ -56,8 +132,9 @@ class Test_SimbadConformance(_SchemaChecks):
         # Keep adapter field configuration; query once and inspect the raw response.
         monkeypatch.setattr(SimbadSourcesCatalog, '_do_query', lambda self: None)
         center = SkyCoord(101.287155, -16.7161158, unit='deg')
-        cat = SimbadSourcesCatalog(center, '30 arcsec', band=['B', 'V'])
-        table = self.query(cat, cat._s)
+        with self._skip_on_connection_error('SIMBAD'):
+            cat = SimbadSourcesCatalog(center, '30 arcsec', band=['B', 'V'])
+            table = self.query(cat, cat._s)
 
         if cat._tap:
             self.column(table, 'main_id', 'USO')
@@ -84,8 +161,9 @@ class Test_GaiaDR3Conformance(_SchemaChecks):
     @pytest.mark.gaia_query
     def test_schema(self, monkeypatch):
         monkeypatch.setattr(GaiaDR3SourcesCatalog, '_do_query', lambda self: None)
-        cat = GaiaDR3SourcesCatalog((2.716748, -54.290647), '30 arcsec', band='all')
-        table = self.query(cat, cat._v)
+        with self._skip_on_connection_error('Gaia DR3 (VizieR)'):
+            cat = GaiaDR3SourcesCatalog((2.716748, -54.290647), '30 arcsec', band='all')
+            table = self.query(cat, cat._v)
 
         for key in GaiaDR3SourcesCatalog._columns:
             assert key.lstrip('+') in table.colnames
@@ -117,8 +195,9 @@ class Test_VizierConformance(_SchemaChecks):
     def test_catalog_schema(self, name, monkeypatch):
         monkeypatch.setattr(vizier.VizierSourcesCatalog, '_do_query', lambda self: None)
         center = (16.82589675, -72.46768171) if name == 'vsx' else (2.716748, -54.290647)
-        cat = getattr(vizier, name)(center, '1 arcmin', band='all')
-        table = self.query(cat, cat._v)
+        with self._skip_on_connection_error(f'VizieR ({name})'):
+            cat = getattr(vizier, name)(center, '1 arcmin', band='all')
+            table = self.query(cat, cat._v)
         conf = cat._conf
         aliases = conf.get('column_aliases', {})
 

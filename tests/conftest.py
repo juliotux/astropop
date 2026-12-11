@@ -73,6 +73,14 @@ class CatalogResponses:
         return request
 
     @staticmethod
+    def safe_remove_cache_file(query, cache_location):
+        # Astroquery checks ``request_file.exists`` without ``()``, raising
+        # FileNotFoundError when ``cache=False`` prevents writing the pickle.
+        request_file = query.request_file(cache_location)
+        if request_file.exists():
+            request_file.unlink()
+
+    @staticmethod
     def simbad_body(body):
         if isinstance(body, bytes):
             body = body.decode('utf-8')
@@ -147,11 +155,17 @@ class CatalogConformance:
     @staticmethod
     def client_factory(factory, server_attribute):
         """Discover a service mirror on first use and reuse it for this module."""
+        from astropop.catalogs._online_tools import _supports_find_mirror
+
         server = None
+        supports_mirror = _supports_find_mirror(factory)
 
         def create(*args, **kwargs):
             nonlocal server
-            kwargs['find_mirror'] = server is None
+            if supports_mirror:
+                kwargs['find_mirror'] = server is None
+            else:
+                kwargs.pop('find_mirror', None)
             client = factory(*args, **kwargs)
             if server is None:
                 server = getattr(client, server_attribute)
@@ -245,11 +259,13 @@ def catalog_cache(request, catalog_responses):
         return
 
     from astroquery import cache_conf
-    from astroquery.query import BaseQuery
+    from astroquery.query import AstroQuery, BaseQuery
 
     # A warm developer cache must not hide requests from the recordings or
     # turn a live test into an offline test.
     uncached = CatalogResponses.uncached_request(BaseQuery._request)
     with (cache_conf.set_temp('cache_active', False),
-          patch.object(BaseQuery, '_request', uncached)):
+          patch.object(BaseQuery, '_request', uncached),
+          patch.object(AstroQuery, 'remove_cache_file',
+                       CatalogResponses.safe_remove_cache_file)):
         yield
