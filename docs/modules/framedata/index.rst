@@ -241,7 +241,8 @@ Absence means the uncertainty is not stored or calculated; it is not a
 measurement of zero error.
 
 Pixel flags are a ``uint8`` array, initially zero unless flag storage is
-disabled. ``PixelMaskFlags`` defines INTERPOLATED, MASKED (also called REMOVED),
+disabled. The :ref:`pixel-mask-bit-map` lists every bit position, integer value
+and meaning. ``PixelMaskFlags`` defines INTERPOLATED, MASKED (also called REMOVED),
 DEAD, BAD, SATURATED, COSMIC_RAY, OUT_OF_BOUNDS, and UNSPECIFIED bits. Combine
 flags with ``|``. A reason flag alone does not mask a pixel: include MASKED to
 exclude it from operations that respect the mask::

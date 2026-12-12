@@ -7,6 +7,107 @@ bits at once. FrameData uses ``PixelMaskFlags`` and aperture photometry uses
 ``PhotometryFlags``. Do not exchange those two schemas just because both use
 integer arrays.
 
+.. _pixel-mask-bit-map:
+
+PixelMaskFlags: the eight-bit map
+--------------------------------
+
+Each pixel stores one ``uint8`` value. Bit positions are numbered from zero:
+bit ``n`` contributes ``2**n`` when set. The table shows each flag on its own;
+several rows can apply to the same pixel.
+
+.. list-table:: Pixel-quality bits, from most to least significant
+    :header-rows: 1
+    :widths: 6 10 19 24 41
+
+    * - Bit
+      - Value
+      - Binary byte
+      - Member
+      - Meaning
+    * - 7
+      - 128
+      - ``1000 0000``
+      - ``UNSPECIFIED``
+      - A problem whose cause is not specified.
+    * - 6
+      - 64
+      - ``0100 0000``
+      - ``OUT_OF_BOUNDS``
+      - Outside the original image bounds after registration.
+    * - 5
+      - 32
+      - ``0010 0000``
+      - ``COSMIC_RAY``
+      - A pixel affected by a cosmic ray.
+    * - 4
+      - 16
+      - ``0001 0000``
+      - ``SATURATED``
+      - A pixel above the adopted saturation threshold.
+    * - 3
+      - 8
+      - ``0000 1000``
+      - ``BAD``
+      - A bad detector pixel.
+    * - 2
+      - 4
+      - ``0000 0100``
+      - ``DEAD``
+      - A dead detector pixel.
+    * - 1
+      - 2
+      - ``0000 0010``
+      - ``MASKED`` / ``REMOVED``
+      - Exclude this pixel in operations that respect ``frame.mask``.
+    * - 0
+      - 1
+      - ``0000 0001``
+      - ``INTERPOLATED``
+      - Its value was interpolated from neighboring pixels.
+
+``REMOVED`` is an alias of ``MASKED``, not an additional bit. Zero means no
+bits are set. A flag records status; setting it does not itself detect a
+defect, interpolate a value or remove a pixel from the data array.
+
+For example, a saturated pixel explicitly excluded from calculations has
+``SATURATED | MASKED = 16 + 2 = 18``, or ``0001 0010`` in binary:
+
+.. list-table:: Decoding the combined value 18
+    :header-rows: 1
+    :stub-columns: 1
+
+    * - Bit position
+      - 7
+      - 6
+      - 5
+      - 4
+      - 3
+      - 2
+      - 1
+      - 0
+    * - Weight
+      - 128
+      - 64
+      - 32
+      - 16
+      - 8
+      - 4
+      - 2
+      - 1
+    * - Set in 18
+      - 0
+      - 0
+      - 0
+      - **1**
+      - 0
+      - 0
+      - **1**
+      - 0
+
+Only bit 1 determines ``frame.mask``. All other bits preserve reasons or
+processing history for an explicit selection with ``mask_flags``.
+
 Selecting any of several bits
 -----------------------------
 
