@@ -56,6 +56,36 @@ container; the constructor accepts image arrays.
       - Optional source filename recorded when loading or constructing the
         frame.
 
+Inspect the pixels, errors and exclusion mask together. They describe the same
+detector grid, but carry different information: a bright pixel need not be
+masked, and an uncertainty is not a quality flag.
+
+.. plot::
+    :include-source: false
+    :alt: Three aligned views of one FrameData: pixel values, standard uncertainties and a Boolean exclusion mask marking two defective pixels.
+    :caption: One detector grid, three distinct arrays. The marked defects retain their nominal pixel values; the mask tells later operations which samples to exclude.
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from astropop.framedata import FrameData, PixelMaskFlags as F
+
+    y, x = np.indices((16, 16))
+    pixels = 100 + 800 * np.exp(-((x - 8)**2 + (y - 8)**2) / 8)
+    frame = FrameData(pixels, unit='adu', uncertainty=np.sqrt(pixels + 25))
+    frame.add_flags(F.MASKED | F.SATURATED, where=(8, 8))
+    frame.mask_pixels((3, 12))
+
+    fig, axes = plt.subplots(1, 3, figsize=(10, 3.2), layout='constrained')
+    for ax, values, title, label in zip(
+            axes, [frame.data, frame.uncertainty, frame.mask],
+            ['Pixel values', 'Standard uncertainty', 'Exclusion mask'],
+            ['Signal (ADU)', 'Standard deviation (ADU)', 'Excluded (1 = True)']):
+        shown = ax.imshow(values, origin='lower', interpolation='nearest')
+        colorbar = fig.colorbar(shown, ax=ax, label=label, shrink=0.8)
+        if values.dtype == bool:
+            colorbar.set_ticks([0, 1])
+        ax.set(title=title, xlabel='Column x', ylabel='Row y')
+
 Creating and copying frames
 ---------------------------
 

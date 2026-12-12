@@ -34,6 +34,33 @@ marked only ``SATURATED`` is not automatically masked. Use ``add_flags`` to
 record status and ``mask_pixels`` when an algorithm should exclude the pixel.
 See :doc:`index` for storage and configuration behavior.
 
+.. plot::
+    :include-source: false
+    :alt: Four pixel flag values and their decoded MASKED and SATURATED bit maps, demonstrating that saturation alone does not set the exclusion mask.
+    :caption: Decode reasons separately from exclusion. Flag value 16 means saturated but usable under the current mask; value 18 carries both saturation and exclusion. Set the MASKED bit explicitly when saturation should exclude a sample.
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from astropop.flags import mask_from_flags
+    from astropop.framedata import FrameData, PixelMaskFlags as F
+
+    frame = FrameData(np.ones((2, 2)))
+    frame.flags = np.array([[0, F.SATURATED.value],
+                            [F.MASKED.value, (F.MASKED | F.SATURATED).value]],
+                           dtype='uint8')
+    saturated = mask_from_flags(frame.flags, F.SATURATED)
+    fig, axes = plt.subplots(1, 3, figsize=(8, 2.8), layout='constrained')
+    for ax, values, title in zip(axes, [frame.flags, saturated, frame.mask],
+                                 ['Stored flag integers', 'SATURATED bit', 'MASKED bit → mask']):
+        ax.imshow(values, origin='lower', cmap='Blues', vmin=0,
+                  vmax=18 if values is frame.flags else 1)
+        for row, column in np.ndindex(values.shape):
+            value = int(values[row, column])
+            ax.text(column, row, str(value), ha='center', va='center',
+                    color='white' if value > values.max() / 2 else 'black')
+        ax.set(title=title, xticks=[0, 1], yticks=[0, 1],
+               xlabel='Column x', ylabel='Row y')
+
 Combining flags
 ---------------
 
