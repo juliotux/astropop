@@ -45,6 +45,40 @@ Largest image difference: 0.000
 >>> print('Registered shape:', aligned[1].shape)
 Registered shape: (96, 128)
 
+.. plot::
+    :include-source: false
+    :alt: Reference and displaced images, followed by the aligned-minus-reference residual image on a symmetric color scale.
+    :caption: The numerical example above, with the estimation window outlined in cyan. The reported shift is reference-to-moving; resampling with that transform brings the pixels back onto the reference grid. The residual should be inspected separately from the two stretched input displays.
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from matplotlib.patches import Rectangle
+    from astropop.framedata import FrameData
+    from astropop.image.register import register_framedata_list
+
+    rng = np.random.default_rng(42)
+    reference = np.zeros((96, 128))
+    reference[32:60, 45:75] = rng.uniform(1, 10, (28, 30))
+    moving = np.roll(reference, (3, -4), axis=(0, 1))
+    window = (slice(20, 75), slice(30, 90))
+    aligned = register_framedata_list([FrameData(reference), FrameData(moving)],
+                                     window=window, cval=0)
+    residual = aligned[1].data - reference
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.1), layout='constrained')
+    for ax, pixels, title in zip(axes[:2], [reference, moving],
+                                 ['Reference', 'Moving: dx = −4, dy = +3']):
+        shown = ax.imshow(pixels, origin='lower', vmin=0, vmax=10, cmap='gray')
+        ax.add_patch(Rectangle((29.5, 19.5), 60, 55, fill=False, ec='cyan'))
+        ax.set_title(title)
+    fig.colorbar(shown, ax=list(axes[:2]), label='Pixel value', shrink=0.8)
+
+    # A fixed symmetric scale keeps a near-zero residual honest and readable.
+    shown = axes[2].imshow(residual, origin='lower', cmap='RdBu_r', vmin=-1, vmax=1)
+    fig.colorbar(shown, ax=axes[2], label='Aligned − reference', shrink=0.8)
+    axes[2].set_title(f'Aligned − reference\nmax |difference| = {np.max(np.abs(residual)):.3f}')
+    for ax in axes:
+        ax.set(xlabel='Column x (pixel)', ylabel='Row y (pixel)')
+
 The returned list preserves input order, including the reference frame.
 ``inplace=False`` (the default) creates new frames and leaves the originals
 unchanged. Use ``inplace=True`` to modify the input frames.

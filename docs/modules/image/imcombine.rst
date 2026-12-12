@@ -170,6 +170,54 @@ representative observations; a narrower histogram alone does not demonstrate
 better calibration or justify the supplied uncertainty model. Registration
 errors, variable sources and detector defects need separate treatment.
 
+Inspect the number of usable samples as well as the combined values. A
+rejection limit can remove one event while leaving another output pixel with
+no data at all:
+
+.. plot::
+    :include-source: false
+    :alt: Pixel maps comparing an unfiltered mean, a mean with an upper rejection limit, the accepted sample count, and the output exclusion mask.
+    :caption: Three 4-by-4 input images contain one high event, one NaN sample and one pixel masked in every exposure. Minmax clipping rejects the event; the entirely missing pixel stays masked. Gray squares denote missing output values, not zero signal. Accepted counts are calculated here from the input masks and limits for diagnosis.
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from astropop.framedata import FrameData
+    from astropop.image import imcombine
+
+    pixels = np.stack([np.full((4, 4), value, dtype=float) for value in [10, 12, 14]])
+    pixels[0, 1, 1] = 100
+    pixels[0, 2, 2] = np.nan
+    frames = [FrameData(values) for values in pixels]
+    for frame in frames:
+        frame.mask_pixels((0, 3))
+    unfiltered = imcombine(frames, method='mean')
+    clipped = imcombine(frames, method='mean', minmax_clip=(0, 20))
+
+    # Keep the diagnostic count separate from the combiner's return API.
+    accepted = np.isfinite(pixels) & (pixels >= 0) & (pixels <= 20)
+    accepted &= ~np.stack([frame.mask for frame in frames])
+    counts = accepted.sum(axis=0)
+    fig, axes = plt.subplots(1, 4, figsize=(11.5, 3), layout='constrained')
+    cmap = plt.get_cmap('viridis').copy()
+    cmap.set_bad('lightgray')
+    for ax, values, title, label in zip(
+            axes, [unfiltered.data, clipped.data, counts, clipped.mask],
+            ['Unfiltered mean', 'Clipped mean', 'Accepted samples', 'Output mask'],
+            ['Pixel value', 'Pixel value', 'Count', 'Excluded (1 = True)']):
+        limits = {'vmin': 10, 'vmax': 42} if 'mean' in title else {}
+        shown = ax.imshow(values, origin='lower', cmap=cmap, **limits)
+        colorbar = fig.colorbar(shown, ax=ax, label=label, shrink=0.75)
+        if title == 'Accepted samples':
+            colorbar.set_ticks(range(4))
+        elif title == 'Output mask':
+            colorbar.set_ticks([0, 1])
+        for row, column in np.ndindex(values.shape):
+            value = values[row, column]
+            text = f'{value:.0f}' if np.isfinite(value) else '—'
+            ax.text(column, row, text, ha='center', va='center', color='black',
+                    bbox={'facecolor': 'white', 'alpha': 0.7, 'edgecolor': 'none', 'pad': 1})
+        ax.set(title=title, xticks=range(4), yticks=range(4), xlabel='Column x', ylabel='Row y')
+
 Combination and uncertainties
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

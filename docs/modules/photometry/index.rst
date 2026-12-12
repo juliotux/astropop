@@ -60,6 +60,47 @@ mesh dominated by a source cannot reliably describe the sky beneath it; mask
 such pixels or choose a suitable mesh scale. The returned RMS describes
 background fluctuations, not the total uncertainty including source counts.
 
+Inspect a varying sky before choosing a detection threshold. The following
+field has a gradient and spatially varying noise, unlike the constant-sky
+single-star example above. Displaying only the background level would miss
+the changing detection noise:
+
+.. plot::
+    :include-source: false
+    :alt: A noisy three-star field with a mesh grid, its estimated sky and RMS maps, and the sky-subtracted image divided by the estimated RMS.
+    :caption: Inspect both outputs of background(global_bkg=False). Meshes should be larger than stellar profiles. After subtracting the sky, stars remain positive; structure between sources in the residual-to-RMS image can reveal a poor sky model. The residual display is clipped to ±5 RMS for visibility.
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from astropy.visualization import simple_norm
+    from astropop.photometry import background
+
+    rng = np.random.default_rng(51)
+    y, x = np.indices((128, 128))
+    pixels = 100 + 0.15 * x + 0.05 * y + rng.normal(size=x.shape) * (2 + 0.02 * x)
+    for xc, yc, amplitude in [(30, 35, 300), (80, 85, 500), (100, 28, 200)]:
+        pixels += amplitude * np.exp(-((x - xc)**2 + (y - yc)**2) / 8)
+    sky, rms = background(pixels, box_size=32, filter_size=3, global_bkg=False)
+
+    fig, axes = plt.subplots(2, 2, figsize=(8.2, 7), layout='constrained')
+    maps = [pixels, sky, rms, (pixels - sky) / rms]
+    titles = ['Input and 32-pixel meshes', 'Estimated sky', 'Estimated RMS', 'Sky-subtracted / RMS']
+    for ax, values, title, label in zip(axes.flat, maps, titles,
+                                        ['Signal (ADU)', 'Sky (ADU)', 'RMS (ADU)', 'Residual / RMS']):
+        options = {'cmap': 'viridis'}
+        if title.startswith('Input'):
+            options.update(cmap='gray', norm=simple_norm(values, 'asinh', percent=99.5))
+        if title.startswith('Sky-subtracted'):
+            options.update(cmap='RdBu_r', vmin=-5, vmax=5)
+        shown = ax.imshow(values, origin='lower', **options)
+        fig.colorbar(shown, ax=ax, label=label, shrink=0.85)
+        ax.set(title=title, xlabel='Column x (pixel)', ylabel='Row y (pixel)')
+
+    # Grid boundaries describe box_size; they are not extra masks on the data.
+    for boundary in [31.5, 63.5, 95.5]:
+        axes[0, 0].axvline(boundary, color='white', lw=0.7, alpha=0.6)
+        axes[0, 0].axhline(boundary, color='white', lw=0.7, alpha=0.6)
+
 Point-source detection with ``daofind``
 ---------------------------------------
 
