@@ -19,19 +19,39 @@ the source FITS files, and lazily stream only the observations you need through
 complete extension-selection and database-reuse workflow, see
 :doc:`../../tutorials/diagnostics/fits_collections`.
 
-.. mermaid::
-    :align: center
-    :alt: FITS files and directories are scanned for a selected HDU extension and indexed into a SQLite database, which feeds summary tables, filtered views, and grouped sub-collections before lazily yielding headers, arrays, HDUs, or FrameData objects without modifying FITS files on disk.
-    :caption: Operational flow of FitsFileGroup: headers are indexed once into SQLite, queried or grouped in place, and pixel data are read lazily only when iterating.
+.. container:: fixed-width-diagram compact-flowchart
 
-    flowchart LR
-        accTitle: FitsFileGroup operational workflow
-        accDescr: FITS files and directories are scanned for a selected HDU extension and indexed into a SQLite database, which feeds summary tables, filtered views, and grouped sub-collections before lazily yielding headers, arrays, HDUs, or FrameData objects without modifying FITS files on disk.
-        inputs["FITS files, directories, or patterns"] --> index["Scan selected HDU header"]
-        index --> db["SQLite index (in-memory or .db file)"]
-        db --> organize["Inspect & organize: summary, values, filtered, group_by, add_column"]
-        organize --> iter["Lazy iterators: headers, data, hdus, framedata"]
-        iter --> safe["Source FITS files on disk stay unmodified"]
+    .. mermaid::
+        :align: center
+        :alt: FITS paths lead to a selected-header scan, a SQLite index, metadata selection, and on-demand pixel reads. Scanning and selecting operate on metadata; iteration opens only the selected observations.
+        :caption: Index metadata first, select observations second, then read pixels on demand. Editing the index does not rewrite source FITS files.
+
+        flowchart TB
+            accTitle: FITS selection before pixel loading
+            accDescr: Paths feed a header scan and SQLite index. Metadata queries select rows before an iterator opens the selected observations. Source FITS files remain unchanged.
+            paths["FITS paths"] --> scan["Read selected HDU headers"]
+            scan --> db[("SQLite header index")]
+            db --> select["Select or group rows"]
+            select --> read["Read selected observations<br/>only when iterated"]
+
+The diagram separates two kinds of access:
+
+.. list-table:: What is read at each stage
+    :header-rows: 1
+    :widths: 24 32 44
+
+    * - Stage
+      - Interface
+      - Data accessed
+    * - Inspect metadata
+      - ``summary``, ``values``
+      - Header values already held in SQLite; no image array is loaded.
+    * - Select observations
+      - ``filtered()``, ``group_by()``
+      - Index rows identifying existing FITS files.
+    * - Iterate over a selection
+      - ``headers()``, ``data()``, ``hdus()``, ``framedata()``
+      - The requested content of each selected file, opened on demand.
 
 Editing a group updates only its SQLite index, never the FITS files on disk.
 

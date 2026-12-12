@@ -12,3 +12,10 @@ pre.mermaid {
     width: 100%;
     height: auto;
 }
+
+/* Short linear flows should fit on screen rather than grow to column width. */
+.compact-flowchart .mermaid svg {
+    width: auto;
+    height: 480px;
+    max-width: 100% !important;
+}

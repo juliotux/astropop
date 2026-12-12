@@ -416,22 +416,26 @@ The storage diagram separates the arrays retained for the entire call from
 those sized by the working-memory budget. Enabling disk caching changes where
 the internal copies live; it does not eliminate the caller's existing frames.
 
-.. mermaid::
-    :align: center
-    :alt: Caller inputs feed internal copies. A dashed working-memory cluster contains the current stack tile, validity mask and statistics scratch blocks. Tiles update the complete output; the other retained arrays lie outside the working-memory budget.
-    :caption: Conceptual storage ownership during combination; box sizes are not byte measurements. The dashed area is sized using memory_limit, subject to minimum working storage. Other arrays and Python overhead contribute to total process memory.
+.. container:: fixed-width-diagram compact-flowchart
 
-    flowchart TD
-        accTitle: Image combination storage ownership
-        accDescr: Caller inputs feed internal copies. A dashed working-memory cluster contains the current stack tile, validity mask and statistics scratch blocks. Tiles update the complete output; the other retained arrays lie outside the working-memory budget.
-        caller["Caller inputs<br/>Arrays, frames or filenames"] --> copies["Internal input copies<br/>RAM or explicit disk cache"]
-        copies --> tile
-        subgraph budget["Working-memory budget: memory_limit"]
-            tile["Current output tile<br/>Stack + validity mask"] --> scratch["Statistics scratch blocks"]
-            scratch -. next block / tile .-> tile
-        end
-        scratch -->|write tile| output["Complete output<br/>Data, uncertainty and flags when enabled"]
-        style budget stroke-dasharray:5 5
+    .. mermaid::
+        :align: center
+        :alt: A vertical flow from caller inputs to internal copies, a working tile, statistics, and complete output. Only the tile and statistics workspace are sized by memory_limit.
+        :caption: Only the two middle stages use the working-memory budget. Caller arrays, internal copies, complete outputs and Python overhead also contribute to process memory. Disk caching moves internal copies to mapped files; it does not release the caller's arrays.
+
+        flowchart TB
+            accTitle: Image combination storage stages
+            accDescr: Five storage stages run from caller inputs through internal copies, the working tile, statistics workspace and complete output. Only the working tile and statistics workspace are sized by memory_limit.
+            caller["Caller inputs"] --> copies["Internal copies<br/>RAM or disk cache"]
+            copies --> tile["One stack tile<br/>+ validity mask"]
+            tile --> scratch["Statistics workspace"]
+            scratch --> output["Complete output arrays"]
+            classDef budget fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#172554
+            class tile,scratch budget
+
+The highlighted stages are sized using ``memory_limit``, subject to minimum working
+storage. The arrows show processing order, not a release of all earlier
+storage. The diagram's box sizes do not represent byte counts.
 
 The combiner loads its internal input copies before reducing chunks. For
 hundreds of images, consider a smaller dtype and explicit disk caching::
