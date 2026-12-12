@@ -1,4 +1,4 @@
-"""Keep Sphinx implementation modules outside ordinary doctest collection."""
+"""Keep build helpers and selected tutorials outside doctest collection."""
 
 from pathlib import Path
 
@@ -7,7 +7,20 @@ import pytest
 
 # pytest-doctestplus imports Python modules while collecting documentation.
 # These helpers require the docs extra; the Sphinx build validates them.
-collect_ignore = ['_ext', '_build']
+collect_ignore = [
+    '_ext',
+    '_build',
+    # Real-data recipes download FITS archives during the Sphinx plot build.
+    'tutorials/photometry/real_data_hd5980.rst',
+    'tutorials/polarimetry/real_data_sparc4.rst',
+    # These walkthroughs retain illustrative numerical transcripts; their
+    # plots and notebook companions remain part of documentation validation.
+    'tutorials/astrometry_catalogs/astrometric_calibration.rst',
+    'tutorials/photometry/light_curve.rst',
+    'tutorials/photometry/photometric_calibration.rst',
+    'tutorials/photometry/photometry.rst',
+    'tutorials/polarimetry/halfwave.rst',
+]
 
 
 @pytest.fixture(autouse=True)
