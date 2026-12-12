@@ -13,7 +13,7 @@ in memory or saved to disk for reuse).
 From that lightweight index, |FitsFileGroup| lets you inspect headers as a
 table via ``summary`` and column indexing (``group['FILTER']``), select subsets
 with SQL-backed ``filtered()`` queries, split nights or configurations with
-``group_by()``, add custom classification columns or tracks without modifying
+``group_by()``, add custom classification columns without modifying
 the source FITS files, and lazily stream only the observations you need through
 ``headers()``, ``data()``, ``hdus()``, or ``framedata()`` iterators. For a
 complete extension-selection and database-reuse workflow, see
@@ -166,6 +166,20 @@ write new image files. ``relative_path`` and ``full_path`` translate between
 database-relative filenames and filesystem paths (``full_path`` also accepts an
 integer row index). In-memory databases have no database directory, so there is
 no relative-path conversion in that case.
+
+Use :func:`~astropop.file_collection.list_fits_files` when only paths are
+needed, without creating a metadata index. It searches recursively and returns
+a sorted list, selecting ``.fits``, ``.fts``, ``.fit`` and ``.fz`` suffixes by
+default. ``fits_extensions`` selects other suffixes, including compressed ones
+such as ``'.fits.gz'``. ``glob_include`` and ``glob_exclude`` match discovered
+paths as described above. Selection is by filename; it does not open files to
+verify their FITS contents::
+
+    >>> from astropop.file_collection import list_fits_files
+
+    >>> discovered = list_fits_files(example_folder)
+    >>> print('Discovered:', [Path(name).name for name in discovered])
+    Discovered: ['image_0.fits', 'image_1.fits', 'image_2.fits']
 
 The alternate iterators below read the selected ``SCI`` extension (which is
 the first image HDU in these files) and return different objects. This example

@@ -10,9 +10,11 @@ Strings and scalar numbers
 --------------------------
 
 ``string_fix`` decodes bytes using ``encode='utf-8'`` by default, preserves
-strings, and applies ``str`` to other objects. ``check_number`` accepts real
-scalar numbers and excludes booleans, Python ``complex`` values, and arrays
-(NumPy complex scalars such as ``np.complex128`` are currently accepted)::
+strings, and applies ``str`` to other objects. ``check_number`` accepts
+``numbers.Number`` instances except Python ``bool`` and ``complex`` instances.
+Arrays are rejected, but some NumPy complex scalar types, such as
+``np.complex64``, pass this type check. It is not a general test that a value
+is real or finite::
 
     >>> from astropop.py_utils import string_fix, check_number
 

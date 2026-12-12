@@ -109,8 +109,10 @@ convolves the image with a Gaussian kernel of supplied ``fwhm``. ``threshold``
 is expressed in multiples of the supplied noise. The wrapper subtracts the
 supplied background; it does not estimate it. A spatial noise map is reduced
 to its median for the DAO threshold. ``sharp_limit`` and ``round_limit`` select
-source shapes, ``exclude_border`` controls kernel-edge detections, and
-``positions`` restricts searches to supplied candidates. See the
+source shapes and ``exclude_border`` controls kernel-edge detections.
+Providing ``positions`` bypasses peak finding: the supplied pixel coordinates
+are refined and filtered, rather than used as centers of a new nearby search.
+See the
 `Photutils detection description
 <https://photutils.readthedocs.io/en/stable/user_guide/detection.html>`_
 for the underlying kernel and shape statistics.
@@ -188,7 +190,9 @@ Fit the detected isolated star with the Gaussian model::
 
 This width characterizes the fitted sources. It is not an aperture correction
 or a model of spatially varying seeing. Saturated, blended or truncated profiles
-can give unrepresentative widths.
+can give unrepresentative widths. If no fit yields a finite value, the function
+returns ``min_fwhm`` (3 pixels by default), potentially with a NumPy warning.
+That fallback is a lower bound supplied by the caller, not a measured width.
 
 .. _empty-detection-behavior:
 
@@ -333,8 +337,8 @@ Keep the gain and error scale explicit
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The wrapper's ``gain`` divides input pixels before measurement **and** is
-passed as Photutils' ``effective_gain``. For an ADU image with gain
-:math:`G` (in :math:`e^-/\mathrm{ADU}`), dividing both the signal and the
+passed as Photutils' ``effective_gain``. For an ADU pixel value :math:`D` and
+gain :math:`G` (in :math:`e^-/\mathrm{ADU}`), dividing both the signal and the
 Poisson noise by :math:`G` leaves the Poisson SNR equal to :math:`\sqrt{D}`
 rather than the true electron-counting SNR :math:`\sqrt{G D}` (off by
 :math:`\sqrt{G}`). It is therefore not a drop-in detector gain argument for ADU

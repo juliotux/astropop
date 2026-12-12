@@ -6,7 +6,7 @@ Register images and measure transforms
 The :mod:`astropop.image.register` module estimates the relative motion between
 images and resamples them onto a reference image's pixel grid. It provides
 cross-correlation for translations and asterism matching for stellar fields
-with translation and rotation. Registration operates on pixel coordinates;
+with translation, rotation and scale. Registration operates on pixel coordinates;
 it does not use a WCS to find the alignment.
 
 List interfaces: ``compute_shift_list`` and ``register_framedata_list``

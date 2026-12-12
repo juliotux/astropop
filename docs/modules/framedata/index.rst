@@ -370,8 +370,8 @@ array is hidden by the configuration.
 Memory mapping
 --------------
 
-Frames retain the existing cache-directory policy: the default is a temporary
-folder under the Astropy cache. ``enable_memmap()`` uses that configured folder;
+Each frame has a managed cache directory, by default a temporary folder under
+the Astropy cache. ``enable_memmap()`` uses that configured folder;
 no explicit directory is required. To choose the location yourself::
 
     >>> from tempfile import TemporaryDirectory
@@ -382,8 +382,7 @@ no explicit directory is required. To choose the location yourself::
     ...     cached.disable_memmap()  # load present arrays and remove their files
 
 Use a dedicated cache directory. The current cache manager removes the directory
-on cleanup, including any other files it contains. Cache ownership policy is
-unchanged by the optional-array feature.
+on cleanup, including any other files it contains.
 
 Only present arrays create mapped files. Removing uncertainty or flags closes
 and deletes that array's file without reading it back into memory. Disabling

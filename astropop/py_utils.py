@@ -71,8 +71,10 @@ def check_number(value: object) -> bool:
     Returns
     -------
     is_number
-        `True` if the value is a real scalar number (excluding `bool`,
-        `complex`, strings, lists and arrays) and `False` otherwise.
+        True for a ``numbers.Number`` instance other than Python ``bool`` or
+        ``complex``, and False otherwise. Some NumPy complex scalar types
+        pass this type check; it does not establish that a value is real or
+        finite.
 
     Examples
     --------

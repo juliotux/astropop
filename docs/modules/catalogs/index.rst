@@ -16,15 +16,17 @@ wrappers:
 * **Unified coordinate and photometry storage:** |SourcesCatalog| wraps a
   |SkyCoord| instance with object IDs, observation epochs/proper-motion
   support, and named photometric bands stored as uncertainty-aware ``QFloat``
-  quantities (including magnitude-to-flux conversions and band queries).
+  quantities. Access magnitudes and their errors by band; conversions to
+  physical flux require the appropriate photometric system and zero point.
 * **Transparent local and online catalogs:** Online query builders for SIMBAD,
   Gaia DR3 (via VizieR), pre-configured VizieR surveys (such as UCAC4/5, APASS9,
   GSC2.4.2, 2MASS, WISE/AllWISE, Tycho-2, SkyMapper, and VSX), and custom
   ``VizierSourcesCatalog`` definitions return the same |SourcesCatalog| API as
   manually constructed offline tables.
-* **Matching and resilient querying:** Built-in helpers perform angular
-  cone/nearest-neighbor cross-matching (``match_objects``) and coordinate or ID
-  normalization, while online queries support retries and mirror selection.
+* **Matching and querying:** ``match_objects`` selects the nearest reference
+  within an angular tolerance for each input position. Online adapters query
+  sky regions, normalize coordinates and IDs, and support retries and mirror
+  selection.
 
 See :doc:`selection` for service choice, mirror/query-failure handling, and
 snapshot reuse. This page covers |SourcesCatalog| construction, photometric

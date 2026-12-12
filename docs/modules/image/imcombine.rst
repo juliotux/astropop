@@ -392,9 +392,10 @@ from overflowing a ``uint16`` mean accumulator. The entire stack is never
 converted to a wider temporary cube: scatter and quadrature use bounded blocks.
 Intermediate precision follows NumPy's reduction and dtype-promotion rules.
 
-Integer data and uncertainty outputs discard fractional parts toward zero only
-when the final reduction is stored. Fractional sum-normalization factors are
-applied before that conversion. Final conversion follows NumPy's normal casting
+Fractional intermediate results are truncated toward zero when stored in
+integer data and uncertainty outputs. Fractional sum-normalization factors are
+applied before that conversion. Input conversion to the selected storage dtype
+can also discard fractional values before combination. Final conversion follows NumPy's normal casting
 rules, including overflow when a result cannot fit the selected type. Select a
 storage dtype with sufficient range. NumPy's floating calculations can also lose
 precision for large 64-bit integer values. Floating outputs retain the precision

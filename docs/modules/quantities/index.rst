@@ -139,8 +139,9 @@ Units and Conversion
 --------------------
 
 ``to(unit)`` and ``<< unit`` return a converted QFloat, scaling both nominal
-values and uncertainties. Compatible units are converted automatically during
-addition, subtraction, multiplication, and division. Incompatible conversion
+values and uncertainties. Addition and subtraction convert compatible units
+automatically. Multiplication and division combine the original unit factors;
+use ``to`` to express the result in a chosen unit. Incompatible conversion
 raises Astropy ``UnitConversionError``::
 
     >>> distance = QFloat(1000, 0.01, 'm')
@@ -158,6 +159,17 @@ raises Astropy ``UnitConversionError``::
     ... except UnitConversionError:
     ...     print('Length cannot be converted to time.')
     Length cannot be converted to time.
+
+For example, a ratio of lengths can retain a scaled dimensionless unit.
+Convert it explicitly before using its nominal value as a unitless number::
+
+    >>> ratio = QFloat(1, unit='m') / QFloat(25, unit='cm')
+
+    >>> # The stored nominal value still carries the meter/centimeter scale factor.
+    >>> print('Stored ratio:', ratio.nominal, ratio.unit)
+    Stored ratio: 0.04 m / cm
+    >>> print('Dimensionless ratio:', ratio.to('').nominal)
+    Dimensionless ratio: 4.0
 
 Math Operations and Error Propagation
 -------------------------------------
