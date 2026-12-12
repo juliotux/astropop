@@ -75,29 +75,29 @@ environment; building those dependencies from source may require compilers.
 Install with conda, conda-forge or mamba
 ----------------------------------------
 
-Anaconda, Miniconda, Miniforge and Mamba environments are the easiest way to
-get Astropop's compiled scientific dependencies and the optional
-Astrometry.net solver together. Use the ``conda-forge`` channel and keep it as
-the only strict channel to avoid mixing incompatible binary builds. (With
-Miniforge, ``conda-forge`` is already the default; ``mamba`` accepts the same
-commands as ``conda``.)
+Conda and mamba can install binary builds of the scientific dependencies and
+the optional Astrometry.net solver in one environment. The command below uses
+only ``conda-forge``: ``--override-channels`` excludes channels configured in
+your ``.condarc``. See conda's `channel management guide
+<https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-channels.html>`_.
+``mamba`` accepts the same environment-creation command.
 
 Create the environment with the scientific dependencies and, optionally, the
 ``astrometry`` package, which provides the ``solve-field`` program:
 
 .. code-block:: console
 
-    $ conda create -n astropop -c conda-forge --strict-channel-priority \
+    $ conda create -n astropop -c conda-forge --override-channels \
         python=3.14 pip numpy scipy astropy photutils scikit-image \
-        scikit-learn astroquery matplotlib astrometry
+        scikit-learn astroquery astroscrappy matplotlib astrometry
 
     $ conda activate astropop
 
 Omit ``astrometry`` if you will not use the Astrometry.net solver; it can also
-be added later with ``conda install -c conda-forge astrometry``. Then install
-Astropop itself with pip inside the activated environment, so that conda
-supplies the compiled dependencies and pip only adds Astropop and the pure
-Python packages it needs:
+be added later with ``conda install -c conda-forge --override-channels astrometry``.
+Then install Astropop with pip inside the activated environment. pip installs
+missing requirements and may replace packages whose versions do not satisfy
+Astropop's package metadata:
 
 .. code-block:: console
 

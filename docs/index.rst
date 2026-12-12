@@ -16,7 +16,7 @@ New to Astropop? Follow the path below.
 Where to start
 --------------
 
-1. **Install Astropop** (about five minutes). :doc:`getting_started/installation`
+1. **Install Astropop.** :doc:`getting_started/installation`
    shows how to create a clean Python environment and install the package with
    ``pip``. It also explains the two optional pieces: plotting support
    (``astropop[all]``) and the external Astrometry.net ``solve-field`` program,
@@ -25,10 +25,11 @@ Where to start
    small image container with units and uncertainties and does arithmetic with
    it, which confirms that the installation works.
 3. **Download the example data.** :doc:`getting_started/examples` provides the
-   data archive and notebook setup used by every tutorial.
+   synthetic data archive and notebook setup. The real-data tutorials provide
+   their own download instructions.
 4. **Learn the conventions.** :doc:`getting_started/conventions` explains pixel
-   origins (zero-based NumPy against one-based FITS), which is the most common
-   source of off-by-one errors when mixing tools.
+   origins (zero-based NumPy against one-based FITS) to help avoid off-by-one
+   errors when mixing tools.
 5. **Pick a workflow.** Follow a complete, runnable tutorial for your goal (see
    the table below).
 

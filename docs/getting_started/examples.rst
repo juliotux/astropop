@@ -3,6 +3,10 @@ Download and run the examples
 
 .. tutorial-data::
 
+The archive supplies the synthetic tutorial workflows and their ten notebook
+companions. The HD 5980 and SPARC4 real-data tutorials have separate observing
+data downloads described on their own pages.
+
 Start with :doc:`installation` to select a Python environment and Jupyter
 kernel. Extract the archive into a working directory and keep this layout:
 

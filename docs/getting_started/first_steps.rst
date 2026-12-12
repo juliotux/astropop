@@ -69,5 +69,5 @@ Use :func:`~astropop.framedata.read_framedata` for existing files (for example,
 configuration **before loading or creating frames** when memory savings are
 required; see :ref:`optional-frame-arrays`. Continue with
 :doc:`../tutorials/ccd_reduction/index` for a complete offline
-FITS-to-photometry example, :doc:`../tutorials/index` for all workflows, or
+CCD calibration workflow, :doc:`../tutorials/index` for all workflows, or
 :doc:`../modules/index` for module explanations and API references.

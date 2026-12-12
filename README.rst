@@ -20,8 +20,9 @@ Combine these tools into a reduction sequence suited to your instrument:
 - SIMBAD, VizieR and Gaia queries and local source matching.
 - FITS file grouping by headers and wrappers for the external Astrometry.net solver.
 
-The `offline tutorials <https://astropop.readthedocs.io/en/latest/tutorials/index.html>`_
-show how to connect these steps and inspect their results. Catalog matching
+The `tutorials <https://astropop.readthedocs.io/en/latest/tutorials/index.html>`_
+include offline synthetic workflows and examples using real observations.
+They show how to connect these steps and inspect their results. Catalog matching
 supplies candidate references; selecting standards and fitting a photometric
 calibration remain explicit workflow steps. Astropop does not currently provide
 PSF photometry or an automatic end-to-end reduction for every instrument.
@@ -51,9 +52,9 @@ Installation
 
 Install a release in an activated Python environment:
 
-.. code-block:: bash
+.. code-block:: console
 
-    python -m pip install astropop
+    $ python -m pip install astropop
 
 For optional plotting support, use ``python -m pip install 'astropop[all]'``.
 
@@ -63,22 +64,26 @@ Conda environment
 To create an isolated environment with conda, then install Astropop and its
 Python dependencies:
 
-.. code-block:: bash
+.. code-block:: console
 
-    conda create -n astropop -c conda-forge python=3.14 pip
-    conda activate astropop
-    python -m pip install 'astropop[all]'
+    $ conda create -n astropop -c conda-forge python=3.14 pip
+
+    $ conda activate astropop
+
+    $ python -m pip install 'astropop[all]'
 
 Development checkout
 --------------------
 
 To work on the source and install the test and documentation dependencies:
 
-.. code-block:: bash
+.. code-block:: console
 
-    git clone https://github.com/sparc4-dev/astropop.git
-    cd astropop
-    python -m pip install -e '.[all,test,docs]'
+    $ git clone https://github.com/sparc4-dev/astropop.git
+
+    $ cd astropop
+
+    $ python -m pip install -e '.[all,test,docs]'
 
 See `installation and first steps
 <https://astropop.readthedocs.io/en/latest/getting_started/installation.html>`_ for optional
