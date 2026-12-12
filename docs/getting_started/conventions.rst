@@ -114,7 +114,7 @@ together rather than applying a full-image WCS to unadjusted cutout positions.
 .. plot::
     :include-source: false
     :alt: A three-row, five-column image labeled with zero-based and one-based pixel centers, followed by its two-row, three-column crop with a new local origin.
-    :caption: The red rectangle selects rows 1 to 2 and columns 2 to 4 in NumPy indexing. The crop starts at full-image (x, y) = (2, 1), so subtract that offset from source positions when moving into the crop.
+    :caption: The orange rectangle selects rows 1 to 2 and columns 2 to 4 in NumPy indexing. The crop starts at full-image (x, y) = (2, 1), so subtract that offset from source positions when moving into the crop.
 
     import matplotlib.pyplot as plt
     import numpy as np
@@ -142,8 +142,11 @@ together rather than applying a full-image WCS to unadjusted cutout positions.
         ax.grid(which='minor', color='white', linewidth=1.5)
         ax.tick_params(which='minor', length=0)
 
-    axes[0].add_patch(Rectangle((1.5, 0.5), 3, 2, fill=False, ec='C3', lw=2))
-    axes[1].add_patch(Rectangle((2.5, 1.5), 3, 2, fill=False, ec='C3', lw=2))
+    # Dark underlay plus a thick orange outline stays visible over the pale
+    # blue pixels and the white grid lines.
+    for ax, corner in ((axes[0], (1.5, 0.5)), (axes[1], (2.5, 1.5))):
+        ax.add_patch(Rectangle(corner, 3, 2, fill=False, ec='black', lw=6))
+        ax.add_patch(Rectangle(corner, 3, 2, fill=False, ec='#ff7f0e', lw=3.5))
     axes[2].set_xlabel('Column x\nFull-image (2, 1) becomes crop (0, 0)',
                        fontsize=9)
 
