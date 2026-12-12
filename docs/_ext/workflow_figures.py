@@ -487,10 +487,22 @@ def plot_photometric_calibration() -> Figure:
                                             ns['calibrators'], ns['check'])
 
 
+def load_real_data(name: str) -> dict[str, np.ndarray]:
+    """Download and reduce a real tutorial dataset once for its inline plots."""
+    from real_data_workflows import real_data
+
+    return real_data(name)
+
+
 def setup(app: Sphinx) -> dict[str, bool]:
     """Track the shared source used by the workflow figures."""
     def track_source(app: Sphinx, docname: str, source: list[str]) -> None:
         """Invalidate pages when either plotting or example-replay code changes."""
+        if 'load_real_data(' in source[0]:
+            app.env.note_dependency(__file__)
+            app.env.note_dependency(str(Path(__file__).with_name('real_data_workflows.py')))
+            app.env.note_dependency(str(Path(__file__).with_name('guide_figures.py')))
+            app.env.note_dependency(str(Path(__file__).with_name('tutorial_notebooks.py')))
         if 'plot:: _ext/workflow_figures.py' in source[0]:
             app.env.note_dependency(__file__)
             app.env.note_dependency(str(Path(__file__).with_name('guide_figures.py')))

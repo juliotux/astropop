@@ -6,7 +6,9 @@ photometry produces a measurement table; magnitude calibration also requires
 a solved WCS and local standards from :doc:`../astrometry_catalogs/index`.
 The light curve uses a separate individual-exposure sequence with the same
 calibration masters, not the stacked image. Each workflow saves measurements
-and quality information. All three run offline with :doc:`../../getting_started/examples`.
+and quality information. The three synthetic workflows run offline with
+:doc:`../../getting_started/examples`; :doc:`real_data_hd5980` downloads a real
+OPD dataset.
 
 .. toctree::
     :maxdepth: 1
@@ -14,3 +16,4 @@ and quality information. All three run offline with :doc:`../../getting_started/
     photometry
     photometric_calibration
     light_curve
+    real_data_hd5980

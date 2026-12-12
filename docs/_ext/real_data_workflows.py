@@ -1,0 +1,89 @@
+"""Replay the real-data tutorials for plots, using Astropy's download cache."""
+
+from __future__ import annotations
+
+from contextlib import chdir, redirect_stdout
+from functools import lru_cache
+from io import StringIO
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from textwrap import dedent
+from typing import Iterator
+
+import numpy as np
+
+
+PAGES = {
+    'hd5980': 'photometry/real_data_hd5980.rst',
+    'sparc4': 'polarimetry/real_data_sparc4.rst',
+}
+
+
+def _literal_blocks(source: str) -> Iterator[str]:
+    """Read the recipes' literal Python blocks, excluding plots and output blocks."""
+    from tutorial_notebooks import indented_block
+
+    lines = source.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if not line.rstrip().endswith('::') or line.startswith('..'):
+            continue
+        while index < len(lines) and not lines[index].strip():
+            index += 1
+        block, index = indented_block(lines, index)
+        if block:
+            yield dedent('\n'.join(block))
+
+
+def real_data(name: str) -> dict[str, np.ndarray]:
+    """Reuse a page's reduction across its plots, invalidating on source edits."""
+    page = Path(__file__).resolve().parents[1] / 'tutorials' / PAGES[name]
+    return _execute(name, page.read_text())
+
+
+@lru_cache(maxsize=2)
+def _execute(name: str, source: str) -> dict[str, np.ndarray]:
+    """Execute numerical steps once; WCS solvers and catalog queries stay manual."""
+    if name == 'hd5980':
+        # The first three sections download, reduce, register and measure stars.
+        numerical, separator, _ = source.partition('Solve the WCS with Astrometry.net')
+        if not separator:
+            raise ValueError('Missing HD 5980 WCS section boundary')
+        sections = [numerical]
+    else:
+        # Only calibration, reference-beam measurement and the final Stokes fit
+        # are needed. Sections 3–4 require external indexes and online catalogs.
+        headings = list(re.finditer(r'^[35]\. [^\n]+\n-+\n', source, re.MULTILINE))
+        if len(headings) != 2:
+            raise ValueError('Missing SPARC4 astrometry/polarimetry section boundaries')
+        sections = [source[:headings[0].start()], source[headings[1].end():]]
+
+    namespace = {'__name__': '__real_data_tutorial__'}
+    with TemporaryDirectory() as temporary, chdir(temporary), redirect_stdout(StringIO()):
+        for section in sections:
+            for code in _literal_blocks(section):
+                # The visible recipe calls astropy.utils.data.download_file
+                # with cache=True. Do not maintain a second reduction pipeline.
+                exec(compile(code, f'{name}.rst', 'exec'), namespace)
+
+        if name == 'hd5980':
+            measured = namespace['measured']
+            return {
+                'combined_adu': np.asarray(namespace['combined'].data),
+                'sky_e': namespace['sky_e'],
+                'x': np.asarray(measured['x']),
+                'y': np.asarray(measured['y']),
+                'flux_e': np.asarray(measured['flux']),
+                'gain': np.asarray(namespace['gain']),
+            }
+        values = {
+            'reference_adu': np.asarray(namespace['ref_frame'].data),
+            'best': np.asarray(namespace['best']),
+        }
+        for key in ('xo', 'yo', 'xe', 'ye', 'psi2', 'fo2', 'fe2', 'eo2', 'ee2',
+                    'psi4', 'fo4', 'fe4', 'eo4', 'ee4'):
+            values[key] = np.asarray(namespace[key])
+        return values
