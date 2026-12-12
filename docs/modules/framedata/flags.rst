@@ -10,7 +10,7 @@ integer arrays.
 .. _pixel-mask-bit-map:
 
 PixelMaskFlags: the eight-bit map
---------------------------------
+----------------------------------
 
 Each pixel stores one ``uint8`` value. Bit positions are numbered from zero:
 bit ``n`` contributes ``2**n`` when set. The table shows each flag on its own;

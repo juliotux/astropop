@@ -85,6 +85,14 @@ def _execute(name: str, source: str) -> dict[str, np.ndarray]:
         values = {
             'reference_adu': np.asarray(namespace['ref_frame'].data),
             'best': np.asarray(namespace['best']),
+            'gain': np.asarray(namespace['gain']),
+            'exptime': np.asarray(namespace['exptime']),
+            'flux_o_det': np.asarray(namespace['flux_o_det']),
+            'total_flux': np.asarray(namespace['total_flux']),
+            'total_err': np.asarray(namespace['total_err']),
+            'pair_good': np.asarray(namespace['pair_good']),
+            'bkg_o': np.asarray(namespace['meas_o']['bkg']),
+            'bkg_e': np.asarray(namespace['meas_e']['bkg']),
         }
         for key in ('xo', 'yo', 'xe', 'ye', 'psi2', 'fo2', 'fe2', 'eo2', 'ee2',
                     'psi4', 'fo4', 'fe4', 'eo4', 'ee4'):
