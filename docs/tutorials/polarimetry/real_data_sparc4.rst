@@ -101,7 +101,10 @@ Calibrate the first ``L2`` exposure as ``ref_frame``, detect stars with
 extraordinary (``E``) beams via the Savart displacement
 (``dx ≈ +9.6 px``, ``dy ≈ +42.0 px``), and measure both beams of **every**
 classified pair in electrons. All downstream steps (WCS, photometric
-calibration, and polarimetry target selection) reuse these arrays directly::
+calibration, and polarimetry target selection) reuse these arrays directly.
+A five-sigma reference detection includes fainter field stars; reused beam
+assignments are removed so a detection cannot supply several physical pairs.
+The later tracking loop uses a higher threshold only for the bright target::
 
     from astropop.photometry import background, daofind, aperture_photometry
     from astropop.polarimetry import match_pairs, SLSDualBeamPolarimetry
@@ -112,8 +115,13 @@ calibration, and polarimetry target selection) reuse these arrays directly::
     ref_frame = flat_correct(subtract_bias(read_framedata(l2_files[0], unit='adu'),
                                            master_zero), master_dflat)
     sky0, rms0 = background(ref_frame.data, box_size=64, filter_size=3, global_bkg=False)
-    det0 = daofind(ref_frame.data, threshold=20, background=sky0, noise=rms0, fwhm=4.0)
+    det0 = daofind(ref_frame.data, threshold=5, background=sky0, noise=rms0, fwhm=4.0)
     pairs0 = match_pairs(det0['x'], det0['y'], 9.6, 42.0, tolerance=3.0)
+
+    # Deeper detection includes faint stars; discard reused beam assignments.
+    use_count = np.bincount(np.concatenate([pairs0['o'], pairs0['e']]),
+                            minlength=len(det0))
+    pairs0 = pairs0[(use_count[pairs0['o']] == 1) & (use_count[pairs0['e']] == 1)]
 
     xo, yo = det0['x'][pairs0['o']], det0['y'][pairs0['o']]
     xe, ye = det0['x'][pairs0['e']], det0['y'][pairs0['e']]
@@ -142,7 +150,7 @@ calibration, and polarimetry target selection) reuse these arrays directly::
 
 .. plot::
     :include-source: false
-    :alt: Two-panel figure showing the SPARC4 channel 1 reference frame with all 15 classified Savart pairs connected on the left, and a zoomed cutout around Hilt 781 showing the ordinary and extraordinary apertures and sky annuli on the right.
+    :alt: Two-panel figure showing the SPARC4 channel 1 reference frame with all classified Savart pairs connected on the left, and a zoomed cutout around Hilt 781 showing the ordinary and extraordinary apertures and sky annuli on the right.
     :caption: Classified Savart-plate pairs on the reference ``L2`` frame (left) and zoomed cutout of Hilt 781 showing the 10 px apertures (solid) and 16–22 px sky annuli (dashed) for ordinary (cyan) and extraordinary (orange) beams (right).
 
     import matplotlib.pyplot as plt
@@ -458,22 +466,23 @@ APASS9 ``'g_'`` (note the trailing underscore in ``vizier.apass9``'s Sloan
 
     ref_coords = catalog.get_coordinates()
     ref_g = catalog.magnitude('g_')
-    index, separation, _ = ref_coords.match_to_catalog_sky(sky)
+    # Each pair must be the nearest detection to its nearest reference source.
+    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
+    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
+    match_radius = 2.0 * u.arcsec
+    matched = ((separation < match_radius)
+               & (reverse_index[reference_index] == np.arange(len(total_flux))))
+    reference_g = ref_g.nominal[reference_index]
+    reference_error = ref_g.uncertainty[reference_index]
 
-    # Distant catalog entries must not make an otherwise unique match ambiguous.
-    close = separation < 1.0 * u.arcsec
-    unique = np.bincount(index[close], minlength=len(total_flux))[index] == 1
-    # Reserve the target for inspection rather than fitting its own calibration.
-    usable = (close & unique & pair_good[index]
-              & (index != best)
-              & np.isfinite(ref_g.nominal)
-              & np.isfinite(ref_g.uncertainty) & (ref_g.uncertainty > 0))
-
-    m_inst_match = -2.5 * np.log10(total_flux[index[usable]] / exptime)
-    m_inst_err_match = (2.5 / np.log(10)
-                        * total_err[index[usable]] / total_flux[index[usable]])
-    offsets = ref_g.nominal[usable] - m_inst_match
-    offset_err = np.hypot(ref_g.uncertainty[usable], m_inst_err_match)
+    # Fit all valid, unflagged field-star matches, reserving the target pair.
+    usable = (matched & pair_good & (np.arange(len(total_flux)) != best)
+              & np.isfinite(reference_g)
+              & np.isfinite(reference_error) & (reference_error > 0))
+    m_inst_match = -2.5 * np.log10(total_flux[usable] / exptime)
+    m_inst_err_match = (2.5 / np.log(10) * total_err[usable] / total_flux[usable])
+    offsets = reference_g[usable] - m_inst_match
+    offset_err = np.hypot(reference_error[usable], m_inst_err_match)
     weights = 1.0 / np.square(offset_err)
     zp_g = np.sum(weights * offsets) / np.sum(weights)
     zp_g_err = 1.0 / np.sqrt(np.sum(weights))
@@ -508,82 +517,114 @@ color/extinction caveats.
 Inspect the total-intensity zero point
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The next diagnostic uses the ordinary-beam WCS above and a
+The diagnostic uses the recorded ordinary-beam WCS and the complete
 :download:`local APASS9 g' snapshot <../../_static/hilt781_apass9_g.ecsv>`
-containing only positions, magnitudes and errors (94 rows in the documented
-5 arcmin cone; query provenance is stored in its metadata). The plotting code
-makes no catalog request. It matches those positions to the 15 classified
-pairs, requires a unique match within 1 arcsec and unflagged photometry, and
-reserves the target pair from the fit as in the recipe above.
+(94 rows in the 5 arcmin cone, including missing magnitudes and errors).
+The deeper five-sigma detection finds more pairs than the bright-source
+sample originally used for the WCS fit. The detector image is unchanged,
+so the recorded WCS can still be used without solving astrometry again.
 
-On the left, each offset is ``g_catalog - m_instrumental`` using
-``(F_o + F_e) / 20 s``. The weighted line and formal error band are shown
-against catalog magnitude. The right panel shows calibrated-minus-catalog
-residuals for the same standards. With only three selected standards and
-residuals larger than their quoted errors, this is a **provisional diagnostic**,
-not a validated absolute calibration. Inspect blending, aperture losses, the
-effective gain and passband/color terms before accepting its zero point.
-The target is excluded from the fit, but has not been validated here as an
-independent photometric check star.
+The matching radius is explicitly ``2 arcsec``: APASS counterparts in this
+field can lie beyond the earlier 1 arcsec cut. Reciprocal nearest neighbors
+are required to avoid assigning one reference star to several pairs. Review
+the positions and separations when adapting that tolerance to another field.
+
+The field map includes every classified pair. Both magnitude panels include
+**all** reciprocal matches with a finite reference magnitude and positive
+finite measured total flux, using ``(F_o + F_e) / 20 s``. Blue points enter the
+fit; orange crosses remain visible when excluded by photometry flags,
+unavailable/zero catalog errors or the target reservation. Pairs without a
+reference g' magnitude remain visible in the field map but cannot supply a
+zero point. No brightness, isolation or residual-clipping cut is applied.
+
+The line and band show the weighted zero point and its formal error. The
+residuals are for the same stars, not independent checks. This expanded field
+comparison is still provisional: inspect blending, aperture losses, effective
+gain and color terms before accepting the calibration.
 
 .. plot::
     :context: close-figs
     :include-source: false
-    :alt: Three APASS9 g-band zero-point candidates for paired SPARC4 sources, their weighted fit, and calibrated-minus-catalog residuals showing disagreement beyond the formal errors.
-    :caption: Provisional total-intensity calibration from the same ordinary-beam WCS and summed beam fluxes used in the recipe. Hilt 781 is excluded from the zero-point fit. The residual scatter, rather than the narrow formal error band alone, indicates the quality of this small standard sample.
+    :alt: Complete detected field with catalog-matched stars marked, all measurable g'-band zero-point offsets, and calibrated-minus-catalog residuals. Fit stars and excluded matches have different symbols.
+    :caption: Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. No magnitude, isolation or residual-clipping cut is used.
 
     from pathlib import Path
     from astropy import units as u
     from astropy.coordinates import SkyCoord
     from astropy.table import Table
+    from astropy.visualization import simple_norm
     import workflow_figures
 
-    # The preceding context supplies recorded_wcs and the measured beam arrays.
+    # Reuse the preceding plot's recorded WCS and the local catalog snapshot.
     snapshot_path = (Path(workflow_figures.__file__).resolve().parents[1]
                      / '_static' / 'hilt781_apass9_g.ecsv')
     reference = Table.read(snapshot_path)
     ref_coords = SkyCoord(reference['RAJ2000'], reference['DEJ2000'], frame='icrs')
-    ref_g = reference["g'mag"].filled(np.nan)
-    ref_error = reference["e_g'mag"].filled(np.nan)
-    sky = recorded_wcs.pixel_to_world(values['xo'], values['yo'])
-    index, separation, _ = ref_coords.match_to_catalog_sky(sky)
-    # Count only candidates inside the matching radius when checking uniqueness.
-    close = separation < 1 * u.arcsec
-    unique = np.bincount(index[close], minlength=len(sky))[index] == 1
-    usable = (close & unique & values['pair_good'][index]
-              & (index != int(values['best']))
-              & np.isfinite(ref_g) & np.isfinite(ref_error) & (ref_error > 0))
+    ref_mag = np.asarray(reference["g'mag"].filled(np.nan))
+    ref_error = np.asarray(reference["e_g'mag"].astype(float).filled(np.nan))
+    x, y = values['xo'], values['yo']
+    sky = recorded_wcs.pixel_to_world(x, y)
 
-    # Sum the two beams before taking a logarithm; both belong to the same star.
-    flux = values['total_flux'][index[usable]]
-    flux_error = values['total_err'][index[usable]]
-    m_inst = -2.5 * np.log10(flux / values['exptime'])
-    m_inst_error = 2.5 / np.log(10) * flux_error / flux
-    offsets = ref_g[usable] - m_inst
-    offset_error = np.hypot(ref_error[usable], m_inst_error)
-    weights = 1 / offset_error**2
-    zero_point = np.sum(weights * offsets) / np.sum(weights)
+    # Reciprocal matching prevents a reference source being reused for two stars.
+    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
+    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
+    matched = ((separation < 2 * u.arcsec)
+               & (reverse_index[reference_index] == np.arange(len(sky))))
+    magnitude, magnitude_error = ref_mag[reference_index], ref_error[reference_index]
+    flux, flux_error = values['total_flux'], values['total_err']
+    target = np.arange(len(sky)) == int(values['best'])
+    plottable = (matched & np.isfinite(magnitude) & np.isfinite(flux) & (flux > 0))
+    usable = (plottable & values['pair_good'] & ~target
+              & np.isfinite(flux_error) & (flux_error > 0)
+              & np.isfinite(magnitude_error) & (magnitude_error > 0))
+    excluded = plottable & ~usable
+
+    # Keep every measurable match in the diagnostic, including excluded points.
+    offsets = np.full(len(sky), np.nan)
+    offsets[plottable] = magnitude[plottable] + 2.5 * np.log10(flux[plottable] / values['exptime'])
+    instrumental_error = np.full(len(sky), np.nan)
+    instrumental_error[plottable] = (2.5 / np.log(10)
+                                    * flux_error[plottable] / flux[plottable])
+    offset_error = np.hypot(magnitude_error, instrumental_error)
+    weights = 1 / offset_error[usable]**2
+    zero_point = np.sum(weights * offsets[usable]) / np.sum(weights)
     formal_error = 1 / np.sqrt(np.sum(weights))
     residual = zero_point - offsets
-    rms = np.sqrt(np.mean(residual**2))
+    rms = np.sqrt(np.mean(residual[usable]**2))
 
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.3), layout='constrained')
-    axes[0].errorbar(ref_g[usable], offsets, yerr=offset_error,
-                     fmt='o', capsize=3, label=f'{usable.sum()} selected pairs')
-    axes[0].axhline(zero_point, color='C3',
-                    label=f'Weighted ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
-    axes[0].axhspan(zero_point - formal_error, zero_point + formal_error,
-                    color='C3', alpha=0.2)
-    axes[0].set(title='Total-intensity zero points',
-                ylabel="g' catalog − m instrumental (mag)")
-    axes[0].legend(fontsize='small')
-    axes[1].errorbar(ref_g[usable], residual, yerr=offset_error, fmt='o', capsize=3)
-    axes[1].axhline(0, color='C3', ls='--')
-    axes[1].set(title=f'Fit residuals: RMS = {rms:.3f} mag',
-                ylabel="g' calibrated − g' catalog (mag)")
-    for ax in axes:
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.5), layout='constrained')
+    pixels = values['reference_adu']
+    axes[0].imshow(pixels, origin='lower', cmap='gray',
+                    norm=simple_norm(pixels, 'asinh', percent=99.5))
+    axes[0].scatter(x, y, s=14, facecolors='none', edgecolors='0.65',
+                    linewidths=0.5, label=f'{len(sky)} detected')
+    axes[0].scatter(x[usable], y[usable], s=46, facecolors='none', edgecolors='C0',
+                    label=f'{usable.sum()} fit stars')
+    axes[0].scatter(x[excluded], y[excluded], s=36, marker='x', color='C1',
+                    label=f'{excluded.sum()} excluded matches')
+    axes[0].scatter(x[target], y[target], marker='*', s=90, color='C3', label='Target')
+    axes[0].set(title=f"Full field: {plottable.sum()} g' matches",
+                xlabel='x (pixel)', ylabel='y (pixel)')
+    axes[0].legend(fontsize='x-small', loc='lower left')
+
+    # Excluded stars have no error bars: some lack a usable catalog error.
+    for ax, ordinate in zip(axes[1:], [offsets, residual]):
+        ax.errorbar(magnitude[usable], ordinate[usable], yerr=offset_error[usable],
+                     fmt='o', ms=4, capsize=2, label=f'{usable.sum()} fit stars')
+        ax.scatter(magnitude[excluded], ordinate[excluded], marker='x', color='C1',
+                    label=f'{excluded.sum()} excluded matches')
         ax.set_xlabel("Catalog g' magnitude")
         ax.grid(alpha=0.2)
+    axes[1].axhline(zero_point, color='C3',
+                    label=f'ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
+    axes[1].axhspan(zero_point - formal_error, zero_point + formal_error,
+                    color='C3', alpha=0.2)
+    axes[1].set(title='All measurable catalog matches',
+                ylabel="g' catalog − m instrumental (mag)")
+    axes[1].legend(fontsize='x-small')
+    axes[2].axhline(0, color='C3', ls='--')
+    axes[2].set(title=f'Fit residual RMS = {rms:.3f} mag',
+                ylabel="g' calibrated − g' catalog (mag)")
 
 5. Fit Hilt 781 half-wave (``L2``) and quarter-wave (``L4``) polarimetry
 ------------------------------------------------------------------------
@@ -644,8 +685,8 @@ and fit with :class:`~astropop.polarimetry.SLSDualBeamPolarimetry`::
           f'theta={res4.theta.nominal:.2f}+/-{res4.theta.uncertainty:.2f} deg, '
           f'RMS resid={np.sqrt(np.mean(r4**2)):.5f}')
 
-Verified ``L2`` beam photometry (``15`` classified pairs on frame 0;
-``O = (471.25, 543.61)``, ``E = (461.70, 501.78)``) and Stokes fits:
+Verified target ``L2`` beam photometry at
+``O = (471.25, 543.61)``, ``E = (461.70, 501.78)`` and fitted Stokes parameters:
 
 .. code-block:: text
 
