@@ -361,7 +361,10 @@ Inspect the ordinary-beam sky projection
 
 The following WCSAxes view uses a recorded quadratic TAN-SIP fit from
 Astrometry.net 0.97 to the ordinary-beam detections in this exact reference
-exposure. The header is stored in the plot code, so a documentation build
+exposure, displayed with **north up and east to the right**. Bilinear
+resampling places the image on a TAN sky grid; blank margins are outside the
+detector footprint. Measurements still use the original detector pixels.
+The header is stored in the plot code, so a documentation build
 neither solves astrometry nor downloads indexes. The cyan circles identify
 ordinary-beam sources: the second, extraordinary image of each star does
 **not** share the same pixel-to-sky mapping.
@@ -376,14 +379,14 @@ validation before using it for precision astrometry.
 .. plot::
     :context: reset
     :include-source: false
-    :alt: SPARC4 reference exposure with WCSAxes sky coordinates and ordinary-beam sources circled, beside a detector-grid map of the fitted SIP correction.
-    :caption: Sky coordinates apply to the ordinary beam (cyan). The second panel shows the fitted nonlinear SIP displacement relative to the linear TAN model; arrow lengths are enlarged 10 times.
+    :alt: North-up, east-right SPARC4 reference exposure with WCSAxes sky coordinates and ordinary-beam sources circled, beside a detector-grid map of the fitted SIP correction.
+    :caption: North-up, east-right sky coordinates apply to the ordinary beam (cyan); the source markers follow the reprojection. The second panel remains in the original detector frame and shows the fitted nonlinear SIP displacement relative to the linear TAN model; arrow lengths are enlarged 10 times.
 
     import matplotlib.pyplot as plt
     import numpy as np
     from astropy.wcs import WCS
     from astropy.visualization import simple_norm
-    from workflow_figures import load_real_data
+    from workflow_figures import load_real_data, north_up_east_right
 
     # This FITS WCS belongs to the first L2 exposure and the ordinary beam only.
     recorded_wcs = WCS({
@@ -433,17 +436,20 @@ validation before using it for precision astrometry.
     values = load_real_data('sparc4')
     pixels = values['reference_adu']
     fig = plt.figure(figsize=(10.6, 4.8), layout='constrained')
-    ax = fig.add_subplot(1, 2, 1, projection=recorded_wcs)
-    ax.imshow(pixels, origin='lower', cmap='gray',
+    sky_pixels, sky_wcs = north_up_east_right(pixels, recorded_wcs)
+    ax = fig.add_subplot(1, 2, 1, projection=sky_wcs)
+    ax.imshow(sky_pixels, origin='lower', cmap='gray',
               norm=simple_norm(pixels, 'asinh', percent=99.5))
-    ax.scatter(values['xo'], values['yo'], s=45, facecolors='none',
+    # Transform detector centroids through their own WCS onto the display grid.
+    ax.scatter(values['xo'], values['yo'], transform=ax.get_transform(recorded_wcs),
+                s=45, facecolors='none',
                 edgecolors='cyan', linewidths=0.8)
     ax.coords[0].set_major_formatter('hh:mm:ss')
     ax.coords[1].set_major_formatter('dd:mm')
     ax.coords[0].set_axislabel('Right ascension (FK5, J2000)')
     ax.coords[1].set_axislabel('Declination (FK5, J2000)')
     ax.coords.grid(color='cyan', alpha=0.35, ls=':')
-    ax.set_title('Reference exposure: ordinary-beam WCS')
+    ax.set_title('Ordinary-beam sky: N up, E right')
 
     # Removing SIP preserves the tangent point, scale and orientation.
     linear = recorded_wcs.deepcopy()

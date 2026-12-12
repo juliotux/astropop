@@ -394,7 +394,10 @@ Inspect the sky projection and fitted distortion
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The next figure uses Astropy's WCSAxes to label the reduced image in right
-ascension and declination. Its recorded TAN-SIP solution was fitted to this
+ascension and declination, with **north up and east to the right**. The display
+is bilinearly resampled onto a TAN sky grid; blank margins lie outside the
+detector footprint. Photometry still uses the original detector pixels.
+Its recorded TAN-SIP solution was fitted to this
 exact registered stack with Astrometry.net 0.97, the index above, and
 ``tweak-order=2`` (16 matched stars). The header is embedded in the plot code;
 documentation builds reuse it without running a solver or downloading indexes.
@@ -411,14 +414,14 @@ registration errors, especially near the corners.
 .. plot::
     :context: reset
     :include-source: false
-    :alt: HD 5980 image labeled in right ascension and declination with WCSAxes, beside detector-grid arrows showing the fitted nonlinear SIP correction in pixels.
-    :caption: Sky projection of the reduced stack (left) and its fitted quadratic SIP displacement relative to the linear TAN solution (right). Arrow lengths are enlarged 100 times; colors show the actual displacement.
+    :alt: HD 5980 image reprojected with north up and east right and labeled in right ascension and declination, beside detector-grid arrows showing the fitted nonlinear SIP correction in pixels.
+    :caption: North-up, east-right sky projection of the reduced stack (left) and its fitted quadratic SIP displacement in the original detector frame (right). Arrow lengths are enlarged 100 times; colors show the actual displacement.
 
     import matplotlib.pyplot as plt
     import numpy as np
     from astropy.wcs import WCS
     from astropy.visualization import simple_norm
-    from workflow_figures import load_real_data
+    from workflow_figures import load_real_data, north_up_east_right
 
     # Recorded solution for this exact stack; CRPIX follows FITS one-based centers.
     recorded_wcs = WCS({
@@ -469,16 +472,17 @@ registration errors, especially near the corners.
     pixels = values['combined_adu']
     fig = plt.figure(figsize=(10.6, 4.8), layout='constrained')
 
-    # Supplying the WCS selects WCSAxes without resampling detector pixels.
-    ax = fig.add_subplot(1, 2, 1, projection=recorded_wcs)
-    ax.imshow(pixels, origin='lower', cmap='gray',
+    # Reproject only the displayed image; retain the detector WCS for measurements.
+    sky_pixels, sky_wcs = north_up_east_right(pixels, recorded_wcs)
+    ax = fig.add_subplot(1, 2, 1, projection=sky_wcs)
+    ax.imshow(sky_pixels, origin='lower', cmap='gray',
               norm=simple_norm(pixels, 'asinh', percent=99.5))
     ax.coords[0].set_major_formatter('hh:mm:ss')
     ax.coords[1].set_major_formatter('dd:mm')
     ax.coords[0].set_axislabel('Right ascension (FK5, J2000)')
     ax.coords[1].set_axislabel('Declination (FK5, J2000)')
     ax.coords.grid(color='cyan', alpha=0.35, ls=':')
-    ax.set_title('HD 5980 in sky coordinates')
+    ax.set_title('HD 5980: N up, E right')
 
     # Keep the linear projection fixed so the difference contains only SIP.
     linear = recorded_wcs.deepcopy()
