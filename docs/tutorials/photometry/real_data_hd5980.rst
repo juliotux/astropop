@@ -178,7 +178,7 @@ both fluxes and Poisson errors are on the true electron scale:
     >>> combined_e = combined.data * gain  # doctest: +SKIP
 
     >>> sky_e, rms_e = background(combined_e, box_size=64, filter_size=3, global_bkg=False)  # doctest: +SKIP
-    >>> sources = daofind(combined_e, threshold=5, background=sky_e, noise=rms_e, fwhm=3.5)  # doctest: +SKIP
+    >>> sources = daofind(combined_e, threshold=3, background=sky_e, noise=rms_e, fwhm=3.5)  # doctest: +SKIP
 
     >>> measured = aperture_photometry(combined_e, sources['x'], sources['y'],
     ...                                r=6.0, r_ann=(10.0, 15.0),
@@ -198,7 +198,7 @@ Verified output (top 10 brightest detections):
 
 .. code-block:: text
 
-    Sky median=111.3 e-, rms median=12.19 e-, detected=297, unflagged=274
+    Sky median=111.3 e-, rms median=12.19 e-, detected=443, unflagged=409
     rank       x       y    flux (e-)  err (e-)  err% flags
        1  224.41  238.59       562709       772  0.14     0
        2  309.15  277.61       272188       543  0.20     0
@@ -486,49 +486,63 @@ Using the WCS attached above (see also
 :doc:`../astrometry_catalogs/astrometry_net` and
 :doc:`../astrometry_catalogs/astrometric_calibration`), query an online *V*-band
 reference survey covering the ``5.5 × 5.5 arcmin`` field around HD 5980.
-``vizier.ucac4`` provides APASS ``'V'`` magnitudes and
-errors; save a local snapshot for reproducibility, match sky positions, and fit
-an inverse-variance-weighted zero point:
+Gaia DR3's Synthetic Photometry Catalogue (GSPC) [1]_ supplies standardized
+Johnson--Kron--Cousins V magnitudes derived from BP/RP spectra, rather than
+Gaia's broad G magnitudes. The denser reference sample avoids the sparse
+APASS V coverage in UCAC4. The download below is explicit and cached; it is
+not run during a documentation build. The recording used by the plots stores
+its exact ADQL query, epoch and retrieval time.
 
 .. code-block:: pycon
 
-    >>> from datetime import datetime, timezone  # doctest: +SKIP
+    >>> from urllib.parse import urlencode  # doctest: +SKIP
     >>> from astropy.coordinates import SkyCoord  # doctest: +SKIP
-    >>> from astropop.catalogs import vizier  # doctest: +SKIP
+    >>> from astropy.table import Table  # doctest: +SKIP
+
+    >>> # This bounded cone search joins positions to same-band synthetic photometry.
+    >>> query = (
+    ...     "SELECT TOP 1000 g.source_id, g.ra, g.dec, s.v_jkc_mag AS mag, "
+    ...     "s.v_jkc_flux AS flux, s.v_jkc_flux_error AS flux_error, "
+    ...     "s.v_jkc_flag AS phot_flag FROM gaiadr3.gaia_source AS g "
+    ...     "JOIN gaiadr3.synthetic_photometry_gspc AS s ON g.source_id=s.source_id "
+    ...     "WHERE 1=CONTAINS(POINT('ICRS',g.ra,g.dec), "
+    ...     "CIRCLE('ICRS',14.8583,-72.1647,0.08333333333333333))"
+    ... )  # doctest: +SKIP
+    >>> url = 'https://gea.esac.esa.int/tap-server/tap/sync?' + urlencode({
+    ...     'REQUEST': 'doQuery', 'LANG': 'ADQL', 'FORMAT': 'votable', 'QUERY': query,
+    ... })  # doctest: +SKIP
+    >>> snapshot = Table.read(download_file(url, cache=True), format='votable')  # doctest: +SKIP
+    >>> if len(snapshot) == 1000:
+    ...     raise RuntimeError('Row cap reached; do not fit a partial reference sample.')  # doctest: +SKIP
+    >>> snapshot.write('hd5980_gaia_dr3_V.ecsv', overwrite=True)  # doctest: +SKIP
 
     >>> sky = combined.wcs.pixel_to_world(measured['x'], measured['y'])  # doctest: +SKIP
-
     >>> center = SkyCoord('00:59:26 -72:09:53', unit=('hourangle', 'deg'), frame='icrs')  # doctest: +SKIP
-    >>> catalog = vizier.ucac4(center, '5 arcmin', band=['V'], find_mirror=True)  # doctest: +SKIP
+    >>> ref_coords = SkyCoord(snapshot['ra'], snapshot['dec'], unit='deg', frame='icrs')  # doctest: +SKIP
+    >>> ref_v = np.asarray(np.ma.filled(snapshot['mag'], np.nan))  # doctest: +SKIP
+    >>> reference_flux = np.asarray(np.ma.filled(snapshot['flux'], np.nan))  # doctest: +SKIP
+    >>> reference_flux_error = np.asarray(np.ma.filled(snapshot['flux_error'], np.nan))  # doctest: +SKIP
+    >>> # Convert reference flux uncertainty to magnitude uncertainty in the same band.
+    >>> ref_error = 2.5 / np.log(10) * reference_flux_error / reference_flux  # doctest: +SKIP
+    >>> validated = np.asarray(np.ma.filled(snapshot['phot_flag'], 0)) == 1  # doctest: +SKIP
 
-    >>> # Save a dated snapshot with query provenance for repeatable reductions.
-    >>> snapshot = catalog.table()  # doctest: +SKIP
-    >>> snapshot.meta.update({
-    ...     'service': 'VizieR', 'catalog': 'UCAC4', 'band': 'V',
-    ...     'retrieved_utc': datetime.now(timezone.utc).isoformat(),
-    ... })  # doctest: +SKIP
-    >>> snapshot.write('hd5980_ucac4_V.ecsv', overwrite=True)  # doctest: +SKIP
-
-    >>> ref_coords = catalog.get_coordinates()  # doctest: +SKIP
-    >>> ref_v = catalog.magnitude('V')  # doctest: +SKIP
-    >>> # Match every detected star, requiring reciprocal nearest neighbors.
+    >>> # Reciprocal matches prevent several detections from sharing one standard.
     >>> reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)  # doctest: +SKIP
     >>> reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)  # doctest: +SKIP
     >>> matched = ((separation < 1 * u.arcsec)
     ...            & (reverse_index[reference_index] == np.arange(len(measured))))  # doctest: +SKIP
-    >>> reference_v = ref_v.nominal[reference_index]  # doctest: +SKIP
-    >>> reference_error = ref_v.uncertainty[reference_index]  # doctest: +SKIP
+    >>> reference_v = ref_v[reference_index]  # doctest: +SKIP
+    >>> reference_error = ref_error[reference_index]  # doctest: +SKIP
     >>> flux, flux_err = measured['flux'], measured['flux_error']  # doctest: +SKIP
     >>> outside_target = sky.separation(center) > 10 * u.arcsec  # doctest: +SKIP
-
-    >>> # No magnitude or isolation cut: use all valid, unflagged field-star matches.
     >>> usable = (matched & outside_target & (measured['flags'] == 0)
     ...           & np.isfinite(flux) & (flux > 0)
     ...           & np.isfinite(flux_err) & (flux_err > 0)
     ...           & np.isfinite(reference_v)
-    ...           & np.isfinite(reference_error) & (reference_error > 0))  # doctest: +SKIP
+    ...           & np.isfinite(reference_error) & (reference_error > 0)
+    ...           & validated[reference_index])  # doctest: +SKIP
 
-    >>> # Median of 30 s exposures preserves the single-exposure count scale.
+    >>> # Median combining preserves the count scale of a single 30-second exposure.
     >>> exptime = 30.0  # doctest: +SKIP
     >>> m_inst = -2.5 * np.log10(flux[usable] / exptime)  # doctest: +SKIP
     >>> m_inst_err = 2.5 / np.log(10) * flux_err[usable] / flux[usable]  # doctest: +SKIP
@@ -543,7 +557,7 @@ an inverse-variance-weighted zero point:
     >>> print(f'ZP_V = {zero_point:.3f} +/- {zero_point_err:.3f} mag')  # doctest: +SKIP
     >>> print(f'RMS offset residual = {np.std(offsets - zero_point):.3f} mag')  # doctest: +SKIP
 
-    >>> # Apply the fitted zero point to all unflagged, positive field stars.
+    >>> # Apply the calibration to all valid detections, including unmatched stars.
     >>> good = ((measured['flags'] == 0) & np.isfinite(measured['flux'])
     ...         & (measured['flux'] > 0) & np.isfinite(measured['flux_error'])
     ...         & (measured['flux_error'] > 0))  # doctest: +SKIP
@@ -573,19 +587,20 @@ residuals before accepting the calibration. See
 Inspect the zero-point fit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The plot below matches the entire detected field to the recorded WCS and a
-:download:`UCAC4/APASS V snapshot <../../_static/hd5980_ucac4_v.ecsv>`.
-All 300 catalog rows in the 5 arcmin cone are retained, including missing
-magnitudes or errors; no brightness or isolation cut is imposed. Its metadata
-records the query. Builds use this local snapshot without a catalog request.
-UCAC4 stores ``e_Vmag`` in centimagnitudes, converted to magnitudes for weighting.
+The plot matches the entire SNR-3 detected field to the recorded WCS and a
+:download:`Gaia DR3 GSPC V snapshot <../../_static/hd5980_gaia_dr3_v.ecsv>`.
+It contains 895 sources in the 5 arcmin cone. Builds load this recording
+without querying Gaia. Reference positions are at J2016.0; the 1 arcsec
+reciprocal matching tolerance is adequate for this SMC example, but nearby
+high-proper-motion stars require epoch propagation. Validated-range flag 1 and
+finite positive flux errors are required for the fit, as in the recipe above.
 
 The field map shows every detection, highlights all measurable V-band matches,
 and marks the target. The two magnitude panels show **all** matches with a
 reference magnitude and positive finite measured flux: blue points enter the
 weighted fit; orange crosses are excluded by flags, unavailable/zero catalog
-errors or the target exclusion. They remain visible rather than disappearing
-from the diagnostic. Stars without a reference V magnitude appear only in the
+errors, a failed GSPC validated-range flag or the target exclusion. They remain
+visible rather than disappearing from the diagnostic. Stars without a reference V magnitude appear only in the
 field map, since they cannot provide ``V_catalog - m_instrumental``.
 
 The weighted zero point and formal error band are provisional. Residuals use
@@ -607,11 +622,14 @@ still requires investigation of crowding, aperture corrections and standards.
 
     # Reuse the preceding plot's recorded WCS and the local catalog snapshot.
     snapshot_path = (Path(workflow_figures.__file__).resolve().parents[1]
-                     / '_static' / 'hd5980_ucac4_v.ecsv')
+                     / '_static' / 'hd5980_gaia_dr3_v.ecsv')
     reference = Table.read(snapshot_path)
-    ref_coords = SkyCoord(reference['RAJ2000'], reference['DEJ2000'], frame='icrs')
-    ref_mag = np.asarray(reference['Vmag'].filled(np.nan))
-    ref_error = np.asarray(reference['e_Vmag'].astype(float).filled(np.nan)) / 100.0
+    ref_coords = SkyCoord(reference['ra'], reference['dec'], unit='deg', frame='icrs')
+    ref_mag = np.asarray(np.ma.filled(reference['mag'], np.nan))
+    ref_flux = np.asarray(np.ma.filled(reference['flux'], np.nan))
+    ref_flux_error = np.asarray(np.ma.filled(reference['flux_error'], np.nan))
+    ref_error = 2.5 / np.log(10) * ref_flux_error / ref_flux
+    validated = np.asarray(np.ma.filled(reference['phot_flag'], 0)) == 1
     x, y = values['x'], values['y']
     sky = recorded_wcs.pixel_to_world(x, y)
 
@@ -626,7 +644,8 @@ still requires investigation of crowding, aperture corrections and standards.
     plottable = (matched & np.isfinite(magnitude) & np.isfinite(flux) & (flux > 0))
     usable = (plottable & (values['flags'] == 0) & ~target
               & np.isfinite(flux_error) & (flux_error > 0)
-              & np.isfinite(magnitude_error) & (magnitude_error > 0))
+              & np.isfinite(magnitude_error) & (magnitude_error > 0)
+              & validated[reference_index])
     excluded = plottable & ~usable
 
     # Keep every measurable match in the diagnostic, including excluded points.
@@ -675,3 +694,13 @@ still requires investigation of crowding, aperture corrections and standards.
     axes[2].axhline(0, color='C3', ls='--')
     axes[2].set(title=f'Fit residual RMS = {rms:.3f} mag',
                 ylabel='V calibrated − V catalog (mag)')
+
+References
+----------
+
+.. [1] Gaia Collaboration, Montegriffo et al. (2023), *Gaia Data Release 3:
+       The Galaxy in your preferred colours. Synthetic photometry from Gaia
+       low-resolution spectra*. :doi:`10.1051/0004-6361/202243709`,
+       :bibcode:`2023A&A...674A..33G`. See the `GSPC data model
+       <https://gea.esac.esa.int/archive/documentation/GDR3/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_synthetic_photometry_gspc.html>`_
+       for passband fluxes, errors and validated-range flags.
