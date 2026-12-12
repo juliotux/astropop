@@ -77,6 +77,7 @@ def _execute(name: str, source: str) -> dict[str, np.ndarray]:
                 'x': np.asarray(measured['x']),
                 'y': np.asarray(measured['y']),
                 'flux_e': np.asarray(measured['flux']),
+                'bkg_e': np.asarray(measured['bkg']),
                 'gain': np.asarray(namespace['gain']),
             }
         values = {

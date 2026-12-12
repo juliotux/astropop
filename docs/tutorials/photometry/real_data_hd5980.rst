@@ -238,8 +238,8 @@ Verified output (top 10 brightest detections):
 
 .. plot::
     :include-source: false
-    :alt: Zoomed cutout around the brightest star in the HD 5980 field showing the centroid cross, solid cyan 6-pixel aperture, and dashed orange 10-to-15 pixel sky annulus.
-    :caption: Zoomed cutout around the brightest star (rank 1) showing the 6 px aperture (cyan) and 10–15 px local sky annulus (orange dashed).
+    :alt: Brightest-star cutout with its source aperture and sky annulus, beside the measured pixel intensity versus distance from its centroid. The radial profile marks the same six-pixel aperture and ten-to-fifteen-pixel sky annulus.
+    :caption: The brightest detection (rank 1) in detector space and radius space. Cyan marks r = 6 px; orange marks r_ann = (10, 15) px. Gray points are individual pixels, the black curve is the median in one-pixel radial bins, and the dashed line is the measured annulus sky. This observed profile helps inspect wings and neighbors; it is neither a fitted PSF model nor cumulative aperture flux.
 
     import matplotlib.pyplot as plt
     import numpy as np
@@ -252,7 +252,8 @@ Verified output (top 10 brightest detections):
     x, y = values['x'][index], values['y'][index]
     x0, y0 = int(round(x)) - 24, int(round(y)) - 24
     cutout = values['combined_adu'][y0:y0 + 49, x0:x0 + 49]
-    fig, ax = plt.subplots(figsize=(5.6, 4.6), layout='constrained')
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), layout='constrained')
+    ax = axes[0]
     shown = ax.imshow(cutout, origin='lower', cmap='gray',
                       extent=(x0 - 0.5, x0 + 48.5, y0 - 0.5, y0 + 48.5),
                       norm=simple_norm(cutout, 'asinh', percent=99.5))
@@ -270,9 +271,36 @@ Verified output (top 10 brightest detections):
            xlabel='x (pixel)', ylabel='y (pixel)')
     ax.legend(loc='lower left', fontsize='small')
 
+    # Use distances from the measured fractional centroid, retaining the sky level.
+    yy, xx = np.indices(cutout.shape)
+    radius = np.hypot(xx + x0 - x, yy + y0 - y)
+    selected = (radius < 22) & np.isfinite(cutout)
+    edges = np.arange(23)
+    medians = [np.median(cutout[(radius >= inner) & (radius < outer)])
+               for inner, outer in zip(edges[:-1], edges[1:])]
+    ax = axes[1]
+    ax.axvspan(0, 6, color='cyan', alpha=0.15, label='Source aperture')
+    ax.axvspan(10, 15, color='orange', alpha=0.2, label='Sky annulus')
+    ax.scatter(radius[selected], cutout[selected], s=6, color='0.6', alpha=0.35,
+                rasterized=True, label='Individual pixels')
+    ax.plot(edges[:-1] + 0.5, medians, 'k.-', label='Radial-bin median')
+    ax.axhline(values['bkg_e'][index] / values['gain'], color='C3', ls='--',
+                label='Measured annulus sky')
+    ax.axvline(6, color='cyan', lw=1.5)
+    for boundary in (10, 15):
+        ax.axvline(boundary, color='orange', ls='--', lw=1)
+    ax.set(xlim=(0, 22), yscale='linear', title='Observed radial intensity profile',
+           xlabel='Radius from measured centroid (pixel)', ylabel='Pixel signal (ADU)')
+    ax.set_ylim(0, np.max(cutout[selected]) * 1.15)
+    ax.legend(fontsize='x-small')
+
 Inspect the 12 flagged sources (near frame edges or overlapping apertures) and
 verify that this crowded SMC/HD 5980 field does not place neighbor stars inside
 a target's ``10–15 px`` sky annulus before publishing absolute magnitudes.
+The profile retains the sky pedestal and shows stellar wings extending into
+that annulus. Its dashed level is the local estimator, not an independently
+known sky value; contamination can bias both the subtracted sky and aperture
+flux. Use this diagnostic to revisit the radii and aperture corrections.
 
 Solve the WCS with Astrometry.net
 ----------------------------------
