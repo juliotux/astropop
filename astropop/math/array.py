@@ -160,7 +160,9 @@ def iraf_indices(
     -------
     x, y
         Integer column (``x``) and row (``y``) index arrays matching
-        ``data.shape``, with ``(0, 0)`` at the center of the bottom-left pixel.
+        ``data.shape``, with ``(0, 0)`` at the center of ``data[0, 0]``.
+        This pixel appears at the bottom left when displayed with
+        ``origin='lower'`` and at the top left with ``origin='upper'``.
 
     Examples
     --------
@@ -173,8 +175,5 @@ def iraf_indices(
     [[0, 1, 2], [0, 1, 2]] [[0, 0, 0], [1, 1, 1]]
     """
     y, x = np.indices(data.shape)
-    # Matches (0, 0) to the center of the pixel
-    # FIXME: Check carefully if this is needed
-    # x = x - 0.5
-    # y = y - 0.5
+    # Integer NumPy indices already locate pixel centers; no half-pixel shift.
     return x, y

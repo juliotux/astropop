@@ -31,6 +31,32 @@ that pixel's value, not a geometric corner::
 Python slices remain stop-exclusive, so ``data[1:3, 2:5]`` selects two rows and
 three columns.
 
+.. list-table:: Coordinate order and origin at interface boundaries
+    :header-rows: 1
+    :widths: 46 24 30
+
+    * - Interface
+      - Order
+      - First pixel center
+    * - NumPy indexing and image shape
+      - ``(row, column)`` / ``[y, x]``
+      - ``(0, 0)``
+    * - Detection and aperture positions
+      - ``(x, y)``
+      - ``(0, 0)``
+    * - WCS ``pixel_to_world`` / ``world_to_pixel``
+      - ``(x, y)``
+      - ``(0, 0)``
+    * - WCS ``array_index_to_world`` / ``world_to_array_index``
+      - ``(row, column)``
+      - ``(0, 0)``
+    * - FITS ``CRPIX``, ``wcs_from_coords``, Astrometry.net source lists
+      - ``(x, y)``
+      - ``(1, 1)``
+    * - Registration window
+      - ``(row_slice, column_slice)``
+      - Zero-based, stop-exclusive bounds
+
 Display orientation
 -------------------
 
@@ -40,11 +66,16 @@ only the display; it does not flip or reorder image data. Astropy's FITS
 reader does not automatically flip an image vertically. Do not insert an extra
 array flip merely because a file is FITS.
 
+An array alone has no inherent top or bottom. With the lower origin used in
+these guides, positive ``dy`` is upward on the plot; with an upper origin it
+is downward. Neither direction necessarily means north on the sky: that
+orientation comes from the WCS.
+
 WCS origins
 -----------
 
 Astropy's high-level ``pixel_to_world`` and ``world_to_pixel`` interfaces use
-zero-based ``(x, y)`` pixel centers. The lower-level ``all_pix2world`` and
+zero-based ``(x, y)`` pixel centers. The FITS-style ``all_pix2world`` and
 ``all_world2pix`` methods require an explicit origin: ``0`` means zero-based
 coordinates, while ``1`` means FITS one-based coordinates [1]_. FITS header
 ``CRPIX`` values use the one-based WCS convention [2]_::
@@ -69,6 +100,12 @@ Photutils aperture positions also use zero-based ``(x, y)`` centers. Convert
 one-based external source lists explicitly; do not infer their origin from
 a column's name alone.
 
+Astropy's array-index methods deliberately reverse the order: call
+``array_index_to_world(row, column)``. ``world_to_pixel`` returns floating-point
+``(x, y)`` positions, whereas ``world_to_array_index`` returns rounded integer
+``(row, column)`` indices suitable for array access. Returned indices can lie
+outside the image; check bounds before indexing.
+
 Astropop helpers taking FITS coordinates
 ----------------------------------------
 
@@ -88,6 +125,16 @@ the zero-based pixel ``(4, 2)`` must therefore be supplied as ``(5, 3)``::
 
     >>> print(f'Reference sky position: {sky.ra.deg:.3f}, {sky.dec.deg:.3f} deg')
     Reference sky position: 120.000, -30.000 deg
+
+The same sky position can be accessed through either WCS interface::
+
+    >>> via_array = approximate.array_index_to_world(2, 4)
+    >>> row, column = approximate.world_to_array_index(via_array)
+
+    >>> print('Array index (row, column):', int(row), int(column))
+    Array index (row, column): 2 4
+    >>> print(f'Pixel/array sky separation: {sky.separation(via_array).arcsec:.3f} arcsec')
+    Pixel/array sky separation: 0.000 arcsec
 
 The named ``north`` directions correspond to angles measured counterclockwise
 from positive x: ``'right'`` is 0 degrees, ``'top'`` is 90, ``'left'`` is 180,

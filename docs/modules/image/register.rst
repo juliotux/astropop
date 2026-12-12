@@ -17,8 +17,8 @@ list of :class:`~astropop.framedata.FrameData` objects of the same two-dimension
 shape. The first frame is the reference by default. Set ``ref_image`` to another
 non-negative list index to choose a different reference.
 
-This complete example creates a moving image displaced four columns left and
-three rows down from the reference:
+This complete example creates a moving image displaced by minus four in x
+and plus three in y from the reference (left and up with ``origin='lower'``):
 
 
 >>> import numpy as np
@@ -171,12 +171,14 @@ Shifts are returned as ``[dx, dy]`` in pixels: x means columns and y means rows.
 This order differs from the ``(rows, columns)`` order used for windows and NumPy
 indexing. Positive x points toward increasing column indices; positive y points
 toward increasing row indices.
+With ``origin='lower'`` this is rightward and upward on the plot; an upper
+origin reverses only the displayed vertical direction.
 
 The returned transform maps a reference-image coordinate to the corresponding
 coordinate in the moving image. It is the sampling map used to construct the
-aligned output. Thus a moving image displaced left by four columns and down by
-three rows has a reported translation of ``[-4, 3]``. Aligning it moves its
-features right by four columns and up by three rows.
+aligned output. Thus a moving image displaced by ``(-4, +3)`` has a reported
+translation of ``[-4, 3]``. Aligning its features requires the opposite
+displacement, ``(+4, -3)``: right and down with ``origin='lower'``.
 
 For a transform containing rotation or scale, the translation is one component
 of the full transform about the image origin, not the displacement of every
