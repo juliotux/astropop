@@ -27,8 +27,9 @@ NOTEBOOK_PLOTS = {
     'plot_polarimetry': 'draw_polarimetry(psi, result)',
     'plot_quarterwave': 'draw_polarimetry(quarter_psi, quarter_result)',
     'plot_bias': 'draw_bias(master_bias, first_bias)',
-    'plot_flat': 'draw_flat(corrected, master_flat)',
+    'plot_flat': 'draw_flat(master_flat)',
     'plot_flat_normalization': 'draw_flat_normalization(normalized_flats, levels, master_flat)',
+    'plot_flat_validation': 'draw_flat_validation(validation_residual)',
     'plot_science': 'draw_science(calibrated[0], combined, science_files[0])',
     'plot_calibration_stages': 'draw_calibration_stages(frame, bias_subtracted, corrected)',
     'plot_photometry_image': 'draw_photometry_image(image)',
@@ -173,37 +174,67 @@ def plot_bias() -> Figure:
         return draw_bias(ns['master_bias'], ns['first_bias'])
 
 
-def draw_flat(corrected: FrameData, master: FrameData) -> Figure:
-    """Show illumination scale before normalization and the final response map."""
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), layout='constrained')
-    for ax, frame, title, unit in zip(axes, [corrected, master],
-                                     ['One bias-subtracted flat', 'Normalized master flat'],
-                                     ['Signal (ADU)', 'Relative response']):
-        image = ax.imshow(frame.data, origin='lower', cmap='viridis')
-        fig.colorbar(image, ax=ax, label=unit, shrink=0.8)
-        ax.set(title=title, xlabel='x (pixel)', ylabel='y (pixel)')
+def draw_flat(master: FrameData) -> Figure:
+    """Separate the broad response gradient from localized detector structure."""
+    from matplotlib.patches import Rectangle
+
+    pixels = master.data
+    # A column-median division is a display diagnostic, not a new calibration.
+    column_profile = np.median(pixels, axis=0)
+    local_structure = 100 * (pixels / column_profile - 1)
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), layout='constrained')
+    span = np.max(np.abs(np.percentile(pixels, [1, 99]) - 1))
+    shown = axes[0].imshow(pixels, origin='lower', cmap='RdBu_r', vmin=1-span, vmax=1+span)
+    fig.colorbar(shown, ax=axes[0], label='Relative response', shrink=0.8)
+    axes[0].add_patch(Rectangle((109.5, 39.5), 120, 100, fill=False, ec='black', lw=1.5))
+    axes[0].set(title='Master flat: full response', xlabel='Column x (pixel)', ylabel='Row y (pixel)')
+
+    # Keep the cutout in full-detector coordinates; its edges are half-integers.
+    cutout = local_structure[40:140, 110:230]
+    shown = axes[1].imshow(cutout, origin='lower', cmap='RdBu_r', vmin=-9, vmax=9,
+                           extent=(109.5, 229.5, 39.5, 139.5))
+    fig.colorbar(shown, ax=axes[1], label='Departure from column median (%)', shrink=0.8)
+    axes[1].set(title='Dust region: gradient divided out',
+                xlabel='Column x (pixel)', ylabel='Row y (pixel)')
+
+    axes[2].hist(pixels.ravel(), bins=60, histtype='step', color='C0')
+    axes[2].axvline(1, color='black', ls='--', label='Unit response')
+    axes[2].set(title='Response distribution', xlabel='Relative response', ylabel='Pixel count')
+    axes[2].legend(fontsize='small')
     return fig
 
 
 def plot_flat() -> Figure:
     """Render flat normalization using the published calculations."""
     with example('master_flat') as ns:
-        return draw_flat(ns['corrected'], ns['master_flat'])
+        return draw_flat(ns['master_flat'])
 
 
 def draw_flat_normalization(flats: list[FrameData], levels: list[float],
                              master: FrameData) -> Figure:
-    """Compare measured illumination levels and normalized response profiles."""
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.5), layout='constrained')
-    axes[0].plot(range(len(levels)), levels, 'o-')
-    axes[0].set(xlabel='Flat exposure index', ylabel='Median after bias subtraction (ADU)',
-                title='Changing illumination level', xticks=range(len(levels)))
+    """Show illumination differences before normalization and residuals after it."""
+    fig, axes = plt.subplots(2, 1, figsize=(8, 6), sharex=True, layout='constrained')
+    rows = slice(80, 101)
+    residual_profiles = []
     for index, flat in enumerate(flats):
-        axes[1].plot(np.median(flat.data, axis=0), alpha=0.5, label=f'Flat {index}')
-    axes[1].plot(np.median(master.data, axis=0), color='black', lw=2, label='Master')
-    axes[1].set(xlabel='Column x (pixel)', ylabel='Relative response',
-                title='Column profiles after normalization')
-    axes[1].legend(ncol=2, fontsize='x-small')
+        # Recover the bias-subtracted ADU scale from the stored normalization.
+        profile = np.median(flat.data[rows], axis=0)
+        axes[0].plot(profile * levels[index], label=f'Flat {index}: {levels[index]:.0f} ADU')
+        residual = 100 * (flat.data[rows] / master.data[rows] - 1)
+        # Summarize 21 rows by eight columns per tile, retaining exposure identity.
+        residual_profiles.append(np.median(residual.reshape(21, -1, 8), axis=(0, 2)))
+    axes[0].set(ylabel='Median signal (ADU)', title='Before normalization: rows 80–100')
+    axes[0].legend(ncol=2, fontsize='small')
+    residual_profiles = np.asarray(residual_profiles)
+    limit = np.max(np.abs(residual_profiles))
+    width = master.shape[1]
+    shown = axes[1].imshow(residual_profiles, origin='lower', aspect='auto',
+                           interpolation='nearest', cmap='RdBu_r', vmin=-limit, vmax=limit,
+                           extent=(-0.5, width - 0.5, -0.5, len(flats) - 0.5))
+    fig.colorbar(shown, ax=axes[1], label='Normalized input / master − 1 (%)', shrink=0.85)
+    axes[1].set(xlabel='Column x (pixel)', ylabel='Flat exposure index',
+                yticks=range(len(flats)), xlim=(-0.5, width - 0.5),
+                title='After normalization: residuals in eight-column bins')
     return fig
 
 
@@ -211,6 +242,28 @@ def plot_flat_normalization() -> Figure:
     """Replay the measured flat levels and normalized inputs from the tutorial."""
     with example('master_flat') as ns:
         return draw_flat_normalization(ns['normalized_flats'], ns['levels'], ns['master_flat'])
+
+
+def draw_flat_validation(residual: ImageLike) -> Figure:
+    """Inspect a withheld flat divided by a master made from the other inputs."""
+    residual = np.asarray(residual)
+    # Symmetric percentile limits emphasize structure without hiding histogram tails.
+    limit = np.percentile(np.abs(residual[np.isfinite(residual)]), 99)
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), layout='constrained')
+    shown = axes[0].imshow(residual, origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
+    fig.colorbar(shown, ax=axes[0], label='Flat 0 / other-five master − 1 (%)', shrink=0.8)
+    axes[0].set(title='Withheld flat: residual map', xlabel='Column x (pixel)', ylabel='Row y (pixel)')
+    axes[1].hist(residual[np.isfinite(residual)], bins=70, histtype='step', color='C0')
+    axes[1].axvline(0, color='black', ls='--')
+    axes[1].set(title=f'Withheld residual: std = {np.nanstd(residual):.2f}%',
+                xlabel='Residual (%)', ylabel='Pixel count')
+    return fig
+
+
+def plot_flat_validation() -> Figure:
+    """Replay the tutorial's withheld-exposure consistency check."""
+    with example('master_flat') as ns:
+        return draw_flat_validation(ns['validation_residual'])
 
 
 def draw_calibration_stages(raw: FrameData, subtracted: FrameData,
