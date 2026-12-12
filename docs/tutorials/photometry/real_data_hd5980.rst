@@ -172,7 +172,7 @@ both fluxes and Poisson errors are on the true electron scale::
     combined_e = combined.data * gain
 
     sky_e, rms_e = background(combined_e, box_size=64, filter_size=3, global_bkg=False)
-    sources = daofind(combined_e, threshold=10, background=sky_e, noise=rms_e, fwhm=3.5)
+    sources = daofind(combined_e, threshold=5, background=sky_e, noise=rms_e, fwhm=3.5)
 
     measured = aperture_photometry(combined_e, sources['x'], sources['y'],
                                    r=6.0, r_ann=(10.0, 15.0),
@@ -192,7 +192,7 @@ Verified output (top 10 brightest detections):
 
 .. code-block:: text
 
-    Sky median=111.3 e-, rms median=12.19 e-, detected=166, unflagged=154
+    Sky median=111.3 e-, rms median=12.19 e-, detected=297, unflagged=274
     rank       x       y    flux (e-)  err (e-)  err% flags
        1  224.41  238.59       562709       772  0.14     0
        2  309.15  277.61       272188       543  0.20     0
@@ -207,8 +207,8 @@ Verified output (top 10 brightest detections):
 
 .. plot::
     :include-source: false
-    :alt: Two-panel plot of the estimated HD 5980 sky background map in electrons and the background-subtracted image with all 166 detected stars circled and the top five brightest labeled.
-    :caption: Estimated sky background (left) and sky-subtracted image with the 166 ``daofind`` detections circled and the five brightest ranked sources labeled (right).
+    :alt: Two-panel plot of the estimated HD 5980 sky background map in electrons and the background-subtracted image with all detected field stars circled and the top five brightest labeled.
+    :caption: Estimated sky background (left) and sky-subtracted image with all ``daofind`` detections circled and the five brightest ranked sources labeled (right).
 
     import matplotlib.pyplot as plt
     import numpy as np
@@ -295,7 +295,7 @@ Verified output (top 10 brightest detections):
     ax.set_ylim(0, np.max(cutout[selected]) * 1.15)
     ax.legend(fontsize='x-small')
 
-Inspect the 12 flagged sources (near frame edges or overlapping apertures) and
+Inspect flagged sources (near frame edges or overlapping apertures) and
 verify that this crowded SMC/HD 5980 field does not place neighbor stars inside
 a target's ``10–15 px`` sky annulus before publishing absolute magnitudes.
 The profile retains the sky pedestal and shows stellar wings extending into
@@ -506,34 +506,30 @@ an inverse-variance-weighted zero point:
 
     ref_coords = catalog.get_coordinates()
     ref_v = catalog.magnitude('V')
-    index, separation, _ = ref_coords.match_to_catalog_sky(sky)
+    # Match every detected star, requiring reciprocal nearest neighbors.
+    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
+    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
+    matched = ((separation < 1 * u.arcsec)
+               & (reverse_index[reference_index] == np.arange(len(measured))))
+    reference_v = ref_v.nominal[reference_index]
+    reference_error = ref_v.uncertainty[reference_index]
+    flux, flux_err = measured['flux'], measured['flux_error']
+    outside_target = sky.separation(center) > 10 * u.arcsec
 
-    # Reject obvious crowding in both the source aperture and its sky annulus.
-    # This only tests detected neighbors; fainter blends still require inspection.
-    distances = np.hypot(measured['x'][:, None] - measured['x'],
-                         measured['y'][:, None] - measured['y'])
-    np.fill_diagonal(distances, np.inf)
-    isolated = distances.min(axis=1) > 21.0  # r_ann outer edge + neighbor aperture
-    outside_target = ref_coords.separation(center) > 10 * u.arcsec
-
-    # Keep unique, unflagged, positive matches with valid catalog errors.
-    unique = np.bincount(index, minlength=len(measured))[index] == 1
-    flux, flux_err = measured['flux'][index], measured['flux_error'][index]
-    usable = ((separation < 1.0 * u.arcsec) & unique
-              & (measured['flags'][index] == 0) & isolated[index] & outside_target
-              & (ref_v.nominal >= 10) & (ref_v.nominal <= 16)
+    # No magnitude or isolation cut: use all valid, unflagged field-star matches.
+    usable = (matched & outside_target & (measured['flags'] == 0)
               & np.isfinite(flux) & (flux > 0)
               & np.isfinite(flux_err) & (flux_err > 0)
-              & np.isfinite(ref_v.nominal)
-              & np.isfinite(ref_v.uncertainty) & (ref_v.uncertainty > 0))
+              & np.isfinite(reference_v)
+              & np.isfinite(reference_error) & (reference_error > 0))
 
     # Median of 30 s exposures preserves the single-exposure count scale.
     exptime = 30.0
     m_inst = -2.5 * np.log10(flux[usable] / exptime)
     m_inst_err = 2.5 / np.log(10) * flux_err[usable] / flux[usable]
 
-    offsets = ref_v.nominal[usable] - m_inst
-    offset_err = np.hypot(ref_v.uncertainty[usable], m_inst_err)
+    offsets = reference_v[usable] - m_inst
+    offset_err = np.hypot(reference_error[usable], m_inst_err)
     weights = 1.0 / np.square(offset_err)
     zero_point = np.sum(weights * offsets) / np.sum(weights)
     zero_point_err = 1.0 / np.sqrt(np.sum(weights))
@@ -559,97 +555,118 @@ an inverse-variance-weighted zero point:
         print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
               f'{mag_v[idx]:8.3f} {mag_v_err[idx]:6.3f}')
 
-The selection excludes a 10 arcsec region around HD 5980 and detected neighbors
-within 21 pixels of a standard. It does not establish that the remaining stars
-are unsaturated, unblended or constant. Inspect the images and use the residuals
-below before accepting the fit. See :doc:`../astrometry_catalogs/online_catalogs` and
-:doc:`photometric_calibration` for mirror handling, check-star validation, and
-color/extinction caveats.
+All reciprocal matches enter the diagnostic below, with no magnitude or
+neighbor-distance cut. The fit uses positive, finite photometry and positive
+catalog errors, excludes flagged measurements, and reserves the 10 arcsec
+region around the variable target. This does not establish that the retained
+stars are unblended, unsaturated or constant. Inspect the full field and
+residuals before accepting the calibration. See
+:doc:`../astrometry_catalogs/online_catalogs` and
+:doc:`photometric_calibration` for catalog and color/extinction considerations.
 
 
 Inspect the zero-point fit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The plot below repeats the matching and fit using the recorded WCS above and a
-:download:`small UCAC4/APASS V snapshot <../../_static/hd5980_ucac4_v.ecsv>`.
-This snapshot contains only identifiers, positions, V magnitudes and their
-errors for 69 sources with ``10 <= V <= 16`` and positive catalog errors in a
-5 arcmin cone. Its ECSV metadata records the query and retrieval time. No
-catalog request is made during the documentation build. UCAC4 stores
-``e_Vmag`` in **centimagnitudes**, converted to magnitudes before weighting.
+The plot below matches the entire detected field to the recorded WCS and a
+:download:`UCAC4/APASS V snapshot <../../_static/hd5980_ucac4_v.ecsv>`.
+All 300 catalog rows in the 5 arcmin cone are retained, including missing
+magnitudes or errors; no brightness or isolation cut is imposed. Its metadata
+records the query. Builds use this local snapshot without a catalog request.
+UCAC4 stores ``e_Vmag`` in centimagnitudes, converted to magnitudes for weighting.
 
-Each point on the left is ``V_catalog - m_instrumental`` with its combined
-catalog and flux error. The line and shaded band show the weighted zero point
-and its formal error. The right panel shows calibrated-minus-catalog residuals
-using the same stars, rather than independent check stars. Their scatter is
-much larger than the formal errors: this simple crowded-field aperture recipe
-does **not** yet deliver a reliable absolute calibration. The figure exposes
-that problem instead of discarding discrepant standards to force agreement.
-An isolated-star/PSF analysis, aperture corrections and independently validated
-standards are needed before interpreting the calibrated magnitudes scientifically.
+The field map shows every detection, highlights all measurable V-band matches,
+and marks the target. The two magnitude panels show **all** matches with a
+reference magnitude and positive finite measured flux: blue points enter the
+weighted fit; orange crosses are excluded by flags, unavailable/zero catalog
+errors or the target exclusion. They remain visible rather than disappearing
+from the diagnostic. Stars without a reference V magnitude appear only in the
+field map, since they cannot provide ``V_catalog - m_instrumental``.
+
+The weighted zero point and formal error band are provisional. Residuals use
+the same stars as the fit, not independent check stars; their large scatter
+still requires investigation of crowding, aperture corrections and standards.
 
 .. plot::
     :context: close-figs
     :include-source: false
-    :alt: Candidate V-band zero points with error bars and their weighted fit, beside calibrated-minus-catalog residuals. The large scatter shows that the provisional calibration needs further investigation.
-    :caption: Provisional zero-point diagnostic from actual UCAC4/APASS matches. Only unique, unflagged matches outside the target region and without detected neighbors within 21 pixels enter the fit. The formal fit error does not describe the much larger observed residual scatter.
+    :alt: Complete detected field with catalog-matched stars marked, all measurable V-band zero-point offsets, and calibrated-minus-catalog residuals. Fit stars and excluded matches have different symbols.
+    :caption: Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. No magnitude, isolation or residual-clipping cut is used.
 
     from pathlib import Path
     from astropy import units as u
     from astropy.coordinates import SkyCoord
     from astropy.table import Table
+    from astropy.visualization import simple_norm
     import workflow_figures
 
-    # Reuse recorded_wcs from the preceding plot and a local reference snapshot.
+    # Reuse the preceding plot's recorded WCS and the local catalog snapshot.
     snapshot_path = (Path(workflow_figures.__file__).resolve().parents[1]
                      / '_static' / 'hd5980_ucac4_v.ecsv')
     reference = Table.read(snapshot_path)
     ref_coords = SkyCoord(reference['RAJ2000'], reference['DEJ2000'], frame='icrs')
-    ref_v = np.asarray(reference['Vmag'])
-    ref_error = np.asarray(reference['e_Vmag'], dtype=float) / 100.0
-    sky = recorded_wcs.pixel_to_world(values['x'], values['y'])
-    index, separation, _ = ref_coords.match_to_catalog_sky(sky)
+    ref_mag = np.asarray(reference['Vmag'].filled(np.nan))
+    ref_error = np.asarray(reference['e_Vmag'].astype(float).filled(np.nan)) / 100.0
+    x, y = values['x'], values['y']
+    sky = recorded_wcs.pixel_to_world(x, y)
 
-    # Require an unambiguous match, with no detected aperture/annulus neighbor.
-    unique = np.bincount(index, minlength=len(sky))[index] == 1
-    distances = np.hypot(values['x'][:, None] - values['x'],
-                         values['y'][:, None] - values['y'])
-    np.fill_diagonal(distances, np.inf)
-    isolated = distances.min(axis=1) > 21.0
-    target = SkyCoord('00:59:26 -72:09:53', unit=('hourangle', 'deg'), frame='icrs')
-    flux, flux_error = values['flux_e'][index], values['flux_error_e'][index]
-    usable = ((separation < 1 * u.arcsec) & unique & isolated[index]
-              & (ref_coords.separation(target) > 10 * u.arcsec)
-              & (values['flags'][index] == 0)
-              & np.isfinite(flux) & (flux > 0)
+    # Reciprocal matching prevents a reference source being reused for two stars.
+    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
+    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
+    matched = ((separation < 1 * u.arcsec)
+               & (reverse_index[reference_index] == np.arange(len(sky))))
+    magnitude, magnitude_error = ref_mag[reference_index], ref_error[reference_index]
+    flux, flux_error = values['flux_e'], values['flux_error_e']
+    target = sky.separation(SkyCoord('00:59:26 -72:09:53', unit=('hourangle', 'deg'))) < 10 * u.arcsec
+    plottable = (matched & np.isfinite(magnitude) & np.isfinite(flux) & (flux > 0))
+    usable = (plottable & (values['flags'] == 0) & ~target
               & np.isfinite(flux_error) & (flux_error > 0)
-              & np.isfinite(ref_v) & np.isfinite(ref_error) & (ref_error > 0))
+              & np.isfinite(magnitude_error) & (magnitude_error > 0))
+    excluded = plottable & ~usable
 
-    # A median stack retains a 30-second exposure's electron-count scale.
-    m_inst = -2.5 * np.log10(flux[usable] / 30.0)
-    m_inst_error = 2.5 / np.log(10) * flux_error[usable] / flux[usable]
-    offsets = ref_v[usable] - m_inst
-    offset_error = np.hypot(ref_error[usable], m_inst_error)
-    weights = 1 / offset_error**2
-    zero_point = np.sum(weights * offsets) / np.sum(weights)
+    # Keep every measurable match in the diagnostic, including excluded points.
+    offsets = np.full(len(sky), np.nan)
+    offsets[plottable] = magnitude[plottable] + 2.5 * np.log10(flux[plottable] / 30.0)
+    instrumental_error = np.full(len(sky), np.nan)
+    instrumental_error[plottable] = (2.5 / np.log(10)
+                                    * flux_error[plottable] / flux[plottable])
+    offset_error = np.hypot(magnitude_error, instrumental_error)
+    weights = 1 / offset_error[usable]**2
+    zero_point = np.sum(weights * offsets[usable]) / np.sum(weights)
     formal_error = 1 / np.sqrt(np.sum(weights))
     residual = zero_point - offsets
-    rms = np.sqrt(np.mean(residual**2))
+    rms = np.sqrt(np.mean(residual[usable]**2))
 
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.3), layout='constrained')
-    axes[0].errorbar(ref_v[usable], offsets, yerr=offset_error,
-                     fmt='o', ms=5, capsize=3, label=f'{usable.sum()} selected matches')
-    axes[0].axhline(zero_point, color='C3',
-                    label=f'Weighted ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
-    axes[0].axhspan(zero_point - formal_error, zero_point + formal_error,
-                    color='C3', alpha=0.2)
-    axes[0].set(title='Candidate zero points', ylabel='V catalog − m instrumental (mag)')
-    axes[0].legend(fontsize='small')
-    axes[1].errorbar(ref_v[usable], residual, yerr=offset_error,
-                     fmt='o', ms=5, capsize=3)
-    axes[1].axhline(0, color='C3', ls='--')
-    axes[1].set(title=f'Fit residuals: RMS = {rms:.3f} mag',
-                ylabel='V calibrated − V catalog (mag)')
-    for ax in axes:
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.5), layout='constrained')
+    pixels = values['combined_adu']
+    axes[0].imshow(pixels, origin='lower', cmap='gray',
+                    norm=simple_norm(pixels, 'asinh', percent=99.5))
+    axes[0].scatter(x, y, s=14, facecolors='none', edgecolors='0.65',
+                    linewidths=0.5, label=f'{len(sky)} detected')
+    axes[0].scatter(x[usable], y[usable], s=46, facecolors='none', edgecolors='C0',
+                    label=f'{usable.sum()} fit stars')
+    axes[0].scatter(x[excluded], y[excluded], s=36, marker='x', color='C1',
+                    label=f'{excluded.sum()} excluded matches')
+    axes[0].scatter(x[target], y[target], marker='*', s=90, color='C3', label='Target')
+    axes[0].set(title=f'Full field: {plottable.sum()} V matches',
+                xlabel='x (pixel)', ylabel='y (pixel)')
+    axes[0].legend(fontsize='x-small', loc='lower left')
+
+    # Excluded stars have no error bars: some lack a usable catalog error.
+    for ax, ordinate in zip(axes[1:], [offsets, residual]):
+        ax.errorbar(magnitude[usable], ordinate[usable], yerr=offset_error[usable],
+                     fmt='o', ms=4, capsize=2, label=f'{usable.sum()} fit stars')
+        ax.scatter(magnitude[excluded], ordinate[excluded], marker='x', color='C1',
+                    label=f'{excluded.sum()} excluded matches')
         ax.set_xlabel('Catalog V magnitude')
         ax.grid(alpha=0.2)
+    axes[1].axhline(zero_point, color='C3',
+                    label=f'ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
+    axes[1].axhspan(zero_point - formal_error, zero_point + formal_error,
+                    color='C3', alpha=0.2)
+    axes[1].set(title='All measurable catalog matches',
+                ylabel='V catalog − m instrumental (mag)')
+    axes[1].legend(fontsize='x-small')
+    axes[2].axhline(0, color='C3', ls='--')
+    axes[2].set(title=f'Fit residual RMS = {rms:.3f} mag',
+                ylabel='V calibrated − V catalog (mag)')
