@@ -76,7 +76,8 @@ signal and read-noise variance can be combined numerically in the same scale::
     ...
     ...     # Save science and calibration reason bits before calling the correction helpers.
     ...     quality = frame.flags | master_bias.flags | master_flat.flags
-    ...     corrected = flat_correct(subtract_bias(frame, master_bias), master_flat)
+    ...     bias_subtracted = subtract_bias(frame, master_bias)
+    ...     corrected = flat_correct(bias_subtracted, master_flat)
     ...
     ...     # Restore the union of reason bits after calibration.
     ...     corrected.flags = quality
@@ -96,6 +97,28 @@ The flag restoration combines defects from science, bias and flat by bitwise
 OR; see :doc:`../diagnostics/quality_propagation` for reason-bit persistence and interpretation.
 These simulated exposures need no dark
 subtraction or overscan correction.
+
+Inspect the last exposure's median signal and median pixel uncertainty after
+each operation. Subtraction changes the nominal level by about the bias level,
+but combines rather than subtracts uncertainties::
+
+    >>> print(f"{'stage':>15} {'median (ADU)':>12} {'error (ADU)':>11}")
+              stage median (ADU) error (ADU)
+    >>> for label, stage in [('Raw', frame), ('Bias subtracted', bias_subtracted),
+    ...                       ('Flat corrected', corrected)]:
+    ...     print(f'{label:>15} {np.median(stage.data):12.2f} {np.median(stage.uncertainty):11.2f}')
+                Raw       326.41       15.49
+    Bias subtracted       223.84       15.54
+     Flat corrected       223.91       15.54
+
+These are summaries of whole arrays, not a propagated uncertainty of the
+median statistic. The profiles below show spatial differences that those
+single numbers conceal:
+
+.. plot:: _ext/workflow_figures.py plot_calibration_stages
+    :include-source: false
+    :alt: Column-median signal and standard-uncertainty profiles for the last science exposure before calibration, after bias subtraction, and after flat correction.
+    :caption: Inspect each correction before registration or stacking. Bias subtraction removes an additive offset; flat division changes both signal and propagated uncertainty according to local response. These are medians over rows, so stars and injected edge events need separate image inspection.
 
 Register using the central field
 --------------------------------

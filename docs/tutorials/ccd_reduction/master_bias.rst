@@ -44,6 +44,16 @@ This bundle's filenames provide a convenient preselected set::
     >>> bias_files = sorted((data / 'raw').glob('bias_*.fits'))
     >>> first_bias = read_framedata(bias_files[0])
 
+    >>> # Compare input levels before combining; spatial scatter also includes detector structure.
+    >>> print(f"{'input':>5} {'median (ADU)':>12} {'std (ADU)':>9}")
+    input median (ADU) std (ADU)
+    >>> for index, path in enumerate(bias_files[:3]):
+    ...     pixels = read_framedata(path).data
+    ...     print(f'{index:5d} {np.median(pixels):12.2f} {np.std(pixels):9.2f}')
+        0       102.58      4.32
+        1       102.54      4.31
+        2       102.62      4.31
+
     >>> # Combine the file inputs directly without keeping a separate loaded-image list.
     >>> master_bias = imcombine(bias_files, method='median', dtype='float32')
 
@@ -51,6 +61,10 @@ This bundle's filenames provide a convenient preselected set::
     Bias frames: 8; master: (256, 256), float32
     >>> print(f'Median bias level: {np.median(master_bias.data):.1f} {master_bias.unit}')
     Median bias level: 102.6 adu
+
+The first three inputs have similar levels. Their spatial standard deviations
+include detector structure as well as random noise; they are not read-noise
+estimates. Inspect the whole sequence for drifts or outliers on real data.
 
 The median limits the influence of isolated events. A mean with appropriate
 sigma clipping is another choice; compare actual samples and the detector's
@@ -74,8 +88,8 @@ Inspect the spatial structure and save
 
 .. plot:: _ext/workflow_figures.py plot_bias
     :include-source: false
-    :alt: Master bias image and column profiles of an individual bias exposure and the master bias.
-    :caption: Combining preserves the additive detector structure while smoothing the column profile's random noise. The offset remains spatially dependent.
+    :alt: Master bias image, column profiles of one input and the master, and a histogram of input-minus-master pixel residuals.
+    :caption: Combining preserves additive detector structure while reducing random variation. The residual histogram shows what subtraction removes from one input. That input contributed to the master, so its residual scatter is not an independent read-noise measurement.
 
 A smooth master does not establish that the detector was stable throughout the
 night. Compare bias frames from different times or temperatures when that is

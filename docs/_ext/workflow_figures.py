@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from astropy import units as u
     from astropy.table import Table
     from astropop.framedata import FrameData
+    from astropop._typing import ImageLike
     from astropop.polarimetry import StokesParameters
     from matplotlib.figure import Figure
     from sphinx.application import Sphinx
@@ -27,11 +28,14 @@ NOTEBOOK_PLOTS = {
     'plot_quarterwave': 'draw_polarimetry(quarter_psi, quarter_result)',
     'plot_bias': 'draw_bias(master_bias, first_bias)',
     'plot_flat': 'draw_flat(corrected, master_flat)',
+    'plot_flat_normalization': 'draw_flat_normalization(normalized_flats, levels, master_flat)',
     'plot_science': 'draw_science(calibrated[0], combined, science_files[0])',
+    'plot_calibration_stages': 'draw_calibration_stages(frame, bias_subtracted, corrected)',
     'plot_photometry_image': 'draw_photometry_image(image)',
-    'plot_photometry_sky_and_sources': 'draw_photometry_sky_and_sources(image, sky, sources)',
+    'plot_photometry_sky_and_sources': 'draw_photometry_sky_and_sources(image, sky, rms, sources)',
     'plot_photometry_annulus_zoom': 'draw_photometry_annulus_zoom(image, sources[0])',
     'plot_photometry': 'draw_photometry(image, sky, selected, truth)',
+    'plot_beam_fluxes': 'draw_beam_fluxes(beams)',
     'plot_light_curve_field': 'draw_light_curve_field(frames[0], x0, y0, finder)',
     'plot_light_curve': 'draw_light_curve(curve, truth)',
     'plot_comparison_curves': 'draw_comparison_curves(curve, comparisons, finder["id"][1:])',
@@ -101,6 +105,30 @@ def plot_quarterwave() -> Figure:
         return draw_polarimetry(ns['quarter_psi'], ns['quarter_result'])
 
 
+def draw_beam_fluxes(beams: Table) -> Figure:
+    """Inspect the measured beams before applying normalization and a Stokes fit."""
+    angle = np.asarray(beams['angle_deg'])
+    ordinary = np.asarray(beams['ordinary'])
+    extraordinary = np.asarray(beams['extraordinary'])
+    fig, axes = plt.subplots(2, 1, figsize=(7.5, 5), sharex=True, layout='constrained')
+    for values, error, name in [(ordinary, beams['ordinary_error'], 'Ordinary'),
+                                 (extraordinary, beams['extraordinary_error'], 'Extraordinary')]:
+        axes[0].errorbar(angle, values, yerr=error, fmt='o-', capsize=3, label=name)
+    axes[0].set(ylabel='Sky-subtracted beam flux (electron)', title='Measured beam fluxes')
+    axes[0].legend()
+    axes[1].plot(angle, (ordinary - extraordinary) / (ordinary + extraordinary), 'o-')
+    axes[1].axhline(0, color='black', lw=0.8)
+    axes[1].set(xlabel='Retarder angle (degree)', ylabel='Raw (O − E) / (O + E)',
+                title='Before beam-normalization correction or model fitting')
+    return fig
+
+
+def plot_beam_fluxes() -> Figure:
+    """Replay the image-extracted half-wave beam measurements."""
+    with example('polarimetry') as ns:
+        return draw_beam_fluxes(ns['beams'])
+
+
 def draw_observations(frame: FrameData) -> Figure:
     """Show a raw field and its large-scale column profile."""
     from astropy.visualization import simple_norm
@@ -121,8 +149,8 @@ def plot_observations() -> Figure:
 
 
 def draw_bias(master: FrameData, raw: FrameData) -> Figure:
-    """Show additive structure and the single-frame/master column profiles."""
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), layout='constrained')
+    """Show detector structure, column profiles and single-input residuals."""
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), layout='constrained')
     fig.get_layout_engine().set(wspace=0.20)
     image = axes[0].imshow(master.data, origin='lower', cmap='viridis')
     fig.colorbar(image, ax=axes[0], label='Bias (ADU)', shrink=0.8)
@@ -131,6 +159,11 @@ def draw_bias(master: FrameData, raw: FrameData) -> Figure:
     axes[1].plot(np.median(master.data, axis=0), label='Master bias')
     axes[1].set(title='Median over image rows', xlabel='Column x (pixel)', ylabel='Bias (ADU)')
     axes[1].legend()
+    residual = raw.data - master.data
+    axes[2].hist(residual.ravel(), bins=60, histtype='step', color='C0')
+    axes[2].axvline(0, color='black', lw=0.8)
+    axes[2].set(title=f'Input − master: std = {np.std(residual):.2f} ADU',
+                xlabel='Residual (ADU)', ylabel='Pixel count')
     return fig
 
 
@@ -156,6 +189,50 @@ def plot_flat() -> Figure:
     """Render flat normalization using the published calculations."""
     with example('master_flat') as ns:
         return draw_flat(ns['corrected'], ns['master_flat'])
+
+
+def draw_flat_normalization(flats: list[FrameData], levels: list[float],
+                             master: FrameData) -> Figure:
+    """Compare measured illumination levels and normalized response profiles."""
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.5), layout='constrained')
+    axes[0].plot(range(len(levels)), levels, 'o-')
+    axes[0].set(xlabel='Flat exposure index', ylabel='Median after bias subtraction (ADU)',
+                title='Changing illumination level', xticks=range(len(levels)))
+    for index, flat in enumerate(flats):
+        axes[1].plot(np.median(flat.data, axis=0), alpha=0.5, label=f'Flat {index}')
+    axes[1].plot(np.median(master.data, axis=0), color='black', lw=2, label='Master')
+    axes[1].set(xlabel='Column x (pixel)', ylabel='Relative response',
+                title='Column profiles after normalization')
+    axes[1].legend(ncol=2, fontsize='x-small')
+    return fig
+
+
+def plot_flat_normalization() -> Figure:
+    """Replay the measured flat levels and normalized inputs from the tutorial."""
+    with example('master_flat') as ns:
+        return draw_flat_normalization(ns['normalized_flats'], ns['levels'], ns['master_flat'])
+
+
+def draw_calibration_stages(raw: FrameData, subtracted: FrameData,
+                             corrected: FrameData) -> Figure:
+    """Inspect additive subtraction before multiplicative flat correction."""
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.6), layout='constrained')
+    for label, frame in [('Raw', raw), ('Bias subtracted', subtracted),
+                          ('Flat corrected', corrected)]:
+        axes[0].plot(np.median(frame.data, axis=0), label=label)
+        axes[1].plot(np.median(frame.uncertainty, axis=0), label=label)
+    axes[0].set(ylabel='Median signal (ADU)', title='Nominal calibration stages')
+    axes[1].set(ylabel='Median standard uncertainty (ADU)', title='Propagated errors')
+    for ax in axes:
+        ax.set_xlabel('Column x (pixel)')
+        ax.legend(fontsize='small')
+    return fig
+
+
+def plot_calibration_stages() -> Figure:
+    """Replay the last science exposure's individual calibration steps."""
+    with example('science_reduction') as ns:
+        return draw_calibration_stages(ns['frame'], ns['bias_subtracted'], ns['corrected'])
 
 
 def draw_science(first: FrameData, combined: FrameData, path: Path) -> Figure:
@@ -197,27 +274,30 @@ def plot_photometry_image() -> Figure:
         return draw_photometry_image(ns['image'])
 
 
-def draw_photometry_sky_and_sources(image: FrameData, sky: np.ndarray,
+def draw_photometry_sky_and_sources(image: FrameData, sky: ImageLike, rms: ImageLike,
                                     sources: Table) -> Figure:
-    """Show the estimated sky map and detected sources on sky-subtracted pixels."""
+    """Inspect sky and noise maps before interpreting source detections."""
     from astropy.visualization import simple_norm
     from matplotlib.patches import Circle
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0), layout='constrained')
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), layout='constrained')
     sky_shown = axes[0].imshow(sky, origin='lower', cmap='viridis')
     fig.colorbar(sky_shown, ax=axes[0], label='Sky (ADU)', shrink=0.85)
     axes[0].set(title='Estimated sky background', xlabel='x (pixel)', ylabel='y (pixel)')
+    shown = axes[1].imshow(rms, origin='lower', cmap='magma')
+    fig.colorbar(shown, ax=axes[1], label='RMS (ADU)', shrink=0.85)
+    axes[1].set(title='Estimated background RMS', xlabel='x (pixel)', ylabel='y (pixel)')
 
     subtracted = image.data - sky
-    axes[1].imshow(subtracted, origin='lower', cmap='gray',
+    axes[2].imshow(subtracted, origin='lower', cmap='gray',
                    norm=simple_norm(subtracted, 'asinh', percent=99.5))
     for index, row in enumerate(sources):
-        axes[1].add_patch(Circle((row['x'], row['y']), 8, fill=False,
+        axes[2].add_patch(Circle((row['x'], row['y']), 8, fill=False,
                                  color='cyan', lw=1.0))
-        axes[1].annotate(str(index), (row['x'], row['y']),
+        axes[2].annotate(str(index), (row['x'], row['y']),
                          xytext=(7, 7), textcoords='offset points',
                          color='cyan', fontsize=8)
-    axes[1].set(title=f'Detected sources ({len(sources)})',
+    axes[2].set(title=f'Detected sources ({len(sources)})',
                 xlabel='x (pixel)', ylabel='y (pixel)')
     return fig
 
@@ -225,7 +305,7 @@ def draw_photometry_sky_and_sources(image: FrameData, sky: np.ndarray,
 def plot_photometry_sky_and_sources() -> Figure:
     """Render sky map and source detections from the photometry tutorial."""
     with example('photometry') as ns:
-        return draw_photometry_sky_and_sources(ns['image'], ns['sky'], ns['sources'])
+        return draw_photometry_sky_and_sources(ns['image'], ns['sky'], ns['rms'], ns['sources'])
 
 
 def draw_photometry_annulus_zoom(image: FrameData, source: np.void,

@@ -52,6 +52,23 @@ injected values. Keep only finite positive beam counts and uncertainties::
     ...     valid &= np.isfinite(quarter[name]) & (quarter[name] > 0)
 
     >>> quarter = quarter[valid]
+
+Inspect the first four surviving beam pairs before normalizing them. The flux
+columns below are in electrons and the raw ratio is dimensionless. It still
+contains the beam-throughput imbalance; it is not a Stokes parameter::
+
+    >>> print(f"{'angle':>5} {'ordinary':>9} {'extraord.':>9} {'raw ratio':>9}")
+    angle  ordinary extraord. raw ratio
+    >>> for row in quarter[:4]:
+    ...     ratio = (row['ordinary'] - row['extraordinary']) / (row['ordinary'] + row['extraordinary'])
+    ...     print(f"{row['angle_deg']:5.1f} {row['ordinary']:9.0f} {row['extraordinary']:9.0f} {ratio:9.4f}")
+      0.0     51313     44187    0.0746
+     22.5     49173     46384    0.0292
+     45.0     49412     45956    0.0362
+     67.5     51862     43621    0.0863
+
+Check whether the angle sampling can constrain all three fitted components::
+
     >>> quarter_psi = np.array(quarter['angle_deg'])
     >>> known_k, known_zero = 1.1, 7.5
     >>> phi = np.deg2rad(2 * (quarter_psi + known_zero))

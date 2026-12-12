@@ -66,6 +66,11 @@ Read the first calibrated image and detect its two sources::
 
     >>> pair = pairs[0]
 
+.. plot:: _ext/workflow_figures.py plot_beam_image
+    :include-source: false
+    :alt: An ideal half-wave image with two detected beams, their source apertures and sky annuli, labeled ordinary and extraordinary.
+    :caption: The measured positions and supplied physical beam assignment selected for the measurements below. Matching uses the calibrated separation; photometry measures the original pixels at those positions.
+
 The negative displacement follows ``match_pairs``'s ``(x-dx, y-dy)`` convention.
 The images have no drift, so the first image's measured centroids can be reused.
 Use an annulus to subtract sky from each beam and supply the sky background
@@ -106,6 +111,11 @@ noise estimate ``bkg_error=10.``::
     135.0    4847.8    5147.7  161.6  162.5
     157.5    5097.7    4897.8  162.3  161.7
 
+.. plot:: _ext/workflow_figures.py plot_beam_fluxes
+    :include-source: false
+    :alt: Ordinary and extraordinary beam fluxes with measurement errors versus retarder angle, followed by their raw normalized difference before a Stokes fit.
+    :caption: Start with the measured fluxes. The beams vary in opposite directions as the retarder turns. The raw difference has no throughput correction; inspect both beams for missing measurements or unusual excursions before interpreting a fitted polarization.
+
 A finite aperture loses the same profile fraction from both identical beams
 here, so their normalized difference is preserved. Unequal PSFs, a truncated
 aperture, or contamination can instead bias it. The nominal images are
@@ -116,11 +126,6 @@ counts the sky Poisson variance twice (inflating ``flux_error`` by ~30%
 relative to an exact source-plus-sky count model); for strict error budgets,
 subtract the sky model first and call ``aperture_photometry`` with
 ``r_ann=None`` (see :doc:`../../modules/photometry/index`).
-
-.. plot:: _ext/workflow_figures.py plot_beam_image
-    :include-source: false
-    :alt: An ideal half-wave image with two detected beams, their source apertures and sky annuli, labeled ordinary and extraordinary.
-    :caption: The measured positions and supplied physical beam assignment used above. Matching uses the calibrated separation; photometry measures the original pixels at those positions.
 
 Fit and inspect the polarization
 ---------------------------------

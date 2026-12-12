@@ -135,6 +135,30 @@ The combined image is a mean on a 30-second exposure's ADU scale. Compute
     >>> offsets = reference_magnitudes.nominal - instrumental
     >>> offset_error = np.hypot(reference_magnitudes.uncertainty, instrumental_error)
 
+Before averaging offsets, inspect the associations and each star's count-rate
+magnitude. All magnitude columns below are in mag. The target and withheld
+check star are displayed for comparison but do not enter the zero-point fit::
+
+    >>> print(f"{'id':>3} {'m_inst':>7} {'R_ref':>7} {'offset':>7} {'role':>10}")
+     id  m_inst   R_ref  offset       role
+    >>> for index, row in enumerate(standards):
+    ...     role = 'standard' if calibrators[index] else ('check' if check[index] else 'target')
+    ...     print(f"{row['id']:>3} {instrumental[index]:7.3f} {row['R']:7.3f} {offsets[index]:7.3f} {role:>10}")
+    S01  -6.939  18.055  24.994     target
+    S02  -7.431  17.575  25.006   standard
+    S03  -7.941  17.060  25.001   standard
+    S04  -7.156  17.837  24.993   standard
+    S05  -8.248  16.747  24.995   standard
+    S06  -7.668  17.333  25.000   standard
+    S07  -7.308  17.698  25.006   standard
+    S08  -7.811  17.188  24.998   standard
+    S09  -7.491  17.500  24.991      check
+
+The approximately common offset is what the zero point models. A mismatched
+source can produce an unusual offset; a smooth magnitude-dependent trend can
+indicate a measurement or passband problem instead. Now fit only the selected
+standards::
+
     >>> # Fit the zero point using inverse-variance weights of independent offsets.
     >>> weights = 1 / np.square(offset_error[calibrators])
     >>> zero_point = np.sum(weights * offsets[calibrators]) / np.sum(weights)

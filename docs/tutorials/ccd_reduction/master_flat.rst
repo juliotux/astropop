@@ -90,6 +90,11 @@ flats more heavily). The normalized flat is dimensionless. The measured scalar
 levels are treated as exact in these divisions; their estimation uncertainty
 and the correlations introduced by normalization are not modeled.
 
+.. plot:: _ext/workflow_figures.py plot_flat_normalization
+    :include-source: false
+    :alt: Measured flat illumination levels versus exposure index beside overlaid normalized column profiles and the final master profile.
+    :caption: Inspect normalization before using the master. The raw illumination levels differ; after division by each measured median, the response profiles should agree. Incompatible profiles can indicate changing illumination or camera settings, not merely a different exposure level.
+
 .. tip:: **Avoiding high RAM usage with many flats**
 
     The example above keeps every normalized exposure in ``normalized_flats``.

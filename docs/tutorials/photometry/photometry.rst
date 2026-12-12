@@ -70,8 +70,8 @@ profiles and inspect the resulting map. The input image retains its sky;
 
 .. plot:: _ext/workflow_figures.py plot_photometry_sky_and_sources
     :include-source: false
-    :alt: Two-panel figure showing the estimated two-dimensional sky background map on the left and the background-subtracted image with all nine detected stars circled and numbered on the right.
-    :caption: Estimated sky background (left) and sky-subtracted image with the nine ``daofind`` detections circled and indexed (right). Check that the sky map captures large-scale variation without subtracting stellar wings.
+    :alt: Estimated sky map, background RMS map and sky-subtracted image with all nine detected stars circled and numbered.
+    :caption: Inspect the sky and noise separately before interpreting detections. Sky is the estimated level to subtract; RMS sets the noise scale. DAOFind uses the median RMS for its threshold. Check that the sky map captures large-scale variation without subtracting stellar wings.
 
 ``threshold=5`` is in units of the estimated noise. The FWHM is approximately
 4.24 pixels for this dataset; estimate it from unsaturated stars in your images.
@@ -88,6 +88,25 @@ choices or a different measurement method::
     >>> measured = aperture_photometry(
     ...     image.data, sources['x'], sources['y'], r=6., r_ann=(9., 13.),
     ...     gain=1., bkg_error=rms, mask=image.mask, pixel_flags=image.flags)
+
+The returned table keeps the local sky and aperture area alongside the net
+flux. Inspect the subtraction budget for the first three detections. Sky
+levels and sums are in ADU; area is in square pixels. Displayed values are
+rounded independently::
+
+    >>> print(f"{'row':>3} {'sky/pixel':>9} {'area':>7} {'gross':>8} {'sky sum':>8} {'net':>8}")
+    row sky/pixel    area    gross  sky sum      net
+    >>> for index, row in enumerate(measured[:3]):
+    ...     # Reconstruct the aperture sum before local-sky subtraction.
+    ...     removed = row['bkg'] * row['aperture_area']
+    ...     gross = row['flux'] + removed
+    ...     print(f"{index:3d} {row['bkg']:9.1f} {row['aperture_area']:7.1f} {gross:8.0f} {removed:8.0f} {row['flux']:8.0f}")
+      0     223.1   113.1    84976    25238    59738
+      1     235.5   113.1    71679    26640    45040
+      2     242.9   113.1    67411    27473    39937
+
+An implausible sky sum can dominate a faint source even if detection succeeded.
+Check the annulus for neighbors and gradients before changing the aperture.
 
 .. plot:: _ext/workflow_figures.py plot_photometry_annulus_zoom
     :include-source: false
