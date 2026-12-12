@@ -93,8 +93,18 @@ noise estimate ``bkg_error=10.``::
     >>> psi = np.array(beams['angle_deg'])
     >>> ordinary, extraordinary = beams['ordinary'], beams['extraordinary']
 
-    >>> print(f'Beam pairs: {len(beams)}; angle spacing: {psi[1] - psi[0]:.1f} deg')
-    Beam pairs: 8; angle spacing: 22.5 deg
+    >>> print(f"{'angle':>5} {'ordinary':>9} {'extraord.':>9} {'o_err':>6} {'e_err':>6}")
+    angle  ordinary extraord.  o_err  e_err
+    >>> for row in beams:
+    ...     print(f"{row['angle_deg']:5.1f} {row['ordinary']:9.1f} {row['extraordinary']:9.1f} {row['ordinary_error']:6.1f} {row['extraordinary_error']:6.1f}")
+      0.0    5147.7    4847.8  162.5  161.6
+     22.5    4897.8    5097.7  161.7  162.3
+     45.0    4847.8    5147.7  161.6  162.5
+     67.5    5097.7    4897.8  162.3  161.7
+     90.0    5147.7    4847.8  162.5  161.6
+    112.5    4897.8    5097.7  161.7  162.3
+    135.0    4847.8    5147.7  161.6  162.5
+    157.5    5097.7    4897.8  162.3  161.7
 
 A finite aperture loses the same profile fraction from both identical beams
 here, so their normalized difference is preserved. Unequal PSFs, a truncated
@@ -194,6 +204,12 @@ Keep the polarization convention and angle units with the result::
     ...                     'zero_angle_deg': 0., 'nominal_fluxes': 'noiseless example'})
     >>> beams.write(output / 'beam_photometry.ecsv', overwrite=True)
     >>> stokes.write(output / 'stokes.ecsv', overwrite=True)
+
+    >>> print(f"{'q':>7} {'u':>7} {'p':>7} {'theta(deg)':>10}")
+          q       u       p theta(deg)
+    >>> s = stokes[0]
+    >>> print(f"{s['q']:7.4f} {s['u']:7.4f} {s['p']:7.4f} {s['theta_deg']:10.2f}")
+     0.0300 -0.0200  0.0361     163.15
 
     >>> print(f'Saved Stokes measurements: {len(stokes)}')
     Saved Stokes measurements: 1

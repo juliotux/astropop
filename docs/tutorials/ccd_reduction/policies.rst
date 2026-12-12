@@ -70,10 +70,29 @@ processes need their own configuration before loading data; avoid threads that
 mutate shared configuration to different policies. See
 :doc:`../../modules/utilities/configuration`.
 
-Keep calibration masters for reuse, but iterate over science files and release
-intermediate images when no longer needed. Memmaps and the combiner's disk cache
-move storage to disk. The combination memory budget covers work tiles, not all
-caller-owned frames or output arrays; see :ref:`imcombine-memory-planning`.
+When memory or runtime becomes a bottleneck, apply these workarounds:
+
+* **Keep only masters resident:** Retain ``master_bias``, ``master_dark``, and
+  ``master_flat`` in memory, but stream science frames one by one using
+  ``FitsFileGroup`` iterators and release intermediates after writing outputs.
+* **Choose smaller storage early:** Use ``dtype='float32'`` when double
+  precision is unnecessary, and disable unused optional arrays via
+  ``AstropopConfig`` *before* loading or constructing frames.
+* **Combine from paths with disk cache:** Pass FITS paths to ``imcombine``
+  rather than preloaded frame lists, and set ``use_disk_cache=True`` with a
+  ``memory_limit`` tile budget (remembering that ``memory_limit`` bounds work
+  tiles, not caller-owned frames or outputs; see
+  :ref:`imcombine-memory-planning`).
+* **Avoid extra copies during registration:** Pass ``inplace=True`` to
+  ``register_framedata_list`` when unaligned in-memory frames are no longer
+  needed, restrict shift estimation with a compact ``window``, or use
+  ``compute_shift_list`` / ``compute_transform`` when only coordinate offsets
+  are required (such as differential light-curve photometry).
+* **Reuse persistent header indexes:** Pass a file path as ``database`` to
+  ``FitsFileGroup`` so large directories are not re-scanned on every run.
+* **Account for disk cache cleanup:** Memory-mapped frames and ``imcombine``
+  disk caches trade RAM for disk I/O and filesystem space; use a dedicated
+  ``tmp_dir`` and ensure sufficient free space on that filesystem.
 
 Record software versions, input identities, configuration, calibration filenames,
 exposure/gain choices, rejection settings and registration reference with the

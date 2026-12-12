@@ -64,8 +64,16 @@ reference product included in the download::
     ...     # The ADU denominator makes each normalized flat dimensionless.
     ...     normalized_flats.append(imarith(corrected, level * u.adu, '/'))
 
-    >>> print(f'Flat levels: {min(levels):.0f} to {max(levels):.0f} ADU')
-    Flat levels: 8995 to 11996 ADU
+    >>> print(f"{'exposure':>8} {'median (ADU)':>12}")
+    exposure median (ADU)
+    >>> for i, level in enumerate(levels):
+    ...     print(f'flat_{i:<3d} {level:12.0f}')
+    flat_0           8995
+    flat_1           9996
+    flat_2          10994
+    flat_3          11996
+    flat_4           9496
+    flat_5          10498
 
     >>> master_flat = imcombine(normalized_flats, method='median', dtype='float32')
 
@@ -81,6 +89,16 @@ undermines outlier rejection (while with ``method='mean'`` it weights brighter
 flats more heavily). The normalized flat is dimensionless. The measured scalar
 levels are treated as exact in these divisions; their estimation uncertainty
 and the correlations introduced by normalization are not modeled.
+
+.. tip:: **Avoiding high RAM usage with many flats**
+
+    The example above keeps every normalized exposure in ``normalized_flats``.
+    For large detector formats or long flat sequences, write each normalized
+    flat to a temporary FITS file, release the in-memory frame, and pass the
+    file paths to ``imcombine(..., dtype='float32', memory_limit=...,
+    use_disk_cache=True)``. Disabling unused optional arrays on
+    ``AstropopConfig`` before loading also cuts memory per frame proportionally;
+    see :ref:`imcombine-memory-planning`.
 
 Inspect response and save
 --------------------------

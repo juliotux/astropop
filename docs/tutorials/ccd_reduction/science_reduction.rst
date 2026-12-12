@@ -112,8 +112,16 @@ output coordinates::
     ...                 'dx': [f.meta['astropop registration_shift_x'] for f in aligned],
     ...                 'dy': [f.meta['astropop registration_shift_y'] for f in aligned]})
 
-    >>> print(f'Last reference-to-moving shift: ({shifts["dx"][-1]:.2f}, {shifts["dy"][-1]:.2f}) pixels')
-    Last reference-to-moving shift: (2.00, -1.25) pixels
+    >>> print(f"{'frame':>5} {'dx (px)':>7} {'dy (px)':>7}")
+    frame dx (px) dy (px)
+    >>> for row in shifts:
+    ...     print(f"{int(row['frame']):5d} {row['dx']:7.2f} {row['dy']:7.2f}")
+        0    0.00    0.00
+        1    0.40   -0.25
+        2    0.80   -0.50
+        3    1.20   -0.75
+        4    1.60   -1.00
+        5    2.00   -1.25
 
     >>> shifts.write(output / 'shifts.ecsv', overwrite=True)
     >>> combined = imcombine(aligned, method='mean', sigma_clip=4,
@@ -131,6 +139,18 @@ them to correct a source position. The registration routine already applies the
 inverse transform when aligning pixels. A central window does not correct
 optical distortion. Inspect stars across the field as in
 :doc:`../diagnostics/registration_diagnostics`.
+
+.. tip:: **Memory and speed when registering and stacking large runs**
+
+    Keeping both ``calibrated`` and ``aligned`` lists in memory doubles peak
+    RAM. When you already saved the calibrated exposures to disk and no longer
+    need the unaligned copies in memory, pass ``inplace=True`` to
+    ``register_framedata_list`` so images are updated in place. Choosing a
+    compact ``window`` around well-exposed stars speeds up shift estimation as
+    well as avoiding edge artifacts. Before combining a large stack, write the
+    aligned exposures to disk, release the list, and pass the file paths to
+    ``imcombine(..., dtype='float32', memory_limit=..., use_disk_cache=True)``.
+    See :ref:`imcombine-memory-planning` for details.
 
 .. plot:: _ext/workflow_figures.py plot_science
     :include-source: false

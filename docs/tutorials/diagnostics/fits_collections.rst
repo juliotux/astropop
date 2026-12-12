@@ -131,3 +131,11 @@ connections no longer hold the database files open on Windows::
 Do not wrap the iterator in ``list`` when the purpose is to bound live image
 storage. Database ownership and FITS file ownership are distinct: filtering,
 indexing and adding custom columns do not calibrate or rewrite the files.
+
+.. tip:: **Keeping large archive scans fast**
+
+    Persist the SQLite index to disk (``database='headers.db'``) when working
+    with hundreds or thousands of exposures so repeated scripts do not re-read
+    FITS headers. Call ``headers()`` when you only need metadata and ``data()``
+    when you only need raw arrays, reserving ``framedata()`` for steps that
+    require units, uncertainties, or pixel flags.

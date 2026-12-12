@@ -58,6 +58,17 @@ noise before selecting a rejection threshold. See
 :doc:`../../modules/image/imcombine` for an explicit transient comparison.
 ``dtype='float32'`` bounds storage while allowing fractional combined values.
 
+.. tip:: **Memory and performance for large bias sets**
+
+    Passing ``bias_files`` directly avoids holding a separate list of loaded
+    ``FrameData`` objects alongside the combiner's internal stack. For dozens
+    or hundreds of large frames, combine with ``dtype='float32'``, set a
+    ``memory_limit`` (tile budget), and enable ``use_disk_cache=True`` so
+    internal copies use disk-backed memory maps. If you do not need error or
+    flag arrays, set ``FRAMEDATA_DISABLE_UNCERTAINTY`` or
+    ``FRAMEDATA_DISABLE_FLAGS`` on ``AstropopConfig`` *before* loading or
+    combining frames. See :ref:`imcombine-memory-planning` for sizing details.
+
 Inspect the spatial structure and save
 ---------------------------------------
 
