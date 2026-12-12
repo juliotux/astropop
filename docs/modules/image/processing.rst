@@ -233,8 +233,8 @@ too. See :doc:`../../tutorials/diagnostics/quality_propagation` for defects in b
 and full reason-bit persistence. ``min_value`` alone does not mark a mask or
 update the uncertainty model for clamped flat values.
 
-Cropping and cosmic rays
-------------------------
+Cropping an image
+------------------
 
 ``trim_image`` uses ``x_slice`` for columns and ``y_slice`` for rows, following
 Python's zero-based, stop-exclusive slicing. It crops data, uncertainties, and
@@ -247,15 +247,70 @@ flags together and slices an existing WCS::
     >>> trimmed.shape
     (3, 2)
 
-``cosmics_lacosmic`` calls ``astroscrappy.detect_cosmics`` and replaces detected
-pixels with the cleaned data. It adds ``COSMIC_RAY | INTERPOLATED`` bits at
-those pixels when flag storage is enabled; it does not add ``MASKED`` or
-recalculate uncertainties. Keyword arguments are forwarded to Astroscrappy,
-so supply its detector/noise parameters explicitly. Existing FrameData masks
-are not automatically forwarded as an Astroscrappy input mask.
+Cosmic-ray cleaning with ``cosmics_lacosmic``
+---------------------------------------------
 
-For example, clean a single sharp event in an otherwise uniform frame. This
-tests replacement and flag handling without simulating a real stellar field::
+``cosmics_lacosmic(frame, inplace=False, **lacosmic_kwargs)`` detects sharp
+cosmic-ray events and replaces their pixels using Astroscrappy's implementation
+of L.A.Cosmic [1]_. The Laplacian emphasizes edges on the pixel scale; a noise
+estimate distinguishes significant events, while a fine-structure comparison
+helps distinguish cosmic rays from resolved stellar cores. This is a spatial
+single-exposure method, unlike rejecting outliers across aligned exposures
+with :doc:`imcombine`.
+
+Inputs, detector model and tuning
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The wrapper passes the pixel array to
+`astroscrappy.detect_cosmics
+<https://astroscrappy.readthedocs.io/en/latest/api/astroscrappy.detect_cosmics.html>`_.
+It does not infer detector parameters from FITS headers or FrameData units.
+For pixels in ADU, pass ``gain`` in electrons/ADU and ``readnoise`` in electrons;
+for electrons, use ``gain=1``. Keep the sky contribution in the noise model.
+
+.. list-table:: Common Astroscrappy options forwarded by the wrapper
+    :header-rows: 1
+    :widths: 24 76
+
+    * - Option
+      - Purpose
+    * - ``sigclip``, ``sigfrac``
+      - Detection threshold and the relative threshold for neighboring pixels.
+        Lower thresholds admit more detections, including false positives.
+    * - ``objlim``
+      - Contrast against fine structure. Increase it if stellar cores are
+        incorrectly detected.
+    * - ``satlevel``
+      - Saturation threshold in electrons, used to protect saturated sources.
+    * - ``niter``
+      - Number of detection/cleaning iterations.
+    * - ``fsmode``
+      - ``'median'`` builds fine structure with median filters;
+        ``'convolve'`` uses a PSF kernel configured with ``psfmodel``,
+        ``psffwhm`` or ``psfk``.
+    * - ``cleantype``
+      - ``'median'`` uses an unmasked median, ``'medmask'`` a masked median,
+        ``'meanmask'`` a masked mean, and ``'idw'`` inverse-distance interpolation.
+
+Pass ``inmask=frame.mask`` explicitly to protect existing bad pixels: FrameData's
+mask is not forwarded automatically. Likewise, a stored uncertainty is not
+forwarded automatically as a variance model; supply ``invar`` explicitly when
+appropriate, in squared input-count units. A background-subtracted or
+flat-corrected image needs a noise model consistent with those operations;
+changing a threshold is not a substitute for supplying detector information.
+
+Returned pixels, flags and uncertainties
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The returned FrameData contains the cleaned pixel array. At detected positions,
+it adds ``PixelMaskFlags.COSMIC_RAY | PixelMaskFlags.INTERPOLATED`` when flag
+storage is enabled. It does **not** add ``MASKED`` or recompute uncertainties.
+The ``satlevel`` option does not populate FrameData's ``SATURATED`` bit.
+``inplace=False`` keeps the input frame; ``inplace=True`` updates it. A Boolean
+selection of the detected pixels is available through
+``cleaned.mask_flags(PixelMaskFlags.COSMIC_RAY)``.
+
+This small example makes the replacement and its two status bits visible::
 
     >>> from astropop.image.processing import cosmics_lacosmic
 
@@ -273,12 +328,117 @@ tests replacement and flag handling without simulating a real stellar field::
     >>> print('Excluded from later combination:', cleaned.mask[16, 16])
     Excluded from later combination: False
 
-Choose explicitly whether to keep an interpolated pixel or add ``MASKED`` to
-exclude it. Its stored uncertainty is still the input value; replacement does
-not estimate the interpolation error. The underlying method uses Laplacian edge
-detection [1]_. Detection thresholds and PSF sampling
-must be checked on observations; this isolated event does not establish the
-false-positive rate for stars or spectra.
+Choose explicitly whether to use an interpolated value or set ``MASKED`` to
+exclude it from a later operation. Merely setting ``COSMIC_RAY`` records the
+reason; it does not exclude the replacement. See :doc:`../framedata/flags`
+for the distinction between a reason bit and an exclusion mask.
+
+Effect on stellar aperture photometry
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A hit inside a stellar aperture adds counts and makes the measured magnitude
+too bright. A hit inside its sky annulus can instead raise the estimated sky
+and reduce the measured stellar flux, depending on the sky estimator's
+outlier rejection. Cleaning estimates a replacement from surrounding pixels;
+it cannot recover an independent observation of a stellar core hidden by a hit.
+
+The example below injects one event inside a resolved star's aperture and
+another on blank sky. It holds the aperture centers, radii and sky estimator
+fixed when comparing the untouched, contaminated and cleaned arrays. Two
+unaffected stars provide controls. The simulated image has Poisson and read
+noise; the original noisy image is known only because this is a simulation.
+
+.. plot::
+    :include-source: false
+    :alt: A simulated stellar aperture before a cosmic ray, after contamination and after L.A.Cosmic cleaning, with detected-pixel map, a row profile and aperture-flux biases for the affected star and two controls.
+    :caption: The same noisy realization is used before and after adding sharp events, so the contamination and cleaning effects can be measured directly. Cleaning approximates the missing stellar signal from neighboring pixels; it is not an independent measurement of those pixels. Flux bias is measured against the untouched noisy image, not a noiseless or fitted star model.
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from astropy.visualization import simple_norm
+    from matplotlib.patches import Circle
+    from astropop.framedata import FrameData, PixelMaskFlags as F
+    from astropop.image.processing import cosmics_lacosmic
+    from astropop.photometry import aperture_photometry
+
+    rng = np.random.default_rng(2026)
+    yy, xx = np.indices((96, 96))
+    positions = np.array([[48., 48.], [23., 67.], [73., 23.]])
+    expected = np.full((96, 96), 100.)
+    for (x, y), peak in zip(positions, [1600., 700., 500.]):
+        expected += peak * np.exp(-((xx - x)**2 + (yy - y)**2) / (2 * 2.2**2))
+
+    # One electron per ADU makes the Poisson and read-noise scales explicit.
+    untouched = rng.poisson(expected).astype(float) + rng.normal(0, 4, expected.shape)
+    damaged = untouched.copy()
+    damaged[49, 51] += 20000  # A sharp event inside the first star's aperture.
+    damaged[49, 52] += 6000
+    damaged[16, 16] += 14000  # An isolated event on the sky.
+    frame = FrameData(damaged, unit='adu', uncertainty=np.sqrt(expected + 4**2))
+    cleaned = cosmics_lacosmic(frame, gain=1., readnoise=4., sigclip=4.5,
+                               objlim=5., satlevel=60000., niter=4)
+    detected = cleaned.mask_flags(F.COSMIC_RAY)
+
+    # Hold radii, centers and sky estimator fixed across all three images.
+    fluxes = []
+    for pixels in (untouched, damaged, cleaned.data):
+        photometry = aperture_photometry(
+            pixels, positions[:, 0], positions[:, 1], r=6., r_ann=(10., 15.),
+            gain=1., bkg_error=np.sqrt(100 + 4**2), bkg_method='median')
+        fluxes.append(np.asarray(photometry['flux']))
+    fluxes = np.asarray(fluxes)
+    bias = 100 * (fluxes[1:] / fluxes[0] - 1)
+
+    fig, axes = plt.subplots(2, 3, figsize=(12, 7), layout='constrained')
+    norm = simple_norm(untouched[35:62, 35:62], 'asinh', vmin=70, vmax=2200)
+    for ax, pixels, title in zip(axes[0], [untouched, damaged, cleaned.data],
+                                 ['Before the hit', 'Contaminated', 'L.A.Cosmic cleaned']):
+        shown = ax.imshow(pixels, origin='lower', cmap='gray', norm=norm)
+        ax.set(xlim=(35.5, 61.5), ylim=(35.5, 61.5), title=title,
+               xlabel='x (pixel)', ylabel='y (pixel)')
+        ax.add_patch(Circle(positions[0], 6, fill=False, ec='cyan', lw=1.5))
+    fig.colorbar(shown, ax=list(axes[0]), label='Signal (ADU)', shrink=0.75,
+                 extend='max')
+
+    # Flag locations and the stellar aperture show what was actually replaced.
+    axes[1, 0].imshow(detected, origin='lower', cmap='Blues', vmin=0, vmax=1)
+    for (x, y), label in zip(positions, ['Hit star', 'Control A', 'Control B']):
+        axes[1, 0].add_patch(Circle((x, y), 6, fill=False, ec='C1'))
+        axes[1, 0].annotate(label, (x, y), xytext=(7, 8),
+                            textcoords='offset points', fontsize=8)
+    axes[1, 0].set(title=f'Detected cosmic-ray pixels: {detected.sum()}',
+                   xlabel='x (pixel)', ylabel='y (pixel)')
+
+    for pixels, label, style in zip([damaged, untouched, cleaned.data],
+                                    ['Contaminated', 'Before hit', 'Cleaned'],
+                                    ['C3-', 'k-', 'C0--']):
+        axes[1, 1].plot(np.arange(39, 60), pixels[49, 39:60], style, label=label)
+    axes[1, 1].set(title='Row through the event (y = 49)',
+                   xlabel='x (pixel)', ylabel='Signal (ADU)')
+    axes[1, 1].legend(fontsize='small')
+
+    # Unaffected control stars should retain their aperture fluxes.
+    for delta, changes, label, color in zip([-0.18, 0.18], bias,
+                                           ['Contaminated', 'Cleaned'], ['C3', 'C0']):
+        bars = axes[1, 2].bar(np.arange(3) + delta, changes, width=0.36,
+                              label=label, color=color)
+        labels = [f'{value:.2f}%' if abs(value) >= 0.005 else '0%' for value in changes]
+        axes[1, 2].bar_label(bars, labels=labels, padding=3, fontsize=8)
+    axes[1, 2].axhline(0, color='0.3', lw=0.8)
+    axes[1, 2].set(xticks=np.arange(3), xticklabels=['Hit star', 'Control A', 'Control B'],
+                   ylabel='Aperture-flux bias (%)', title='Effect on stellar photometry')
+    axes[1, 2].margins(y=0.2)
+    axes[1, 2].legend(fontsize='small')
+
+
+Inspect both the detection mask and stellar-flux changes when tuning the
+cleaning. Undersampled stars, saturated cores and blends can be mistaken for
+cosmic rays; false detections remove real source signal. The original stored
+uncertainty remains attached to a replaced pixel and does not include
+interpolation error or covariance. Aperture-photometry errors calculated from
+the cleaned pixels also do not automatically account for that reconstruction.
+Keep the flags, inspect affected apertures and compare uncontaminated exposures
+when assessing a real measurement.
 
 Every routine defaults to returning a separate frame. ``inplace=True`` updates
 the supplied FrameData; conversion of other supported input types still
