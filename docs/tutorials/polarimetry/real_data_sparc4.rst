@@ -16,7 +16,7 @@ This guide runs each step **once** in order:
 3. Solve the WCS from the already-classified **ordinary beam** using a single
    Astrometry.net ``index-5201`` tile.
 4. Calibrate total-intensity photometry (``F_o + F_e``) of **all** field stars
-   against APASS9 ``'g_'`` using that WCS.
+   against Pan-STARRS1 g using that WCS.
 5. Track the brightest pair (Hilt 781) across the ``L2`` and ``L4`` sequences
    and fit the Stokes parameters.
 
@@ -104,9 +104,9 @@ extraordinary (``E``) beams via the Savart displacement
 (``dx ≈ +9.6 px``, ``dy ≈ +42.0 px``), and measure both beams of **every**
 classified pair in electrons. All downstream steps (WCS, photometric
 calibration, and polarimetry target selection) reuse these arrays directly.
-A five-sigma reference detection includes fainter field stars; reused beam
+A three-sigma reference detection includes fainter field stars; reused beam
 assignments are removed so a detection cannot supply several physical pairs.
-The later tracking loop uses a higher threshold only for the bright target:
+The later tracking loop uses the same SNR-3 detection threshold:
 
 .. code-block:: pycon
 
@@ -119,13 +119,20 @@ The later tracking loop uses a higher threshold only for the bright target:
     >>> ref_frame = flat_correct(subtract_bias(read_framedata(l2_files[0], unit='adu'),
     ...                                        master_zero), master_dflat)  # doctest: +SKIP
     >>> sky0, rms0 = background(ref_frame.data, box_size=64, filter_size=3, global_bkg=False)  # doctest: +SKIP
-    >>> det0 = daofind(ref_frame.data, threshold=5, background=sky0, noise=rms0, fwhm=4.0)  # doctest: +SKIP
+    >>> det0 = daofind(ref_frame.data, threshold=3, background=sky0, noise=rms0, fwhm=4.0)  # doctest: +SKIP
     >>> pairs0 = match_pairs(det0['x'], det0['y'], 9.6, 42.0, tolerance=3.0)  # doctest: +SKIP
 
-    >>> # Deeper detection includes faint stars; discard reused beam assignments.
-    >>> use_count = np.bincount(np.concatenate([pairs0['o'], pairs0['e']]),
-    ...                         minlength=len(det0))  # doctest: +SKIP
-    >>> pairs0 = pairs0[(use_count[pairs0['o']] == 1) & (use_count[pairs0['e']] == 1)]  # doctest: +SKIP
+    >>> # At SNR 3 faint peaks can share a beam with a brighter, genuine pair.
+    >>> # Keep bright pairs first, using the fainter beam to rank each candidate.
+    >>> strength = np.minimum(det0['flux'][pairs0['o']], det0['flux'][pairs0['e']])  # doctest: +SKIP
+    >>> used, chosen = set(), []  # doctest: +SKIP
+    >>> for index in np.argsort(strength)[::-1]:
+    ...     ordinary, extraordinary = pairs0[index]['o'], pairs0[index]['e']
+    ...     if ordinary in used or extraordinary in used:
+    ...         continue
+    ...     chosen.append(index)
+    ...     used.update((ordinary, extraordinary))  # doctest: +SKIP
+    >>> pairs0 = pairs0[chosen]  # doctest: +SKIP
 
     >>> xo, yo = det0['x'][pairs0['o']], det0['y'][pairs0['o']]  # doctest: +SKIP
     >>> xe, ye = det0['x'][pairs0['e']], det0['y'][pairs0['e']]  # doctest: +SKIP
@@ -447,42 +454,50 @@ validation before using it for precision astrometry.
 Summing ``F_o + F_e`` removes the retarder modulation. Using the arrays
 already measured in Step 2 (``total_flux``, ``total_err``, ``pair_good``) and
 the ordinary-beam WCS attached in Step 3, match all paired stars against
-APASS9 ``'g_'`` (note the trailing underscore in ``vizier.apass9``'s Sloan
-*g'* band name), fit the zero point, and calibrate every unflagged pair:
+Pan-STARRS1 DR2 g-band mean PSF photometry [2]_, fit the zero point, and
+calibrate every unflagged pair. PS1 g is an **AB-system reference band**,
+not identical to Sloan g' or the SPARC4 channel-1 response. The resulting
+constant is a provisional PS1-referenced zero point; a precise calibration
+needs an instrument-to-reference color term. The r magnitudes in the small
+snapshot allow a later g-r color diagnostic without another catalog query.
 
 .. code-block:: pycon
 
-    >>> from datetime import datetime, timezone  # doctest: +SKIP
+    >>> from urllib.parse import urlencode  # doctest: +SKIP
     >>> from astropy.coordinates import SkyCoord  # doctest: +SKIP
-    >>> from astropop.catalogs import vizier  # doctest: +SKIP
+    >>> from astropy.table import Table  # doctest: +SKIP
+
+    >>> # Restrict the cone to reference magnitudes reaching this small exposure's depth.
+    >>> parameters = {
+    ...     'ra': 280.0042, 'dec': -12.4017, 'radius': 5 / 60,
+    ...     'nDetections.gte': 2, 'gMeanPSFMag.gt': 0, 'gMeanPSFMag.lt': 19,
+    ...     'columns': '[objID,raMean,decMean,gMeanPSFMag,gMeanPSFMagErr,rMeanPSFMag,rMeanPSFMagErr]',
+    ...     'pagesize': 1500,
+    ... }  # doctest: +SKIP
+    >>> url = 'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr2/mean.csv?' + urlencode(parameters)  # doctest: +SKIP
+    >>> snapshot = Table.read(download_file(url, cache=True), format='ascii.csv')  # doctest: +SKIP
+    >>> if len(snapshot) == parameters['pagesize']:
+    ...     raise RuntimeError('Row cap reached; do not fit a partial reference sample.')  # doctest: +SKIP
+    >>> snapshot.write('hilt781_ps1_g.ecsv', overwrite=True)  # doctest: +SKIP
 
     >>> sky = ref_frame.wcs.pixel_to_world(xo, yo)  # doctest: +SKIP
+    >>> ref_coords = SkyCoord(snapshot['raMean'], snapshot['decMean'], unit='deg', frame='icrs')  # doctest: +SKIP
+    >>> ref_g = np.asarray(np.ma.filled(snapshot['gMeanPSFMag'], np.nan))  # doctest: +SKIP
+    >>> ref_error = np.asarray(np.ma.filled(snapshot['gMeanPSFMagErr'], np.nan))  # doctest: +SKIP
 
-    >>> center = SkyCoord('18:40:01 -12:24:06', unit=('hourangle', 'deg'), frame='icrs')  # doctest: +SKIP
-    >>> catalog = vizier.apass9(center, '5 arcmin', band=['g_'], find_mirror=True)  # doctest: +SKIP
-
-    >>> snapshot = catalog.table()  # doctest: +SKIP
-    >>> snapshot.meta.update({
-    ...     'service': 'VizieR', 'catalog': 'APASS9', 'band': 'g_',
-    ...     'retrieved_utc': datetime.now(timezone.utc).isoformat(),
-    ... })  # doctest: +SKIP
-    >>> snapshot.write('hilt781_apass9_g.ecsv', overwrite=True)  # doctest: +SKIP
-
-    >>> ref_coords = catalog.get_coordinates()  # doctest: +SKIP
-    >>> ref_g = catalog.magnitude('g_')  # doctest: +SKIP
-    >>> # Each pair must be the nearest detection to its nearest reference source.
+    >>> # Reciprocal matches keep a reference star from calibrating multiple pairs.
     >>> reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)  # doctest: +SKIP
     >>> reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)  # doctest: +SKIP
-    >>> match_radius = 2.0 * u.arcsec  # doctest: +SKIP
+    >>> match_radius = 1.0 * u.arcsec  # doctest: +SKIP
     >>> matched = ((separation < match_radius)
     ...            & (reverse_index[reference_index] == np.arange(len(total_flux))))  # doctest: +SKIP
-    >>> reference_g = ref_g.nominal[reference_index]  # doctest: +SKIP
-    >>> reference_error = ref_g.uncertainty[reference_index]  # doctest: +SKIP
-
-    >>> # Fit all valid, unflagged field-star matches, reserving the target pair.
+    >>> reference_g = ref_g[reference_index]  # doctest: +SKIP
+    >>> reference_error = ref_error[reference_index]  # doctest: +SKIP
     >>> usable = (matched & pair_good & (np.arange(len(total_flux)) != best)
     ...           & np.isfinite(reference_g)
     ...           & np.isfinite(reference_error) & (reference_error > 0))  # doctest: +SKIP
+
+    >>> # Both beams contribute to total intensity, cancelling retarder modulation.
     >>> m_inst_match = -2.5 * np.log10(total_flux[usable] / exptime)  # doctest: +SKIP
     >>> m_inst_err_match = (2.5 / np.log(10) * total_err[usable] / total_flux[usable])  # doctest: +SKIP
     >>> offsets = reference_g[usable] - m_inst_match  # doctest: +SKIP
@@ -491,11 +506,11 @@ APASS9 ``'g_'`` (note the trailing underscore in ``vizier.apass9``'s Sloan
     >>> zp_g = np.sum(weights * offsets) / np.sum(weights)  # doctest: +SKIP
     >>> zp_g_err = 1.0 / np.sqrt(np.sum(weights))  # doctest: +SKIP
 
-    >>> print(f"Matched APASS9 g' standards: {usable.sum()}")  # doctest: +SKIP
+    >>> print(f"Matched PS1 g standards: {usable.sum()}")  # doctest: +SKIP
     >>> print(f'ZP_g = {zp_g:.3f} +/- {zp_g_err:.3f} mag')  # doctest: +SKIP
     >>> print(f'RMS offset residual = {np.std(offsets - zp_g):.3f} mag')  # doctest: +SKIP
 
-    >>> # Apply ZP_g to all unflagged paired stars in the field.
+    >>> # Calibrate every valid pair, even when it has no reference-catalog match.
     >>> m_inst_all = -2.5 * np.log10(total_flux[pair_good] / exptime)  # doctest: +SKIP
     >>> m_inst_err_all = (2.5 / np.log(10)
     ...                   * total_err[pair_good] / total_flux[pair_good])  # doctest: +SKIP
@@ -504,7 +519,7 @@ APASS9 ``'g_'`` (note the trailing underscore in ``vizier.apass9``'s Sloan
     >>> sky_good = sky[pair_good]  # doctest: +SKIP
 
     >>> print(f'\nCalibrated {pair_good.sum()} paired field stars:')  # doctest: +SKIP
-    >>> band_label = "g' (mag)"  # doctest: +SKIP
+    >>> band_label = "PS1 g (mag)"  # doctest: +SKIP
     >>> print(f"{'ra (deg)':>10} {'dec (deg)':>10} {band_label:>8} {'err':>6}")  # doctest: +SKIP
     >>> for idx in np.argsort(mag_g):
     ...     print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
@@ -521,25 +536,26 @@ color/extinction caveats.
 Inspect the total-intensity zero point
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The diagnostic uses the recorded ordinary-beam WCS and the complete
-:download:`local APASS9 g' snapshot <../../_static/hilt781_apass9_g.ecsv>`
-(94 rows in the 5 arcmin cone, including missing magnitudes and errors).
-The deeper five-sigma detection finds more pairs than the bright-source
-sample originally used for the WCS fit. The detector image is unchanged,
-so the recorded WCS can still be used without solving astrometry again.
+The diagnostic uses the recorded ordinary-beam WCS and a
+:download:`local PS1 DR2 g/r snapshot <../../_static/hilt781_ps1_g.ecsv>`
+(928 rows with ``0 < g < 19`` and at least two survey detections in the 5 arcmin
+cone). It is substantially denser than the earlier APASS9 sample. The deeper
+SNR-3 detection also finds more pairs than the bright-source sample originally
+used for the WCS fit. The detector image is unchanged, so the recorded WCS can
+still be used without solving astrometry again.
 
-The matching radius is explicitly ``2 arcsec``: APASS counterparts in this
-field can lie beyond the earlier 1 arcsec cut. Reciprocal nearest neighbors
-are required to avoid assigning one reference star to several pairs. Review
-the positions and separations when adapting that tolerance to another field.
+A 1 arcsec tolerance and reciprocal nearest neighbors associate the accurate
+PS1 positions with the beam centroids. The brightest valid beam pairs are
+assigned first so faint nearby peaks cannot remove a genuine brighter pair.
+Review the field map for spurious low-SNR pairs, chance associations and blends.
 
 The field map includes every classified pair. Both magnitude panels include
 **all** reciprocal matches with a finite reference magnitude and positive
 finite measured total flux, using ``(F_o + F_e) / 20 s``. Blue points enter the
 fit; orange crosses remain visible when excluded by photometry flags,
 unavailable/zero catalog errors or the target reservation. Pairs without a
-reference g' magnitude remain visible in the field map but cannot supply a
-zero point. No brightness, isolation or residual-clipping cut is applied.
+reference PS1 g magnitude remain visible in the field map but cannot supply a
+zero point. Within the stated reference range, no isolation or residual-clipping cut is applied.
 
 The line and band show the weighted zero point and its formal error. The
 residuals are for the same stars, not independent checks. This expanded field
@@ -550,7 +566,7 @@ gain and color terms before accepting the calibration.
     :context: close-figs
     :include-source: false
     :alt: Complete detected field with catalog-matched stars marked, all measurable g'-band zero-point offsets, and calibrated-minus-catalog residuals. Fit stars and excluded matches have different symbols.
-    :caption: Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. No magnitude, isolation or residual-clipping cut is used.
+    :caption: Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. The reference query uses 0 < PS1 g < 19; no isolation or residual-clipping cut is used.
 
     from pathlib import Path
     from astropy import units as u
@@ -561,18 +577,18 @@ gain and color terms before accepting the calibration.
 
     # Reuse the preceding plot's recorded WCS and the local catalog snapshot.
     snapshot_path = (Path(workflow_figures.__file__).resolve().parents[1]
-                     / '_static' / 'hilt781_apass9_g.ecsv')
+                     / '_static' / 'hilt781_ps1_g.ecsv')
     reference = Table.read(snapshot_path)
-    ref_coords = SkyCoord(reference['RAJ2000'], reference['DEJ2000'], frame='icrs')
-    ref_mag = np.asarray(reference["g'mag"].filled(np.nan))
-    ref_error = np.asarray(reference["e_g'mag"].astype(float).filled(np.nan))
+    ref_coords = SkyCoord(reference['raMean'], reference['decMean'], unit='deg', frame='icrs')
+    ref_mag = np.asarray(np.ma.filled(reference['gMeanPSFMag'], np.nan))
+    ref_error = np.asarray(np.ma.filled(reference['gMeanPSFMagErr'], np.nan))
     x, y = values['xo'], values['yo']
     sky = recorded_wcs.pixel_to_world(x, y)
 
     # Reciprocal matching prevents a reference source being reused for two stars.
     reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
     reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
-    matched = ((separation < 2 * u.arcsec)
+    matched = ((separation < 1 * u.arcsec)
                & (reverse_index[reference_index] == np.arange(len(sky))))
     magnitude, magnitude_error = ref_mag[reference_index], ref_error[reference_index]
     flux, flux_error = values['total_flux'], values['total_err']
@@ -607,7 +623,7 @@ gain and color terms before accepting the calibration.
     axes[0].scatter(x[excluded], y[excluded], s=36, marker='x', color='C1',
                     label=f'{excluded.sum()} excluded matches')
     axes[0].scatter(x[target], y[target], marker='*', s=90, color='C3', label='Target')
-    axes[0].set(title=f"Full field: {plottable.sum()} g' matches",
+    axes[0].set(title=f"Full field: {plottable.sum()} PS1 g matches",
                 xlabel='x (pixel)', ylabel='y (pixel)')
     axes[0].legend(fontsize='x-small', loc='lower left')
 
@@ -617,25 +633,30 @@ gain and color terms before accepting the calibration.
                      fmt='o', ms=4, capsize=2, label=f'{usable.sum()} fit stars')
         ax.scatter(magnitude[excluded], ordinate[excluded], marker='x', color='C1',
                     label=f'{excluded.sum()} excluded matches')
-        ax.set_xlabel("Catalog g' magnitude")
+        ax.set_xlabel("Catalog PS1 g magnitude")
         ax.grid(alpha=0.2)
     axes[1].axhline(zero_point, color='C3',
                     label=f'ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
     axes[1].axhspan(zero_point - formal_error, zero_point + formal_error,
                     color='C3', alpha=0.2)
     axes[1].set(title='All measurable catalog matches',
-                ylabel="g' catalog − m instrumental (mag)")
+                ylabel="PS1 g catalog − m instrumental (mag)")
     axes[1].legend(fontsize='x-small')
     axes[2].axhline(0, color='C3', ls='--')
     axes[2].set(title=f'Fit residual RMS = {rms:.3f} mag',
-                ylabel="g' calibrated − g' catalog (mag)")
+                ylabel="PS1 g calibrated − PS1 g catalog (mag)")
 
 5. Fit Hilt 781 half-wave (``L2``) and quarter-wave (``L4``) polarimetry
 ------------------------------------------------------------------------
 
 Track the reference Hilt 781 beam positions (``xo[best]``, ``yo[best]``,
 ``xe[best]``, ``ye[best]``) across the remaining exposures in each sequence,
-and fit with :class:`~astropop.polarimetry.SLSDualBeamPolarimetry`:
+and fit with :class:`~astropop.polarimetry.SLSDualBeamPolarimetry`.
+The field-wide SNR-3 catalogue is built above for calibration. During target
+tracking, search a cutout around the two known beam positions at the same
+SNR threshold and update their positions after every exposure. This follows
+the small guiding drifts without measuring hundreds of unrelated faint
+sources in every frame:
 
 .. code-block:: pycon
 
@@ -647,7 +668,16 @@ and fit with :class:`~astropop.polarimetry.SLSDualBeamPolarimetry`:
     ...                                         master_zero), master_dflat)
     ...         # Track small guiding drifts relative to the reference pair positions.
     ...         sky, rms = background(fr.data, box_size=64, filter_size=3, global_bkg=False)
-    ...         det = daofind(fr.data, threshold=20, background=sky, noise=rms, fwhm=4.0)
+    ...         # Keep both beams and a 40-pixel margin; restore full-frame coordinates.
+    ...         x_min = max(0, int(min(xo0, xe0)) - 40)
+    ...         x_max = min(fr.shape[1], int(max(xo0, xe0)) + 41)
+    ...         y_min = max(0, int(min(yo0, ye0)) - 40)
+    ...         y_max = min(fr.shape[0], int(max(yo0, ye0)) + 41)
+    ...         region = np.s_[y_min:y_max, x_min:x_max]
+    ...         det = daofind(fr.data[region], threshold=3, background=sky[region],
+    ...                       noise=rms[region], fwhm=4.0)
+    ...         det['x'] += x_min
+    ...         det['y'] += y_min
     ...         io = int(np.argmin((det['x'] - xo0)**2 + (det['y'] - yo0)**2))
     ...         ie = int(np.argmin((det['x'] - xe0)**2 + (det['y'] - ye0)**2))
     ...
@@ -662,6 +692,8 @@ and fit with :class:`~astropop.polarimetry.SLSDualBeamPolarimetry`:
     ...         f_e.append(float(meas['flux'][1]))
     ...         e_o.append(float(meas['flux_error'][0]))
     ...         e_e.append(float(meas['flux_error'][1]))
+    ...         xo0, yo0 = det['x'][io], det['y'][io]
+    ...         xe0, ye0 = det['x'][ie], det['y'][ie]
     ...     return map(np.array, (psi, f_o, f_e, e_o, e_e))  # doctest: +SKIP
 
     >>> # Half-wave (L2): solve simultaneously for k, q and u.
@@ -776,3 +808,8 @@ References
 
 .. [1] Fossati et al. (2007), *Standard stars for linear polarization*,
        ASP Conference Series 364, 503. :bibcode:`2007ASPC..364..503F`.
+
+.. [2] Chambers et al. (2016), *The Pan-STARRS1 Surveys*,
+       :bibcode:`2016arXiv161205560C`. The `MAST Pan-STARRS API
+       <https://catalogs.mast.stsci.edu/docs/panstarrs.html>`_ describes DR2
+       mean PSF magnitudes, column selection and query pagination.
