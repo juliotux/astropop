@@ -746,6 +746,9 @@ def setup(app: Sphinx) -> dict[str, bool]:
             app.env.note_dependency(str(Path(__file__).with_name('real_data_workflows.py')))
             app.env.note_dependency(str(Path(__file__).with_name('guide_figures.py')))
             app.env.note_dependency(str(Path(__file__).with_name('tutorial_notebooks.py')))
+        if 'hd5980_ucac4_v.ecsv' in source[0]:
+            app.env.note_dependency(str(Path(__file__).resolve().parents[1]
+                                       / '_static' / 'hd5980_ucac4_v.ecsv'))
         if 'plot:: _ext/workflow_figures.py' in source[0]:
             app.env.note_dependency(__file__)
             app.env.note_dependency(str(Path(__file__).with_name('guide_figures.py')))

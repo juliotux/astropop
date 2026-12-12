@@ -14,7 +14,8 @@ is hosted on `astropop-data <https://sparc4-dev.github.io/astropop-data/>`_.
     uses the same cache.
 
     The WCS solver and online catalog queries remain manual; these parts
-    are not run by the documentation build or offline doctests.
+    are not run by the documentation build or offline doctests. The sky and
+    zero-point plots reuse a recorded WCS and a small local catalog snapshot.
 
 Instrument summary and header quirks
 ------------------------------------
@@ -354,6 +355,7 @@ solve with :class:`~astropop.astrometry.AstrometrySolver`:
         'scale-units': 'arcsecperpix',
         'index-dir': str(index_dir),
         'crpix-center': None,
+        'tweak-order': 2,  # Fit a quadratic SIP correction as in the recorded plot.
     }
     solution = solver.solve_field(str(combined_path), options=options,
                                   stdout_loglevel='INFO')
@@ -362,6 +364,115 @@ solve with :class:`~astropop.astrometry.AstrometrySolver`:
     solved_path = workdir / 'hd5980_combined_wcs.fits'
     combined.write(solved_path, overwrite=True)
     print(f'Solved WCS attached; correspondences: {len(solution.correspondences)}')
+
+
+Inspect the sky projection and fitted distortion
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The next figure uses Astropy's WCSAxes to label the reduced image in right
+ascension and declination. Its recorded TAN-SIP solution was fitted to this
+exact registered stack with Astrometry.net 0.97, the index above, and
+``tweak-order=2`` (16 matched stars). The header is embedded in the plot code;
+documentation builds reuse it without running a solver or downloading indexes.
+A new stack, crop, orientation or reference exposure needs its own solution.
+
+The detector panel compares this solution with the **same tangent-plane WCS
+with only its SIP correction removed**. The arrows show fitted nonlinear
+pixel displacements, enlarged 100 times; their colors retain the actual pixel
+amplitudes. This isolates the fitted SIP term from the sky projection. It is
+not an independent measurement of the camera's optical distortion or an
+astrometric residual map: a sparse quadratic fit can also absorb centroid and
+registration errors, especially near the corners.
+
+.. plot::
+    :context: reset
+    :include-source: false
+    :alt: HD 5980 image labeled in right ascension and declination with WCSAxes, beside detector-grid arrows showing the fitted nonlinear SIP correction in pixels.
+    :caption: Sky projection of the reduced stack (left) and its fitted quadratic SIP displacement relative to the linear TAN solution (right). Arrow lengths are enlarged 100 times; colors show the actual displacement.
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from astropy.wcs import WCS
+    from astropy.visualization import simple_norm
+    from workflow_figures import load_real_data
+
+    # Recorded solution for this exact stack; CRPIX follows FITS one-based centers.
+    recorded_wcs = WCS({
+        'WCSAXES': 2,
+        'CRPIX1': 256.5,
+        'CRPIX2': 256.5,
+        'PC1_1': 1.80180632077e-06,
+        'PC1_2': 0.000172352656348,
+        'PC2_1': -0.000172250394624,
+        'PC2_2': 1.82951815157e-06,
+        'CDELT1': 1.0,
+        'CDELT2': 1.0,
+        'CUNIT1': 'deg',
+        'CUNIT2': 'deg',
+        'CTYPE1': 'RA---TAN-SIP',
+        'CTYPE2': 'DEC--TAN-SIP',
+        'CRVAL1': 14.8704205949,
+        'CRVAL2': -72.1702963057,
+        'LONPOLE': 180.0,
+        'LATPOLE': -72.1702963057,
+        'MJDREF': 0.0,
+        'RADESYS': 'FK5',
+        'EQUINOX': 2000.0,
+        'A_ORDER': 2,
+        'A_0_2': 1.19179079322e-06,
+        'A_1_1': -1.76288481378e-06,
+        'A_2_0': -1.74697637136e-06,
+        'B_ORDER': 2,
+        'B_0_2': 1.82039792813e-06,
+        'B_1_1': 4.30274825374e-06,
+        'B_2_0': 2.40680857234e-06,
+        'AP_ORDER': 2,
+        'AP_0_0': 1.71394032929e-07,
+        'AP_0_1': 2.66519361196e-07,
+        'AP_0_2': -1.19179472421e-06,
+        'AP_1_0': 2.17988891611e-07,
+        'AP_1_1': 1.76287353416e-06,
+        'AP_2_0': 1.74697089764e-06,
+        'BP_ORDER': 2,
+        'BP_0_0': 5.04391969495e-07,
+        'BP_0_1': 7.56653076407e-07,
+        'BP_0_2': -1.82042065139e-06,
+        'BP_1_0': 5.87258535997e-07,
+        'BP_1_1': -4.30278137215e-06,
+        'BP_2_0': -2.40681747439e-06,
+    })
+    values = load_real_data('hd5980')
+    pixels = values['combined_adu']
+    fig = plt.figure(figsize=(10.6, 4.8), layout='constrained')
+
+    # Supplying the WCS selects WCSAxes without resampling detector pixels.
+    ax = fig.add_subplot(1, 2, 1, projection=recorded_wcs)
+    ax.imshow(pixels, origin='lower', cmap='gray',
+              norm=simple_norm(pixels, 'asinh', percent=99.5))
+    ax.coords[0].set_major_formatter('hh:mm:ss')
+    ax.coords[1].set_major_formatter('dd:mm')
+    ax.coords[0].set_axislabel('Right ascension (FK5, J2000)')
+    ax.coords[1].set_axislabel('Declination (FK5, J2000)')
+    ax.coords.grid(color='cyan', alpha=0.35, ls=':')
+    ax.set_title('HD 5980 in sky coordinates')
+
+    # Keep the linear projection fixed so the difference contains only SIP.
+    linear = recorded_wcs.deepcopy()
+    linear.sip = None
+    linear.wcs.ctype = ['RA---TAN', 'DEC--TAN']
+    yy, xx = np.mgrid[0:511:9j, 0:511:9j]
+    linear_x, linear_y = linear.world_to_pixel(recorded_wcs.pixel_to_world(xx, yy))
+    dx, dy = linear_x - xx, linear_y - yy
+    amplitude = np.hypot(dx, dy)
+
+    ax = fig.add_subplot(1, 2, 2)
+    arrows = ax.quiver(xx, yy, dx, dy, amplitude, cmap='viridis',
+                       angles='xy', scale_units='xy', scale=0.01, width=0.006)
+    ax.quiverkey(arrows, 0.08, 0.06, 0.2, '0.2 pixel (arrows ×100)',
+                  labelpos='E', coordinates='axes')
+    fig.colorbar(arrows, ax=ax, label='Fitted SIP displacement (pixel)', shrink=0.8)
+    ax.set(xlim=(-60, 571), ylim=(-60, 571), aspect='equal',
+           xlabel='x (pixel)', ylabel='y (pixel)', title='Fitted nonlinear correction')
 
 Calibrate *V*-band magnitudes with an online catalog
 ----------------------------------------------------
@@ -397,11 +508,20 @@ an inverse-variance-weighted zero point:
     ref_v = catalog.magnitude('V')
     index, separation, _ = ref_coords.match_to_catalog_sky(sky)
 
+    # Reject obvious crowding in both the source aperture and its sky annulus.
+    # This only tests detected neighbors; fainter blends still require inspection.
+    distances = np.hypot(measured['x'][:, None] - measured['x'],
+                         measured['y'][:, None] - measured['y'])
+    np.fill_diagonal(distances, np.inf)
+    isolated = distances.min(axis=1) > 21.0  # r_ann outer edge + neighbor aperture
+    outside_target = ref_coords.separation(center) > 10 * u.arcsec
+
     # Keep unique, unflagged, positive matches with valid catalog errors.
     unique = np.bincount(index, minlength=len(measured))[index] == 1
     flux, flux_err = measured['flux'][index], measured['flux_error'][index]
     usable = ((separation < 1.0 * u.arcsec) & unique
-              & (measured['flags'][index] == 0)
+              & (measured['flags'][index] == 0) & isolated[index] & outside_target
+              & (ref_v.nominal >= 10) & (ref_v.nominal <= 16)
               & np.isfinite(flux) & (flux > 0)
               & np.isfinite(flux_err) & (flux_err > 0)
               & np.isfinite(ref_v.nominal)
@@ -439,8 +559,97 @@ an inverse-variance-weighted zero point:
         print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
               f'{mag_v[idx]:8.3f} {mag_v_err[idx]:6.3f}')
 
-Because this field is in the SMC and HD 5980 itself is a bright luminous blue
-variable, exclude HD 5980, saturated stars, and blended neighbors from the
-zero-point fit. See :doc:`../astrometry_catalogs/online_catalogs` and
+The selection excludes a 10 arcsec region around HD 5980 and detected neighbors
+within 21 pixels of a standard. It does not establish that the remaining stars
+are unsaturated, unblended or constant. Inspect the images and use the residuals
+below before accepting the fit. See :doc:`../astrometry_catalogs/online_catalogs` and
 :doc:`photometric_calibration` for mirror handling, check-star validation, and
 color/extinction caveats.
+
+
+Inspect the zero-point fit
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The plot below repeats the matching and fit using the recorded WCS above and a
+:download:`small UCAC4/APASS V snapshot <../../_static/hd5980_ucac4_v.ecsv>`.
+This snapshot contains only identifiers, positions, V magnitudes and their
+errors for 69 sources with ``10 <= V <= 16`` and positive catalog errors in a
+5 arcmin cone. Its ECSV metadata records the query and retrieval time. No
+catalog request is made during the documentation build. UCAC4 stores
+``e_Vmag`` in **centimagnitudes**, converted to magnitudes before weighting.
+
+Each point on the left is ``V_catalog - m_instrumental`` with its combined
+catalog and flux error. The line and shaded band show the weighted zero point
+and its formal error. The right panel shows calibrated-minus-catalog residuals
+using the same stars, rather than independent check stars. Their scatter is
+much larger than the formal errors: this simple crowded-field aperture recipe
+does **not** yet deliver a reliable absolute calibration. The figure exposes
+that problem instead of discarding discrepant standards to force agreement.
+An isolated-star/PSF analysis, aperture corrections and independently validated
+standards are needed before interpreting the calibrated magnitudes scientifically.
+
+.. plot::
+    :context: close-figs
+    :include-source: false
+    :alt: Candidate V-band zero points with error bars and their weighted fit, beside calibrated-minus-catalog residuals. The large scatter shows that the provisional calibration needs further investigation.
+    :caption: Provisional zero-point diagnostic from actual UCAC4/APASS matches. Only unique, unflagged matches outside the target region and without detected neighbors within 21 pixels enter the fit. The formal fit error does not describe the much larger observed residual scatter.
+
+    from pathlib import Path
+    from astropy import units as u
+    from astropy.coordinates import SkyCoord
+    from astropy.table import Table
+    import workflow_figures
+
+    # Reuse recorded_wcs from the preceding plot and a local reference snapshot.
+    snapshot_path = (Path(workflow_figures.__file__).resolve().parents[1]
+                     / '_static' / 'hd5980_ucac4_v.ecsv')
+    reference = Table.read(snapshot_path)
+    ref_coords = SkyCoord(reference['RAJ2000'], reference['DEJ2000'], frame='icrs')
+    ref_v = np.asarray(reference['Vmag'])
+    ref_error = np.asarray(reference['e_Vmag'], dtype=float) / 100.0
+    sky = recorded_wcs.pixel_to_world(values['x'], values['y'])
+    index, separation, _ = ref_coords.match_to_catalog_sky(sky)
+
+    # Require an unambiguous match, with no detected aperture/annulus neighbor.
+    unique = np.bincount(index, minlength=len(sky))[index] == 1
+    distances = np.hypot(values['x'][:, None] - values['x'],
+                         values['y'][:, None] - values['y'])
+    np.fill_diagonal(distances, np.inf)
+    isolated = distances.min(axis=1) > 21.0
+    target = SkyCoord('00:59:26 -72:09:53', unit=('hourangle', 'deg'), frame='icrs')
+    flux, flux_error = values['flux_e'][index], values['flux_error_e'][index]
+    usable = ((separation < 1 * u.arcsec) & unique & isolated[index]
+              & (ref_coords.separation(target) > 10 * u.arcsec)
+              & (values['flags'][index] == 0)
+              & np.isfinite(flux) & (flux > 0)
+              & np.isfinite(flux_error) & (flux_error > 0)
+              & np.isfinite(ref_v) & np.isfinite(ref_error) & (ref_error > 0))
+
+    # A median stack retains a 30-second exposure's electron-count scale.
+    m_inst = -2.5 * np.log10(flux[usable] / 30.0)
+    m_inst_error = 2.5 / np.log(10) * flux_error[usable] / flux[usable]
+    offsets = ref_v[usable] - m_inst
+    offset_error = np.hypot(ref_error[usable], m_inst_error)
+    weights = 1 / offset_error**2
+    zero_point = np.sum(weights * offsets) / np.sum(weights)
+    formal_error = 1 / np.sqrt(np.sum(weights))
+    residual = zero_point - offsets
+    rms = np.sqrt(np.mean(residual**2))
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.3), layout='constrained')
+    axes[0].errorbar(ref_v[usable], offsets, yerr=offset_error,
+                     fmt='o', ms=5, capsize=3, label=f'{usable.sum()} selected matches')
+    axes[0].axhline(zero_point, color='C3',
+                    label=f'Weighted ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
+    axes[0].axhspan(zero_point - formal_error, zero_point + formal_error,
+                    color='C3', alpha=0.2)
+    axes[0].set(title='Candidate zero points', ylabel='V catalog − m instrumental (mag)')
+    axes[0].legend(fontsize='small')
+    axes[1].errorbar(ref_v[usable], residual, yerr=offset_error,
+                     fmt='o', ms=5, capsize=3)
+    axes[1].axhline(0, color='C3', ls='--')
+    axes[1].set(title=f'Fit residuals: RMS = {rms:.3f} mag',
+                ylabel='V calibrated − V catalog (mag)')
+    for ax in axes:
+        ax.set_xlabel('Catalog V magnitude')
+        ax.grid(alpha=0.2)
