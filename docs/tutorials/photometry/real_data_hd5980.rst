@@ -243,14 +243,23 @@ Verified output (top 10 brightest detections):
     for ax in axes:
         ax.set(xlabel='x (pixel)', ylabel='y (pixel)')
 
+Fit a :class:`~astropop.math.models.PSFMoffatRadial` profile to the brightest
+detection. The unweighted least-squares fit uses individual pixels inside
+``r = 6 px``, with the measured centroid and annulus sky held fixed. The
+solid curve covers the fitted region; the dashed continuation extrapolates
+the model through the sky annulus. This circular profile is a diagnostic,
+not a replacement for the aperture flux or a correction for neighboring stars.
+
 .. plot::
     :include-source: false
-    :alt: Brightest-star cutout with its source aperture and sky annulus, beside the measured pixel intensity versus distance from its centroid. The radial profile marks the same six-pixel aperture and ten-to-fifteen-pixel sky annulus.
-    :caption: The brightest detection (rank 1) in detector space and radius space. Cyan marks r = 6 px; orange marks r_ann = (10, 15) px. Gray points are individual pixels, the black curve is the median in one-pixel radial bins, and the dashed line is the measured annulus sky. This observed profile helps inspect wings and neighbors; it is neither a fitted PSF model nor cumulative aperture flux.
+    :alt: Brightest-star cutout beside individual pixel intensities and a fitted radial Moffat profile on a linear scale. Both panels mark the six-pixel aperture and ten-to-fifteen-pixel sky annulus.
+    :caption: The brightest detection (rank 1) in detector and radius coordinates. Cyan marks r = 6 px; orange marks r_ann = (10, 15) px. Gray points are measured pixels. The black Moffat curve is fitted inside the aperture (solid) and extrapolated outside it (dashed). The red horizontal line is the measured annulus sky, fixed during fitting.
 
     import matplotlib.pyplot as plt
     import numpy as np
+    from astropy.modeling.fitting import TRFLSQFitter
     from astropy.visualization import simple_norm
+    from astropop.math.models import PSFMoffatRadial
     from matplotlib.patches import Circle
     from workflow_figures import load_real_data
 
@@ -282,23 +291,33 @@ Verified output (top 10 brightest detections):
     yy, xx = np.indices(cutout.shape)
     radius = np.hypot(xx + x0 - x, yy + y0 - y)
     selected = (radius < 22) & np.isfinite(cutout)
-    edges = np.arange(23)
-    medians = [np.median(cutout[(radius >= inner) & (radius < outer)])
-               for inner, outer in zip(edges[:-1], edges[1:])]
+    fit_pixels = selected & (radius <= 6)
+    sky_level = values['bkg_e'][index] / values['gain']
+
+    # For width=3 and power=2.5, this model's amplitude coefficient is 3×peak.
+    peak = np.max(cutout[fit_pixels]) - sky_level
+    initial = PSFMoffatRadial(flux=3 * peak, width=3, power=2.5, sky=sky_level,
+                              fixed={'sky': True},
+                              bounds={'width': (0.2, None), 'power': (1.05, None)})
+    profile = TRFLSQFitter()(initial, radius[fit_pixels], cutout[fit_pixels], maxiter=1000)
+
     ax = axes[1]
     ax.axvspan(0, 6, color='cyan', alpha=0.15, label='Source aperture')
     ax.axvspan(10, 15, color='orange', alpha=0.2, label='Sky annulus')
     ax.scatter(radius[selected], cutout[selected], s=6, color='0.6', alpha=0.35,
                 rasterized=True, label='Individual pixels')
-    ax.plot(edges[:-1] + 0.5, medians, 'k.-', label='Radial-bin median')
-    ax.axhline(values['bkg_e'][index] / values['gain'], color='C3', ls='--',
+    inner_radius, outer_radius = np.linspace(0, 6, 160), np.linspace(6, 22, 240)
+    ax.plot(inner_radius, profile(inner_radius), 'k-',
+            label=f'Moffat fit: FWHM = {profile.fwhm:.2f} px')
+    ax.plot(outer_radius, profile(outer_radius), 'k--', label='Extrapolated model')
+    ax.axhline(sky_level, color='C3', ls='--',
                 label='Measured annulus sky')
     ax.axvline(6, color='cyan', lw=1.5)
     for boundary in (10, 15):
         ax.axvline(boundary, color='orange', ls='--', lw=1)
-    ax.set(xlim=(0, 22), yscale='linear', title='Observed radial intensity profile',
+    ax.set(xlim=(0, 22), yscale='linear', title='Radial Moffat profile',
            xlabel='Radius from measured centroid (pixel)', ylabel='Pixel signal (ADU)')
-    ax.set_ylim(0, np.max(cutout[selected]) * 1.15)
+    ax.set_ylim(0, max(np.max(cutout[selected]), profile(0)) * 1.15)
     ax.legend(fontsize='x-small')
 
 Inspect flagged sources (near frame edges or overlapping apertures) and

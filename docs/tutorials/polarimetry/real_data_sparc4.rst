@@ -207,20 +207,27 @@ Inspect the two beam profiles
 
 Use the same aperture and annulus in detector space and radius space for each
 beam. The profiles below retain the local sky pedestal and use a **linear**
-intensity scale. Points are measured pixels; the curve is the median in
-one-pixel radial bins, rather than a fitted PSF or enclosed-flux curve.
+intensity scale. Fit a :class:`~astropop.math.models.PSFMoffatRadial` to each
+beam's individual pixels inside ``r = 10 px`` using unweighted least squares.
+Hold the measured centroid and annulus sky fixed. Solid curves show the fitted
+region; dashed continuations extrapolate the models outside the aperture.
+These circular fits approximate the beam shapes; they are not enclosed-flux
+curves. A large fitted Moffat power approaches a Gaussian core and does not
+establish the shape of the unmeasured outer wings.
 Comparing the two beams helps reveal different wings, neighbors or sky levels
 that can bias ``F_o / F_e``. Similar-looking profiles alone do not establish
 that the apertures contain the same fraction of each beam's total light.
 
 .. plot::
     :include-source: false
-    :alt: Ordinary and extraordinary beam cutouts for Hilt 781, each beside a linear radial intensity profile with its ten-pixel aperture and sixteen-to-twenty-two-pixel sky annulus marked.
-    :caption: The same r = 10 px aperture and r_ann = (16, 22) px sky annulus in image and radial coordinates, shown separately for the ordinary and extraordinary beams. Dashed horizontal lines show the measured annulus background, not independently known sky levels.
+    :alt: Ordinary and extraordinary beam cutouts for Hilt 781, each beside measured pixel intensities and a radial Moffat fit on a linear scale, with its aperture and sky annulus marked.
+    :caption: The same r = 10 px aperture and r_ann = (16, 22) px sky annulus in detector and radius coordinates for both beams. Gray points are measured pixels. Black Moffat curves are fitted inside the aperture (solid) and extrapolated outside it (dashed). Red horizontal lines show the measured annulus backgrounds, held fixed during fitting.
 
     import matplotlib.pyplot as plt
     import numpy as np
+    from astropy.modeling.fitting import TRFLSQFitter
     from astropy.visualization import simple_norm
+    from astropop.math.models import PSFMoffatRadial
     from matplotlib.patches import Circle
     from workflow_figures import load_real_data
 
@@ -250,25 +257,32 @@ that the apertures contain the same fraction of each beam's total light.
 
         yy, xx = np.indices(cutout.shape)
         radius = np.hypot(xx + x0 - x, yy + y0 - y)
-        selected = radius < 28
-        edges = np.arange(29)
-        medians = [np.median(cutout[(radius >= a) & (radius < b)])
-                   for a, b in zip(edges[:-1], edges[1:])]
+        selected = (radius < 28) & np.isfinite(cutout)
+        fit_pixels = selected & (radius <= 10)
+
+        # Photometry used electrons; the model and displayed pixels use ADU.
+        sky_level = values['bkg_' + beam][best] / values['gain']
+        peak = np.max(cutout[fit_pixels]) - sky_level
+        initial = PSFMoffatRadial(flux=3 * peak, width=3, power=2.5, sky=sky_level,
+                                  fixed={'sky': True},
+                                  bounds={'width': (0.2, None), 'power': (1.05, None)})
+        profile = TRFLSQFitter()(initial, radius[fit_pixels], cutout[fit_pixels], maxiter=1000)
+
         ax = axes[row, 1]
         ax.axvspan(0, 10, color=color, alpha=0.18, label='Source aperture')
         ax.axvspan(16, 22, color='C2', alpha=0.15, label='Sky annulus')
         ax.scatter(radius[selected], cutout[selected], s=5, color='0.6', alpha=0.35,
                     label='Individual pixels', rasterized=True)
-        ax.plot(edges[:-1] + 0.5, medians, 'k.-', label='Radial-bin median')
-
-        # Photometry used electrons; convert the local background back to ADU.
-        ax.axhline(values['bkg_' + beam][best] / values['gain'],
-                    color='C3', ls='--', label='Measured annulus sky')
+        inner_radius, outer_radius = np.linspace(0, 10, 160), np.linspace(10, 28, 240)
+        ax.plot(inner_radius, profile(inner_radius), 'k-',
+                label=f'Moffat fit: FWHM = {profile.fwhm:.2f} px')
+        ax.plot(outer_radius, profile(outer_radius), 'k--', label='Extrapolated model')
+        ax.axhline(sky_level, color='C3', ls='--', label='Measured annulus sky')
         ax.axvline(10, color=color)
         for boundary in (16, 22):
             ax.axvline(boundary, color='C2', ls='--', lw=1)
-        ax.set(xlim=(0, 28), ylim=(0, np.max(cutout[selected]) * 1.15),
-               yscale='linear', title=f'{name} beam: radial intensity',
+        ax.set(xlim=(0, 28), ylim=(0, max(np.max(cutout[selected]), profile(0)) * 1.15),
+               yscale='linear', title=f'{name} beam: radial Moffat profile',
                xlabel='Radius from measured centroid (pixel)', ylabel='Pixel signal (ADU)')
         ax.legend(fontsize='x-small')
 
