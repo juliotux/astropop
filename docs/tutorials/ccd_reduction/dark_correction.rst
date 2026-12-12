@@ -45,23 +45,67 @@ were taken for ten seconds at the science detector's settings::
 
 .. plot::
     :include-source: false
-    :alt: Bar chart comparing the raw science level (1200 ADU), subtracted bias (100 ADU), scaled 20-second dark contribution (20 ADU), and final corrected science signal (1080 ADU).
-    :caption: Signal budget for the 20-second science exposure. Bias is removed before scaling the 10-second master dark by a factor of two so only dark current scales with exposure time.
+    :alt: A synthetic star field before dark subtraction, the scaled dark-current map, the corrected field, and a row profile comparing correct scaling with an unscaled subtraction. The localized dark feature disappears with correct scaling while the star remains.
+    :caption: A spatial example using the same 10-second dark and 20-second science durations. The first and third panels share an intensity scale. The dark map has its own scale to expose detector structure. Along row 32, subtracting an unscaled dark leaves half the dark signal; correct scaling recovers the injected sky and star. These noiseless inputs isolate the subtraction effect rather than model detector noise.
 
     import matplotlib.pyplot as plt
+    import numpy as np
+    from astropop.framedata import FrameData
+    from astropop.image import imcombine
+    from astropop.image.processing import subtract_bias, subtract_dark
 
-    labels = ['Raw science\n(20 s)', 'Bias', 'Scaled dark\n(10 s × 2)', 'Corrected\nscience']
-    values = [1200.0, 100.0, 20.0, 1080.0]
-    colors = ['#4c78a8', '#f58518', '#e45756', '#54a24b']
+    y, x = np.indices((64, 64))
+    expected = 80 + 300 * np.exp(-((x - 23)**2 + (y - 32)**2) / (2 * 2.**2))
 
-    fig, ax = plt.subplots(figsize=(6.0, 3.4), layout='constrained')
-    bars = ax.bar(labels, values, color=colors, width=0.58)
-    for bar, value in zip(bars, values):
-        ax.text(bar.get_x() + bar.get_width() / 2, value + 22, f'{value:.0f} ADU',
-                ha='center', va='bottom', fontsize=9)
-    ax.set(ylabel='Signal (ADU)', title='Bias and scaled-dark signal budget',
-           ylim=(0, 1380))
-    ax.grid(axis='y', alpha=0.25)
+    # Dark current is fixed to the detector; its ADU contribution grows with time.
+    # Place a localized high-current feature away from the stellar profile.
+    dark_rate = 0.5 + 0.006 * x
+    dark_rate += 15 * np.exp(-((x - 44)**2 + (y - 32)**2) / (2 * 0.7**2))
+    bias = FrameData(np.full(x.shape, 100.), unit='adu')
+    science = FrameData(expected + bias.data + 20 * dark_rate, unit='adu')
+    raw_darks = [FrameData(bias.data + 10 * dark_rate + offset, unit='adu')
+                 for offset in (-1., 0., 1.)]
+    master_dark = imcombine([subtract_bias(frame, bias) for frame in raw_darks],
+                            method='median')
+
+    # Both science and master dark must have their bias removed before scaling.
+    science_minus_bias = subtract_bias(science, bias)
+    corrected = subtract_dark(science_minus_bias, master_dark,
+                               dark_exposure=10., image_exposure=20.)
+    # Deliberately use the wrong science duration to demonstrate missing scaling.
+    unscaled = subtract_dark(science_minus_bias, master_dark,
+                              dark_exposure=10., image_exposure=10.)
+    scaled_dark = master_dark.data * (20. / 10.)
+
+    fig, axes = plt.subplots(2, 2, figsize=(9, 7), layout='constrained')
+    for ax, values, title in [(axes[0, 0], science_minus_bias.data, 'Science − bias (20 s)'),
+                               (axes[1, 0], corrected.data, 'After scaled dark subtraction')]:
+        shown = ax.imshow(values, origin='lower', cmap='gray', vmin=70, vmax=400)
+        ax.axhline(32, color='#e69f00', lw=1, ls='--')
+        ax.set(title=title, xlabel='Column x (pixel)', ylabel='Row y (pixel)')
+        fig.colorbar(shown, ax=ax, label='Signal (ADU)', shrink=0.85)
+
+    shown = axes[0, 1].imshow(scaled_dark, origin='lower', cmap='magma', vmin=0)
+    axes[0, 1].set(title='Bias-free master dark × 2', xlabel='Column x (pixel)',
+                   ylabel='Row y (pixel)')
+    fig.colorbar(shown, ax=axes[0, 1], label='Dark contribution in 20 s (ADU)', shrink=0.85)
+
+    # A profile shows the residual dark signal without relying on display stretch.
+    ax = axes[1, 1]
+    ax.plot(science_minus_bias.data[32], color='0.6', label='Before dark subtraction')
+    ax.plot(unscaled.data[32], color='#d55e00', label='Wrong: subtract 10 s dark as-is')
+    ax.plot(corrected.data[32], color='#0072b2', lw=2, label='Correct: scale dark by 2')
+    ax.plot(expected[32], 'k:', lw=2, label='Injected sky + star')
+    ax.set(title='Profile through star and dark feature: row 32',
+           xlabel='Column x (pixel)', ylabel='Signal (ADU)')
+    ax.legend(fontsize='x-small')
+
+The star is centered at ``(23, 32)`` and the high-dark-current feature at
+``(44, 32)``. A median combine preserves that repeatable detector feature in
+the master; it is not an isolated transient to reject. Subtracting the scaled
+master removes its expected signal, but in real observations it does not undo
+shot noise or make a defective pixel reliable. Keep a detector-quality mask
+for unusable pixels; see :doc:`../diagnostics/quality_propagation`.
 
 Scaling assumes dark signal is proportional to exposure time at the selected
 temperature and detector settings. A dark that still contains bias would scale
