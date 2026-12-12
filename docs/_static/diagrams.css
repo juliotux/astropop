@@ -4,3 +4,11 @@ pre.mermaid {
     border: 0;
     padding: 0;
 }
+
+/* Tall top-down flowcharts scale to the full page width and become huge;
+   cap their width so they stay comparable to surrounding text. */
+.fixed-width-diagram .mermaid svg {
+    max-width: 380px !important;
+    width: 100%;
+    height: auto;
+}

@@ -60,6 +60,47 @@ Some scientific dependencies contain compiled extensions. Prefer
 available binary wheels or install the corresponding packages in your conda
 environment; building those dependencies from source may require compilers.
 
+.. _install-conda:
+
+Install with conda, conda-forge or mamba
+----------------------------------------
+
+Anaconda, Miniconda, Miniforge and Mamba environments are the easiest way to
+get Astropop's compiled scientific dependencies and the optional
+Astrometry.net solver together. Use the ``conda-forge`` channel and keep it as
+the only strict channel to avoid mixing incompatible binary builds. (With
+Miniforge, ``conda-forge`` is already the default; ``mamba`` accepts the same
+commands as ``conda``.)
+
+Create the environment with the scientific dependencies and, optionally, the
+``astrometry`` package, which provides the ``solve-field`` program::
+
+    conda create -n astropop -c conda-forge --strict-channel-priority \
+        python=3.14 pip numpy scipy astropy photutils scikit-image \
+        scikit-learn astroquery matplotlib astrometry
+
+    conda activate astropop
+
+Omit ``astrometry`` if you will not use the Astrometry.net solver; it can also
+be added later with ``conda install -c conda-forge astrometry``. Then install
+Astropop itself with pip inside the activated environment, so that conda
+supplies the compiled dependencies and pip only adds Astropop and the pure
+Python packages it needs::
+
+    python -m pip install astropop
+
+Check that the solver is visible to Astropop (it must be on the ``PATH`` of the
+activated environment)::
+
+    solve-field --help
+
+Conda installs the solver program but not the astrometric index files, which are
+large (up to many gigabytes for fine scales). Download the index series that
+match your field of view from the `Astrometry.net data page
+<https://data.astrometry.net/>`_ and list their directory in the
+``astrometry.cfg`` file used by ``solve-field``. See
+:doc:`../modules/astrometry/index` for how Astropop passes these settings.
+
 Use the environment in Jupyter
 ------------------------------
 
@@ -92,7 +133,8 @@ Astrometry.net is optional external software
 
 The Astrometry.net solver wrappers additionally need the ``solve-field``
 executable and appropriate local index files. pip installation of Astropop does
-not install that executable or the index data. Other modules, including manual
+not install that executable or the index data; the simplest way to get the
+executable is the ``astrometry`` conda-forge package (see :ref:`install-conda`). Other modules, including manual
 WCS construction, do not require Astrometry.net. See :doc:`../modules/astrometry/index`
 for solver configuration. Online catalog queries additionally require access
 to their external services; ordinary image reductions do not.

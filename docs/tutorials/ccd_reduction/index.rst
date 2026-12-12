@@ -72,47 +72,53 @@ The diagrams below separate the shared calibration products from the two
 imaging workflows. Arrows indicate which products a step needs; follow the
 linked tutorials for the actual calculations.
 
-.. mermaid::
-    :align: center
-    :alt: Raw bias exposures produce a master bias. Raw flats and the master bias feed bias subtraction and normalization, which produce the master flat.
-    :caption: Build the shared calibration masters. The normalized flat is derived from bias-corrected exposures.
+.. container:: fixed-width-diagram
 
-    flowchart TD
-        accTitle: Shared calibration masters
-        accDescr: Raw bias exposures produce a master bias. Raw flats and the master bias feed bias subtraction and normalization, which produce the master flat.
-        biases["Raw bias exposures"] --> bias["Master bias"]
-        bias --> correct["Subtract bias and normalize<br/>each flat exposure"]
-        flats["Raw flat exposures"] --> correct
-        correct -->|combine| flat["Master flat"]
+    .. mermaid::
+        :align: center
+        :alt: Raw bias exposures produce a master bias. Raw flats and the master bias feed bias subtraction and normalization, which produce the master flat.
+        :caption: Build the shared calibration masters. The normalized flat is derived from bias-corrected exposures.
 
-.. mermaid::
-    :align: center
-    :alt: Master bias, master flat and raw science exposures feed science calibration. Calibrated images are registered and combined, then measured. Local references and source measurements provide astrometric and photometric calibration.
-    :caption: Produce and measure a science stack. Reference stars supply the local astrometric and photometric standards.
+        flowchart TD
+            accTitle: Shared calibration masters
+            accDescr: Raw bias exposures produce a master bias. Raw flats and the master bias feed bias subtraction and normalization, which produce the master flat.
+            biases["Raw bias exposures"] --> bias["Master bias"]
+            bias --> correct["Subtract bias and normalize<br/>each flat exposure"]
+            flats["Raw flat exposures"] --> correct
+            correct -->|combine| flat["Master flat"]
 
-    flowchart TD
-        accTitle: Science stack and photometric calibration
-        accDescr: Master bias, master flat and raw science exposures feed science calibration. Calibrated images are registered and combined, then measured. Local references and source measurements provide astrometric and photometric calibration.
-        masters["Master bias + master flat"] --> calibrated["Calibrate individual exposures"]
-        raw["Raw science exposures"] --> calibrated
-        calibrated --> stack["Register and combine"]
-        stack --> measured["Detect stars and measure fluxes"]
-        measured --> wcs["Fit the astrometric solution"]
-        references["Local reference stars"] --> wcs
-        wcs --> magnitudes["Calibrate magnitudes"]
-        references --> magnitudes
+.. container:: fixed-width-diagram
 
-.. mermaid::
-    :align: center
-    :alt: The same master bias and flat calibrate a separate twelve-exposure sequence. Measurements on individual exposures produce the differential light curve without using the science stack.
-    :caption: The light curve uses a separate observing sequence and retains individual exposures rather than measuring the science stack.
+    .. mermaid::
+        :align: center
+        :alt: Master bias, master flat and raw science exposures feed science calibration. Calibrated images are registered and combined, then measured. Local references and source measurements provide astrometric and photometric calibration.
+        :caption: Produce and measure a science stack. Reference stars supply the local astrometric and photometric standards.
 
-    flowchart TD
-        accTitle: Differential time-series photometry
-        accDescr: The same master bias and flat calibrate a separate twelve-exposure sequence. Measurements on individual exposures produce the differential light curve without using the science stack.
-        masters["Same master bias + master flat"] --> calibrated["Calibrate individual exposures"]
-        sequence["Separate raw time series<br/>12 exposures"] --> calibrated
-        calibrated --> curve["Measure target and comparison stars<br/>and produce a differential light curve"]
+        flowchart TD
+            accTitle: Science stack and photometric calibration
+            accDescr: Master bias, master flat and raw science exposures feed science calibration. Calibrated images are registered and combined, then measured. Local references and source measurements provide astrometric and photometric calibration.
+            masters["Master bias + master flat"] --> calibrated["Calibrate individual exposures"]
+            raw["Raw science exposures"] --> calibrated
+            calibrated --> stack["Register and combine"]
+            stack --> measured["Detect stars and measure fluxes"]
+            measured --> wcs["Fit the astrometric solution"]
+            references["Local reference stars"] --> wcs
+            wcs --> magnitudes["Calibrate magnitudes"]
+            references --> magnitudes
+
+.. container:: fixed-width-diagram
+
+    .. mermaid::
+        :align: center
+        :alt: The same master bias and flat calibrate a separate twelve-exposure sequence. Measurements on individual exposures produce the differential light curve without using the science stack.
+        :caption: The light curve uses a separate observing sequence and retains individual exposures rather than measuring the science stack.
+
+        flowchart TD
+            accTitle: Differential time-series photometry
+            accDescr: The same master bias and flat calibrate a separate twelve-exposure sequence. Measurements on individual exposures produce the differential light curve without using the science stack.
+            masters["Same master bias + master flat"] --> calibrated["Calibrate individual exposures"]
+            sequence["Separate raw time series<br/>12 exposures"] --> calibrated
+            calibrated --> curve["Measure target and comparison stars<br/>and produce a differential light curve"]
 
 Polarimetry uses separate half-wave images or a quarter-wave flux table. These
 inputs do not come from the imaging stack; see :doc:`../polarimetry/index`.
