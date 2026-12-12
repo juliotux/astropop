@@ -550,10 +550,15 @@ class FrameData:
             self._unct = delete_array_memmap(self._unct, read=False, remove=True)
             return
 
+        is_float_scalar = np.isscalar(value) and self.dtype.kind not in 'iu'
         value = uncertainty_unit_consistency(self.unit, value)
         if self.dtype.kind in 'iu' and not np.all(np.isfinite(value)):
             raise ValueError('Integer uncertainties require finite values.')
-        value = np.asarray(value, dtype=self.dtype)
+        if is_float_scalar:
+            # Float scalars keep double precision; arrays follow the image dtype.
+            value = float(value)
+        else:
+            value = np.asarray(value, dtype=self.dtype)
 
         # shape must be consistent (expanding scalars to data shape)
         _, value, _, _ = shape_consistency(self.data, uncertainty=value)
