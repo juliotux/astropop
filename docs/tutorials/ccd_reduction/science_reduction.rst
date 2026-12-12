@@ -163,6 +163,27 @@ inverse transform when aligning pixels. A central window does not correct
 optical distortion. Inspect stars across the field as in
 :doc:`../diagnostics/registration_diagnostics`.
 
+Follow one star through the sequence
+-------------------------------------
+
+The animation below uses these same six calibrated exposures and their
+registered counterparts. Both panels keep the same detector-coordinate limits
+and intensity scale. The cyan cross marks the measured frame-zero position;
+the orange circle marks the current measured centroid. On the left, an orange
+arrow joins the initial position to the drifting star. On the right, the
+registered star stays near the reference cross, with small residuals from
+measurement noise and interpolation.
+
+.. registration-animation::
+    :alt: Animated closeups of the same star across six exposures before and after registration. An orange vector shows drift from the cyan reference cross in the left panel; the registered star remains close to that cross in the right panel.
+
+    Drift before registration and alignment afterward. The arrow shows the
+    measured centroid displacement from exposure zero, in pixels, without
+    magnification. The GIF loops through the actual exposures; its timing does
+    not represent the observing cadence. With origin='lower', the positive-x,
+    negative-y drift moves the star rightward and downward. Centroids are
+    remeasured in both panels rather than assumed from the known simulation.
+
 .. tip:: **Memory and speed when registering and stacking large runs**
 
     Keeping both ``calibrated`` and ``aligned`` lists in memory doubles peak

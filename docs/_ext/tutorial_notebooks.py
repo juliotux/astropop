@@ -270,6 +270,20 @@ def build_notebook(page: Path) -> NotebookNode:
             block, i = indented_block(lines, i + 1)
             cells.extend(plot_cells(line, block))
             continue
+        if line.startswith('.. registration-animation::'):
+            flush()
+            block, i = indented_block(lines, i + 1)
+            code = ("from IPython.display import Image, display\n"
+                    "from workflow_figures import save_registration_gif\n\n"
+                    "animation_path = save_registration_gif(\n"
+                    "    calibrated, aligned, output / 'science_registration.gif')\n"
+                    "display(Image(data=animation_path.read_bytes(), format='gif'))")
+            cells.append(nbf.v4.new_code_cell(code, metadata={
+                'tags': ['hide-input'], 'jupyter': {'source_hidden': True}}))
+            caption = '\n'.join(text.strip() for text in block
+                                if text.strip() and not text.strip().startswith(':'))
+            cells.append(nbf.v4.new_markdown_cell(caption))
+            continue
         if line.startswith('.. code-block::'):
             block, i = indented_block(lines, i + 1)
             narrative.extend(recipe_text(line, block))
