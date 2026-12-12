@@ -192,6 +192,20 @@ with the table. Magnitudes without a zero-point convention are ambiguous::
     >>> output.mkdir(exist_ok=True)
     >>> result.write(output / 'calibrated_photometry.ecsv', overwrite=True)
 
+    >>> print(f"{'id':>3} {'R (mag)':>7} {'err':>5} {'fit':>5}")
+     id R (mag)   err   fit
+    >>> for row in result:
+    ...     print(f"{row['id']:>3} {row['R']:7.3f} {row['R_error']:5.3f} {str(bool(row['used_in_fit'])):>5}")
+    S01  18.061 0.013 False
+    S02  17.569 0.010  True
+    S03  17.059 0.008  True
+    S04  17.844 0.012  True
+    S05  16.752 0.007  True
+    S06  17.332 0.009  True
+    S07  17.691 0.011  True
+    S08  17.189 0.009  True
+    S09  17.509 0.010 False
+
     >>> print(f'Saved calibrated sources: {len(result)}')
     Saved calibrated sources: 9
 

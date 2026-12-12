@@ -73,11 +73,35 @@ injected centroids. Refine those positions using detections on the first frame::
     >>> print('Source roles:', finder['role'].tolist())
     Source roles: ['target', 'comparison', 'comparison', 'comparison']
 
+.. plot:: _ext/workflow_figures.py plot_light_curve_field
+    :include-source: false
+    :alt: First calibrated time-series exposure showing the variable target S01 circled in cyan and the three comparison stars circled in orange, each labeled with its identifier and role.
+    :caption: Target and comparison stars identified on the first calibrated frame. Confirm that every star is isolated and well inside the field across the entire observing sequence.
+
 These isolated stars have unique nearest detections. Inspect associations and
 use a distance limit for crowded or uncertain finder coordinates. The target
 is S01; it must not contribute to the comparison ensemble. The simulated
 masters have no defects; real masks require the policy in
 :doc:`../diagnostics/quality_propagation`.
+
+.. tip:: **Scaling to long time series**
+
+    This tutorial retains all ``frames`` and ``registered`` images in memory for
+    clarity. On hundreds of exposures, that quickly exhausts RAM—especially since
+    ``register_framedata_list`` creates aligned image copies by default. For
+    production time series:
+
+    * Call ``compute_shift_list`` (or use a registration class's
+      ``compute_transform`` method directly against the reference image) so you
+      avoid resampling pixels you do not measure.
+    * Iterate over exposures one at a time (for example, via
+      ``FitsFileGroup.framedata()`` or file paths), measure photometry
+      immediately, append only the scalar fluxes/errors/times/flags, and let
+      each frame be freed.
+    * If you do not store ``FrameData`` uncertainties across the pipeline, set
+      ``FRAMEDATA_DISABLE_UNCERTAINTY = True`` before loading frames
+      (``aperture_photometry`` still computes flux errors from ``bkg_error`` and
+      ``gain``).
 
 Follow coordinates without interpolating the measured pixels
 -------------------------------------------------------------
@@ -180,8 +204,22 @@ where transparency trends correlate strongly with target brightness, divide
     ...                     'flags': flags.ravel()})
     >>> individual.write(output / 'time_series_photometry.ecsv', overwrite=True)
 
-    >>> print(f'Differential flux range: {differential.min():.2f} to {differential.max():.2f}')
-    Differential flux range: 0.87 to 1.19
+    >>> print(f"{'t(min)':>6} {'target':>6} {'ens.':>6} {'diff.':>6} {'err':>5}")
+    t(min) target   ens.  diff.   err
+    >>> for row in curve:
+    ...     print(f"{row['elapsed_min']:6.1f} {row['target_relative']:6.3f} {row['ensemble']:6.3f} {row['relative_flux']:6.3f} {row['flux_error']:5.3f}")
+       0.0  1.031  1.036  0.995 0.015
+       1.0  1.122  1.034  1.085 0.016
+       2.0  1.153  1.014  1.137 0.016
+       3.0  1.186  0.993  1.195 0.017
+       4.0  1.105  0.986  1.121 0.016
+       5.0  1.041  0.965  1.079 0.017
+       6.0  0.944  0.944  1.000 0.017
+       7.0  0.864  0.946  0.913 0.016
+       8.0  0.869  0.978  0.888 0.016
+       9.0  0.865  0.996  0.869 0.015
+      10.0  0.898  1.023  0.878 0.015
+      11.0  0.969  1.019  0.951 0.015
 
     >>> truth = Table.read(data / 'time_series' / 'truth.ecsv')
 

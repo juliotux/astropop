@@ -28,9 +28,15 @@ NOTEBOOK_PLOTS = {
     'plot_bias': 'draw_bias(master_bias, first_bias)',
     'plot_flat': 'draw_flat(corrected, master_flat)',
     'plot_science': 'draw_science(calibrated[0], combined, science_files[0])',
+    'plot_photometry_image': 'draw_photometry_image(image)',
+    'plot_photometry_sky_and_sources': 'draw_photometry_sky_and_sources(image, sky, sources)',
+    'plot_photometry_annulus_zoom': 'draw_photometry_annulus_zoom(image, sources[0])',
     'plot_photometry': 'draw_photometry(image, sky, selected, truth)',
+    'plot_light_curve_field': 'draw_light_curve_field(frames[0], x0, y0, finder)',
     'plot_light_curve': 'draw_light_curve(curve, truth)',
     'plot_comparison_curves': 'draw_comparison_curves(curve, comparisons, finder["id"][1:])',
+    'plot_astrometry_matches': ('draw_astrometry_matches(inputs / "combined.fits", measured, '
+                                'x_guess, y_guess, nearest, usable)'),
     'plot_astrometry': 'draw_astrometry(x, y, east, north, fit_rows, check_rows)',
     'plot_photometric_calibration': ('draw_photometric_calibration(standards, offsets, '
                                    'offset_error, zero_point, zero_point_error, calibrated, '
@@ -173,6 +179,101 @@ def plot_science() -> Figure:
         return draw_science(ns['calibrated'][0], ns['combined'], ns['science_files'][0])
 
 
+def draw_photometry_image(image: FrameData) -> Figure:
+    """Display the loaded combined image before background estimation."""
+    from astropy.visualization import simple_norm
+
+    fig, ax = plt.subplots(figsize=(5.6, 4.4), layout='constrained')
+    shown = ax.imshow(image.data, origin='lower', cmap='gray',
+                      norm=simple_norm(image.data, 'asinh', percent=99.5))
+    fig.colorbar(shown, ax=ax, label='Signal (ADU)', shrink=0.85)
+    ax.set(title='Loaded combined image', xlabel='x (pixel)', ylabel='y (pixel)')
+    return fig
+
+
+def plot_photometry_image() -> Figure:
+    """Render the input combined image from the photometry tutorial."""
+    with example('photometry') as ns:
+        return draw_photometry_image(ns['image'])
+
+
+def draw_photometry_sky_and_sources(image: FrameData, sky: np.ndarray,
+                                    sources: Table) -> Figure:
+    """Show the estimated sky map and detected sources on sky-subtracted pixels."""
+    from astropy.visualization import simple_norm
+    from matplotlib.patches import Circle
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0), layout='constrained')
+    sky_shown = axes[0].imshow(sky, origin='lower', cmap='viridis')
+    fig.colorbar(sky_shown, ax=axes[0], label='Sky (ADU)', shrink=0.85)
+    axes[0].set(title='Estimated sky background', xlabel='x (pixel)', ylabel='y (pixel)')
+
+    subtracted = image.data - sky
+    axes[1].imshow(subtracted, origin='lower', cmap='gray',
+                   norm=simple_norm(subtracted, 'asinh', percent=99.5))
+    for index, row in enumerate(sources):
+        axes[1].add_patch(Circle((row['x'], row['y']), 8, fill=False,
+                                 color='cyan', lw=1.0))
+        axes[1].annotate(str(index), (row['x'], row['y']),
+                         xytext=(7, 7), textcoords='offset points',
+                         color='cyan', fontsize=8)
+    axes[1].set(title=f'Detected sources ({len(sources)})',
+                xlabel='x (pixel)', ylabel='y (pixel)')
+    return fig
+
+
+def plot_photometry_sky_and_sources() -> Figure:
+    """Render sky map and source detections from the photometry tutorial."""
+    with example('photometry') as ns:
+        return draw_photometry_sky_and_sources(ns['image'], ns['sky'], ns['sources'])
+
+
+def draw_photometry_annulus_zoom(image: FrameData, source: np.void,
+                                 half_size: int=18) -> Figure:
+    """Show a zoomed, annotated view of one star with aperture and sky annulus."""
+    from astropy.visualization import simple_norm
+    from matplotlib.patches import Circle
+
+    xc, yc = float(source['x']), float(source['y'])
+    x0 = max(int(round(xc)) - half_size, 0)
+    x1 = min(int(round(xc)) + half_size + 1, image.shape[1])
+    y0 = max(int(round(yc)) - half_size, 0)
+    y1 = min(int(round(yc)) + half_size + 1, image.shape[0])
+    cutout = image.data[y0:y1, x0:x1]
+
+    fig, ax = plt.subplots(figsize=(5.0, 4.4), layout='constrained')
+    shown = ax.imshow(cutout, origin='lower', cmap='viridis',
+                      extent=(x0 - 0.5, x1 - 0.5, y0 - 0.5, y1 - 0.5),
+                      norm=simple_norm(cutout, 'asinh', percent=99.5))
+    fig.colorbar(shown, ax=ax, label='Signal (ADU)', shrink=0.85)
+
+    ax.plot(xc, yc, '+', color='white', ms=10, mew=1.5)
+    ax.add_patch(Circle((xc, yc), 6.0, fill=False, ec='cyan', lw=2.0,
+                        label='Aperture (r = 6 px)'))
+    ax.add_patch(Circle((xc, yc), 9.0, fill=False, ec='#ff7f0e', lw=1.8,
+                        ls='--', label='Sky annulus (9–13 px)'))
+    ax.add_patch(Circle((xc, yc), 13.0, fill=False, ec='#ff7f0e', lw=1.8, ls='--'))
+
+    # Annotate aperture and annulus radii directly on the cutout.
+    ax.annotate('r = 6 px', xy=(xc + 6.0, yc), xytext=(xc + 7.5, yc - 10.5),
+                color='cyan', fontsize=8.5, fontweight='bold',
+                arrowprops={'arrowstyle': '->', 'color': 'cyan', 'lw': 1.2})
+    ax.annotate('sky: 9–13 px', xy=(xc - 11.0, yc), xytext=(xc - 16.5, yc + 13.5),
+                color='#ffbe76', fontsize=8.5, fontweight='bold',
+                arrowprops={'arrowstyle': '->', 'color': '#ff7f0e', 'lw': 1.2})
+
+    ax.set(title='Single-star aperture and sky annulus',
+           xlabel='x (pixel)', ylabel='y (pixel)')
+    ax.legend(loc='lower right', fontsize='x-small', framealpha=0.85)
+    return fig
+
+
+def plot_photometry_annulus_zoom() -> Figure:
+    """Render an annotated zoom of the first star from the photometry tutorial."""
+    with example('photometry') as ns:
+        return draw_photometry_annulus_zoom(ns['image'], ns['sources'][0])
+
+
 def draw_photometry(image: FrameData, sky: np.ndarray, measured: Table, truth: Table) -> Figure:
     """Show apertures, background and recovery against unused injected source truth."""
     from astropy.visualization import simple_norm
@@ -204,6 +305,34 @@ def plot_photometry() -> Figure:
     """Render aperture measurements using the published calculations."""
     with example('photometry') as ns:
         return draw_photometry(ns['image'], ns['sky'], ns['selected'], ns['truth'])
+
+
+def draw_light_curve_field(frame: FrameData, x0: np.ndarray, y0: np.ndarray,
+                           finder: Table) -> Figure:
+    """Display the first time-series frame with target and comparison stars labeled."""
+    from astropy.visualization import simple_norm
+    from matplotlib.patches import Circle
+
+    fig, ax = plt.subplots(figsize=(5.6, 4.4), layout='constrained')
+    shown = ax.imshow(frame.data, origin='lower', cmap='gray',
+                      norm=simple_norm(frame.data, 'asinh', percent=99.5))
+    fig.colorbar(shown, ax=ax, label='Signal (ADU)', shrink=0.85)
+    for x, y, star_id, role in zip(x0, y0, finder['id'], finder['role']):
+        is_target = role == 'target'
+        color = 'cyan' if is_target else '#ff7f0e'
+        ax.add_patch(Circle((x, y), 9, fill=False, ec=color, lw=1.6))
+        ax.annotate(f'{star_id} ({role})', (x, y),
+                    xytext=(9, 8), textcoords='offset points',
+                    color=color, fontsize=8, fontweight='bold' if is_target else 'normal')
+    ax.set(title='First time-series exposure: target and comparisons',
+           xlabel='x (pixel)', ylabel='y (pixel)')
+    return fig
+
+
+def plot_light_curve_field() -> Figure:
+    """Render the identified target and comparison stars from the light-curve tutorial."""
+    with example('light_curve') as ns:
+        return draw_light_curve_field(ns['frames'][0], ns['x0'], ns['y0'], ns['finder'])
 
 
 def draw_light_curve(curve: Table, truth: Table) -> Figure:
@@ -256,6 +385,40 @@ def plot_comparison_curves() -> Figure:
     """Replay the tutorial and call the same helper used by notebook cells."""
     with example('light_curve') as ns:
         return draw_comparison_curves(ns['curve'], ns['comparisons'], ns['finder']['id'][1:])
+
+
+def draw_astrometry_matches(image_path: Path, measured: Table, x_guess: np.ndarray,
+                            y_guess: np.ndarray, nearest: np.ndarray,
+                            usable: np.ndarray) -> Figure:
+    """Overlay rough-WCS predictions and matched detections before fitting."""
+    from astropy.visualization import simple_norm
+    from astropop.framedata import read_framedata
+
+    image = read_framedata(image_path)
+    fig, ax = plt.subplots(figsize=(5.6, 4.4), layout='constrained')
+    ax.imshow(image.data, origin='lower', cmap='gray',
+              norm=simple_norm(image.data, 'asinh', percent=99.5))
+    ax.scatter(x_guess, y_guess, s=65, facecolors='none', edgecolors='#ff7f0e',
+               linewidths=1.4, label='Rough WCS prediction')
+    ax.scatter(measured['x'][nearest[usable]], measured['y'][nearest[usable]],
+               s=35, marker='x', color='cyan', linewidths=1.4,
+               label='Matched detection')
+    for gx, gy, dx, dy in zip(x_guess[usable], y_guess[usable],
+                              measured['x'][nearest[usable]],
+                              measured['y'][nearest[usable]]):
+        ax.plot([gx, dx], [gy, dy], color='white', lw=0.8, alpha=0.8)
+    ax.set(title='Initial association before TAN WCS fit',
+           xlabel='x (pixel)', ylabel='y (pixel)')
+    ax.legend(loc='upper right', fontsize='x-small', framealpha=0.85)
+    return fig
+
+
+def plot_astrometry_matches() -> Figure:
+    """Render initial rough-WCS matching from the astrometry tutorial."""
+    with example('astrometric_calibration') as ns:
+        return draw_astrometry_matches(ns['inputs'] / 'combined.fits', ns['measured'],
+                                       ns['x_guess'], ns['y_guess'],
+                                       ns['nearest'], ns['usable'])
 
 
 def draw_astrometry(x: np.ndarray, y: np.ndarray, east: u.Quantity, north: u.Quantity,

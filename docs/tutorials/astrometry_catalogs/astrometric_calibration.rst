@@ -76,6 +76,11 @@ with a deliberate pixel offset. It is not the solution we are trying to recover:
     >>> print(f'References within 8 pixels: {usable.sum()} / {len(reference)}')
     References within 8 pixels: 9 / 9
 
+.. plot:: _ext/workflow_figures.py plot_astrometry_matches
+    :include-source: false
+    :alt: Grayscale combined image overlaid with orange circles marking rough-WCS predicted positions, cyan crosses marking matched detections, and short white segments linking each pair.
+    :caption: Initial association using the approximate pointing header before fitting the TAN WCS. Each orange circle indicates a rough catalog projection; cyan crosses show the nearest matched detections.
+
 Use the image and table from one product set. If only one required product
 exists in ``reduced``, the example stops instead of mixing it with a reference
 file. Rerun the preceding stages together, or explicitly choose
@@ -156,6 +161,20 @@ errors and masks in the FITS interchange::
     ...                      'measurements': 'instrumental.ecsv', 'projection': 'TAN',
     ...                      'association_radius_pixels': 8, 'fit_reference_ids': fit_reference_ids})
     >>> matched.write(output / 'astrometric_matches.ecsv', overwrite=True)
+
+    >>> print(f"{'id':>3} {'row':>3} {'res(\")':>7} {'fit':>5}")
+     id row  res(")   fit
+    >>> for row in matched:
+    ...     print(f"{row['id']:>3} {int(row['source_row']):3d} {row['residual_arcsec']:7.3f} {str(bool(row['used_in_fit'])):>5}")
+    S01   8   0.007  True
+    S02   5   0.007  True
+    S03   1   0.007  True
+    S04   7   0.009  True
+    S05   0   0.012  True
+    S06   3   0.002  True
+    S07   6   0.003  True
+    S08   2   0.005 False
+    S09   4   0.002 False
 
     >>> print('Saved: astrometric.fits and astrometric_matches.ecsv')
     Saved: astrometric.fits and astrometric_matches.ecsv

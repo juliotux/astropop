@@ -46,6 +46,11 @@ Read the calibrated FITS image, including its available mask and pixel flags::
     >>> inputs = output if (output / 'combined.fits').exists() else data / 'reference'
     >>> image = read_framedata(inputs / 'combined.fits')
 
+.. plot:: _ext/workflow_figures.py plot_photometry_image
+    :include-source: false
+    :alt: Grayscale display of the loaded combined CCD image using an asinh stretch, with a colorbar in ADU.
+    :caption: Input combined image before background estimation. Inspect for cosmic rays, satellite trails, edge artifacts, and saturated cores before measuring stars.
+
 Estimate the sky and detect stars
 ----------------------------------
 
@@ -63,6 +68,11 @@ profiles and inspect the resulting map. The input image retains its sky;
     >>> len(sources)
     9
 
+.. plot:: _ext/workflow_figures.py plot_photometry_sky_and_sources
+    :include-source: false
+    :alt: Two-panel figure showing the estimated two-dimensional sky background map on the left and the background-subtracted image with all nine detected stars circled and numbered on the right.
+    :caption: Estimated sky background (left) and sky-subtracted image with the nine ``daofind`` detections circled and indexed (right). Check that the sky map captures large-scale variation without subtracting stellar wings.
+
 ``threshold=5`` is in units of the estimated noise. The FWHM is approximately
 4.24 pixels for this dataset; estimate it from unsaturated stars in your images.
 DAOfind uses the median of an input noise map for its detection threshold.
@@ -78,6 +88,11 @@ choices or a different measurement method::
     >>> measured = aperture_photometry(
     ...     image.data, sources['x'], sources['y'], r=6., r_ann=(9., 13.),
     ...     gain=1., bkg_error=rms, mask=image.mask, pixel_flags=image.flags)
+
+.. plot:: _ext/workflow_figures.py plot_photometry_annulus_zoom
+    :include-source: false
+    :alt: Zoomed cutout around a single detected star showing its centroid, a solid cyan aperture circle of radius 6 pixels, and dashed orange sky annulus circles from 9 to 13 pixels with radial annotations.
+    :caption: Single-star cutout around detection 0 showing the 6-pixel circular aperture (cyan), the 9–13 pixel local sky annulus (orange dashed), and the source centroid (white cross). Confirm that the aperture encloses the star and the annulus is clear of neighbors.
 
 This example measures the original image and estimates its sky in local annuli.
 An alternative is to subtract the global map first and let an annulus estimate
@@ -100,12 +115,20 @@ finite, unflagged measurements::
 
     >>> len(selected)
     9
-    >>> for row in selected[:3]:
+    >>> print(f"{'id':>2} {'x':>6} {'y':>6} {'flux':>8} {'err%':>5} {'flags':>5}")
+    id      x      y     flux  err% flags
+    >>> for i, row in enumerate(selected):
     ...     relative_error = 100 * row['flux_error'] / row['flux']
-    ...     print(f"Flux: {row['flux']:.0f} ADU; relative error: {relative_error:.1f}%; flags: {row['flags']}")
-    Flux: 59738 ADU; relative error: 0.5%; flags: 0
-    Flux: 45040 ADU; relative error: 0.6%; flags: 0
-    Flux: 39937 ADU; relative error: 0.7%; flags: 0
+    ...     print(f"{i:2d} {row['x']:6.2f} {row['y']:6.2f} {row['flux']:8.0f} {relative_error:5.1f} {row['flags']:5d}")
+     0 119.88 134.49    59738   0.5     0
+     1 215.17  56.52    45040   0.6     0
+     2 133.70 209.09    39937   0.7     0
+     3 217.51 126.87    35006   0.7     0
+     4 200.55 199.28    29757   0.8     0
+     5 126.77  45.44    28152   0.8     0
+     6  53.22 202.53    25146   0.9     0
+     7  51.93 130.86    21857   1.0     0
+     8  53.51  47.01    17896   1.1     0
 
     >>> output.mkdir(exist_ok=True)
     >>> selected.meta.update({'input_set': inputs.name, 'image': 'combined.fits',
