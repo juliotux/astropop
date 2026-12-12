@@ -9,9 +9,7 @@ units, uncertainties and pixel quality flags travel together through the whole
 reduction, so you can see how an error estimate or a rejected pixel affects a
 final result.
 
-New to Astropop? Follow the path below. You do not need Astrometry.net, a
-network connection, or your own data to start: the tutorials use a small
-offline data set.
+New to Astropop? Follow the path below.
 
 .. py:module:: astropop
 
