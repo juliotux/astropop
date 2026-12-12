@@ -162,7 +162,8 @@ errors and masks in the FITS interchange::
     ...                      'association_radius_pixels': 8, 'fit_reference_ids': fit_reference_ids})
     >>> matched.write(output / 'astrometric_matches.ecsv', overwrite=True)
 
-    >>> print(f"{'id':>3} {'row':>3} {'res(\")':>7} {'fit':>5}")
+    >>> residual_label = 'res(")'
+    >>> print(f"{'id':>3} {'row':>3} {residual_label:>7} {'fit':>5}")
      id row  res(")   fit
     >>> for row in matched:
     ...     print(f"{row['id']:>3} {int(row['source_row']):3d} {row['residual_arcsec']:7.3f} {str(bool(row['used_in_fit'])):>5}")

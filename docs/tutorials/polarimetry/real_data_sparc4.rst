@@ -299,7 +299,8 @@ APASS9 ``'g_'`` (note the trailing underscore in ``vizier.apass9``'s Sloan
     sky_good = sky[pair_good]
 
     print(f'\nCalibrated {pair_good.sum()} paired field stars:')
-    print(f"{'ra (deg)':>10} {'dec (deg)':>10} {'g\' (mag)':>8} {'err':>6}")
+    band_label = "g' (mag)"
+    print(f"{'ra (deg)':>10} {'dec (deg)':>10} {band_label:>8} {'err':>6}")
     for idx in np.argsort(mag_g):
         print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
               f'{mag_g[idx]:8.3f} {mag_g_err[idx]:6.3f}')
