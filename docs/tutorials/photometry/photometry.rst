@@ -19,11 +19,11 @@ own ``reduced/combined.fits`` instead. The reference image was produced with the
 same calibration, registration and combination steps. See :doc:`../../getting_started/examples` for
 configuration and rerun policy.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from pathlib import Path
+    >>> from pathlib import Path  # doctest: +SKIP
 
-    data = Path('data')
+    >>> data = Path('data')  # doctest: +SKIP
 
 .. doctest::
     :hide:

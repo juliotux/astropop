@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import chdir, redirect_stdout
+import doctest
 from functools import lru_cache
 from io import StringIO
 from pathlib import Path
@@ -20,8 +21,8 @@ PAGES = {
 }
 
 
-def _literal_blocks(source: str) -> Iterator[str]:
-    """Read the recipes' literal Python blocks, excluding plots and output blocks."""
+def _python_blocks(source: str) -> Iterator[str]:
+    """Read prompted Python recipes, excluding plots and output transcripts."""
     from tutorial_notebooks import indented_block
 
     lines = source.splitlines()
@@ -29,13 +30,14 @@ def _literal_blocks(source: str) -> Iterator[str]:
     while index < len(lines):
         line = lines[index]
         index += 1
-        if not line.rstrip().endswith('::') or line.startswith('..'):
+        if line != '.. code-block:: pycon':
             continue
         while index < len(lines) and not lines[index].strip():
             index += 1
         block, index = indented_block(lines, index)
         if block:
-            yield dedent('\n'.join(block))
+            examples = doctest.DocTestParser().get_examples(dedent('\n'.join(block)))
+            yield ''.join(example.source for example in examples)
 
 
 def real_data(name: str) -> dict[str, np.ndarray]:
@@ -64,7 +66,7 @@ def _execute(name: str, source: str) -> dict[str, np.ndarray]:
     namespace = {'__name__': '__real_data_tutorial__'}
     with TemporaryDirectory() as temporary, chdir(temporary), redirect_stdout(StringIO()):
         for section in sections:
-            for code in _literal_blocks(section):
+            for code in _python_blocks(section):
                 # The visible recipe calls astropy.utils.data.download_file
                 # with cache=True. Do not maintain a second reduction pipeline.
                 exec(compile(code, f'{name}.rst', 'exec'), namespace)

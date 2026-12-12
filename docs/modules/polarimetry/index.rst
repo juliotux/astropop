@@ -200,29 +200,28 @@ Create both kinds of beam sequence with a seeded Gaussian perturbation of
 ``zi``. These inputs illustrate the API; the perturbation is not a detector
 photon-noise simulation. The tutorial provides a separate Poisson-count example.
 
-.. code-block:: python
+.. code-block:: pycon
 
-  import numpy as np
-  rng = np.random.default_rng(42)
-  from astropop.polarimetry import halfwave_model, quarterwave_model
-  flux = 1e7  # total flux of the source, in electrons
-  # retarder positions, in degrees
-  psi_i = np.arange(0, 360, 22.5)
+    >>> import numpy as np  # doctest: +SKIP
+    >>> rng = np.random.default_rng(42)  # doctest: +SKIP
+    >>> from astropop.polarimetry import halfwave_model, quarterwave_model  # doctest: +SKIP
+    >>> flux = 1e7  # total flux of the source, in electrons  # doctest: +SKIP
+    >>> # retarder positions, in degrees
+    >>> psi_i = np.arange(0, 360, 22.5)  # doctest: +SKIP
 
-  # half-wave plate with only linear polarization
-  # q=0.05, u=-0.07
-  z_i_half = halfwave_model(psi_i, 0.05, -0.07)
-  z_i_half = rng.normal(loc=z_i_half, scale=0.005)  # add some noise
-  fo_half = flux*(1+z_i_half)/2  # ordinary beam fluxes
-  fe_half = flux*(1-z_i_half)/2  # extraordinary beam fluxes
+    >>> # half-wave plate with only linear polarization
+    >>> # q=0.05, u=-0.07
+    >>> z_i_half = halfwave_model(psi_i, 0.05, -0.07)  # doctest: +SKIP
+    >>> z_i_half = rng.normal(loc=z_i_half, scale=0.005)  # add some noise  # doctest: +SKIP
+    >>> fo_half = flux*(1+z_i_half)/2  # ordinary beam fluxes  # doctest: +SKIP
+    >>> fe_half = flux*(1-z_i_half)/2  # extraordinary beam fluxes  # doctest: +SKIP
 
-  # quarter-wave plate with linear and circular polarization
-  # q=0.05, u=-0.07, v=0.08
-  z_i_quarter = quarterwave_model(psi_i, 0.05, -0.07, 0.08)
-  z_i_quarter = rng.normal(loc=z_i_quarter, scale=0.005)  # add some noise
-  fo_quarter = flux*(1+z_i_quarter)/2  # ordinary beam fluxes
-  fe_quarter = flux*(1-z_i_quarter)/2  # extraordinary beam fluxes
-
+    >>> # quarter-wave plate with linear and circular polarization
+    >>> # q=0.05, u=-0.07, v=0.08
+    >>> z_i_quarter = quarterwave_model(psi_i, 0.05, -0.07, 0.08)  # doctest: +SKIP
+    >>> z_i_quarter = rng.normal(loc=z_i_quarter, scale=0.005)  # add some noise  # doctest: +SKIP
+    >>> fo_quarter = flux*(1+z_i_quarter)/2  # ordinary beam fluxes  # doctest: +SKIP
+    >>> fe_quarter = flux*(1-z_i_quarter)/2  # extraordinary beam fluxes  # doctest: +SKIP
 
 .. plot::
   :include-source: false
@@ -299,17 +298,17 @@ call ``compute`` on one source's sequence of beam fluxes. Create separate
 instances when observations need different normalization or zero calibrations.
 These constructor examples show the common configurations:
 
-.. code-block:: python
+.. code-block:: pycon
 
-  from astropop.polarimetry import SLSDualBeamPolarimetry
-  # half-wave plate
-  s = SLSDualBeamPolarimetry('halfwave')
-  # quarter-wave plate
-  s = SLSDualBeamPolarimetry('quarterwave')
-  # half-wave plate and tell the class to compute the k parameter
-  s = SLSDualBeamPolarimetry('halfwave', compute_k=True)
-  # quarter-wave plate with normalization and zero position at 45 degrees
-  s = SLSDualBeamPolarimetry('quarterwave', compute_k=True, zero=45)
+    >>> from astropop.polarimetry import SLSDualBeamPolarimetry  # doctest: +SKIP
+    >>> # half-wave plate
+    >>> s = SLSDualBeamPolarimetry('halfwave')  # doctest: +SKIP
+    >>> # quarter-wave plate
+    >>> s = SLSDualBeamPolarimetry('quarterwave')  # doctest: +SKIP
+    >>> # half-wave plate and tell the class to compute the k parameter
+    >>> s = SLSDualBeamPolarimetry('halfwave', compute_k=True)  # doctest: +SKIP
+    >>> # quarter-wave plate with normalization and zero position at 45 degrees
+    >>> s = SLSDualBeamPolarimetry('quarterwave', compute_k=True, zero=45)  # doctest: +SKIP
 
 * ``k=value`` supplies a fixed normalization factor. ``compute_k=True``
   estimates the factor from the data and cannot be combined with a supplied
@@ -350,23 +349,23 @@ flux scale; their propagation and fit weighting are explained below.
 
 For example, computing the Stokes parameters for the half-wave plate data without errors:
 
-.. code-block:: python
+.. code-block:: pycon
 
-  s = SLSDualBeamPolarimetry('halfwave')
-  result = s.compute(psi_i, fo_half, fe_half)
-  print(result)
+    >>> s = SLSDualBeamPolarimetry('halfwave')  # doctest: +SKIP
+    >>> result = s.compute(psi_i, fo_half, fe_half)  # doctest: +SKIP
+    >>> print(result)  # doctest: +SKIP
 
 And with errors:
 
-.. code-block:: python
+.. code-block:: pycon
 
-  s = SLSDualBeamPolarimetry('quarterwave', zero=0)
-  # let's assume the errors are the square root of the fluxes
-  fo_quarter_err = np.sqrt(fo_quarter)
-  fe_quarter_err = np.sqrt(fe_quarter)
-  result = s.compute(psi_i, fo_quarter, fe_quarter,
-                     fo_quarter_err, fe_quarter_err)
-  print(result)
+    >>> s = SLSDualBeamPolarimetry('quarterwave', zero=0)  # doctest: +SKIP
+    >>> # let's assume the errors are the square root of the fluxes
+    >>> fo_quarter_err = np.sqrt(fo_quarter)  # doctest: +SKIP
+    >>> fe_quarter_err = np.sqrt(fe_quarter)  # doctest: +SKIP
+    >>> result = s.compute(psi_i, fo_quarter, fe_quarter,
+    ...                    fo_quarter_err, fe_quarter_err)  # doctest: +SKIP
+    >>> print(result)  # doctest: +SKIP
 
 Fit uncertainties and quality selection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -410,45 +409,45 @@ measurements as shown below.
 
 The stored parameters are:
 
-.. code-block:: python
+.. code-block:: pycon
 
-  print(f'q={result.q}')
-  print(f'u={result.u}')
-  print(f'v={result.v}')
-  print(f'k={result.k}')
-  print(f'psi={result.psi}')
-  print(f'z_i={result.zi}')
-  print(f'zero={result.zero}')
-  print(f'flux={result.flux}')
+    >>> print(f'q={result.q}')  # doctest: +SKIP
+    >>> print(f'u={result.u}')  # doctest: +SKIP
+    >>> print(f'v={result.v}')  # doctest: +SKIP
+    >>> print(f'k={result.k}')  # doctest: +SKIP
+    >>> print(f'psi={result.psi}')  # doctest: +SKIP
+    >>> print(f'z_i={result.zi}')  # doctest: +SKIP
+    >>> print(f'zero={result.zero}')  # doctest: +SKIP
+    >>> print(f'flux={result.flux}')  # doctest: +SKIP
 
 The linear polarization level is obtained from :math:`P=\sqrt{Q^2+U^2}` and is accessed by `~astropop.polarimetry.StokesParameters.p` property:
 
-.. code-block:: python
+.. code-block:: pycon
 
-  print(f'Linear polarization: {100 * result.p.nominal:.2f}%')
+    >>> print(f'Linear polarization: {100 * result.p.nominal:.2f}%')  # doctest: +SKIP
 
 The position angle is :math:`\theta=\frac{1}{2}\operatorname{atan2}(U,Q)`, preserving the quadrant and reported modulo 180 degrees. It is accessed by `~astropop.polarimetry.StokesParameters.theta` property:
 
-.. code-block:: python
+.. code-block:: pycon
 
-  print(f'Position angle: {result.theta.nominal:.2f} deg')
+    >>> print(f'Position angle: {result.theta.nominal:.2f} deg')  # doctest: +SKIP
 
 Despite its name, `~astropop.polarimetry.StokesParameters.rms` returns the
 population standard deviation of the residuals (``np.std``, ``ddof=0``), not
 their root mean square. A constant residual offset does not contribute to this
 statistic. Both ``zi`` and ``psi`` must be stored in the result.
 
-.. code-block:: python
+.. code-block:: pycon
 
-  print(f'Residual standard deviation: {result.rms:.4f}')
+    >>> print(f'Residual standard deviation: {result.rms:.4f}')  # doctest: +SKIP
 
 A flux-SNR uncertainty estimate is available from
 `~astropop.polarimetry.StokesParameters.theor_sigma` whenever ``flux`` is
 stored on the result:
 
-.. code-block:: python
+.. code-block:: pycon
 
-  print('Flux-SNR Stokes uncertainties:', result.theor_sigma)
+    >>> print('Flux-SNR Stokes uncertainties:', result.theor_sigma)  # doctest: +SKIP
 
 Here ``SNR`` is the quadrature sum of the per-position total-flux SNRs,
 ``sqrt(sum((flux.nominal / flux.std_dev)**2))``. These estimates require

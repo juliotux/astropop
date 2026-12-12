@@ -38,27 +38,29 @@ Download and index the dataset
 ------------------------------
 
 Fetch the ZIP archive, extract it into a working directory, and index all FITS
-headers with :class:`~astropop.file_collection.FitsFileGroup`::
+headers with :class:`~astropop.file_collection.FitsFileGroup`:
 
-    from pathlib import Path
-    from zipfile import ZipFile
-    from astropy.utils.data import download_file
-    from astropop.file_collection import FitsFileGroup
+.. code-block:: pycon
 
-    url = 'https://sparc4-dev.github.io/astropop-data/downloads/opd_ixon_bc_hd5980.zip'
-    archive = download_file(url, cache=True)
+    >>> from pathlib import Path  # doctest: +SKIP
+    >>> from zipfile import ZipFile  # doctest: +SKIP
+    >>> from astropy.utils.data import download_file  # doctest: +SKIP
+    >>> from astropop.file_collection import FitsFileGroup  # doctest: +SKIP
 
-    workdir = Path('hd5980_data')
-    with ZipFile(archive) as zf:
-        zf.extractall(workdir)
+    >>> url = 'https://sparc4-dev.github.io/astropop-data/downloads/opd_ixon_bc_hd5980.zip'  # doctest: +SKIP
+    >>> archive = download_file(url, cache=True)  # doctest: +SKIP
 
-    root = workdir / 'raw_images' / 'opd_ixon_bc_hd5980'
-    group = FitsFileGroup(location=str(root), ext=0)
+    >>> workdir = Path('hd5980_data')  # doctest: +SKIP
+    >>> with ZipFile(archive) as zf:
+    ...     zf.extractall(workdir)  # doctest: +SKIP
 
-    bias_files = group.filtered({'OBSTYPE': 'BIAS'}).files
-    flat_files = group.filtered({'OBSTYPE': 'FLAT', 'FILTER': 'V'}).files
-    sci_files = group.filtered({'OBSTYPE': 'SCIENCE', 'FILTER': 'V'}).files
-    print(f'Found: {len(bias_files)} bias, {len(flat_files)} flat, {len(sci_files)} science')
+    >>> root = workdir / 'raw_images' / 'opd_ixon_bc_hd5980'  # doctest: +SKIP
+    >>> group = FitsFileGroup(location=str(root), ext=0)  # doctest: +SKIP
+
+    >>> bias_files = group.filtered({'OBSTYPE': 'BIAS'}).files  # doctest: +SKIP
+    >>> flat_files = group.filtered({'OBSTYPE': 'FLAT', 'FILTER': 'V'}).files  # doctest: +SKIP
+    >>> sci_files = group.filtered({'OBSTYPE': 'SCIENCE', 'FILTER': 'V'}).files  # doctest: +SKIP
+    >>> print(f'Found: {len(bias_files)} bias, {len(flat_files)} flat, {len(sci_files)} science')  # doctest: +SKIP
 
 Verified output on this dataset:
 
@@ -71,50 +73,52 @@ Build master calibrations and reduce science frames
 
 Combine the bias frames, normalize each flat after bias subtraction, calibrate
 all five science exposures, register them on a central window, and build a
-median stack. Note that ``EXPTIME`` is parsed by replacing ``','`` with ``'.'``::
+median stack. Note that ``EXPTIME`` is parsed by replacing ``','`` with ``'.'``:
 
-    import numpy as np
-    from astropy import units as u
-    from astropop.framedata import read_framedata
-    from astropop.image import imarith, imcombine
-    from astropop.image.processing import subtract_bias, flat_correct
-    from astropop.image.register import register_framedata_list
+.. code-block:: pycon
 
-    master_bias = imcombine([read_framedata(f, unit='adu') for f in bias_files],
-                            method='median', dtype='float32')
-    print(f'Master bias: shape={master_bias.shape}, '
-          f'median={np.median(master_bias.data):.1f} ADU, '
-          f'std={np.std(master_bias.data):.1f} ADU')
+    >>> import numpy as np  # doctest: +SKIP
+    >>> from astropy import units as u  # doctest: +SKIP
+    >>> from astropop.framedata import read_framedata  # doctest: +SKIP
+    >>> from astropop.image import imarith, imcombine  # doctest: +SKIP
+    >>> from astropop.image.processing import subtract_bias, flat_correct  # doctest: +SKIP
+    >>> from astropop.image.register import register_framedata_list  # doctest: +SKIP
 
-    norm_flats, flat_levels = [], []
-    for f in flat_files:
-        corr = subtract_bias(read_framedata(f, unit='adu'), master_bias)
-        lvl = float(np.median(corr.data))
-        flat_levels.append(lvl)
-        norm_flats.append(imarith(corr, lvl * u.adu, '/'))
-    master_flat = imcombine(norm_flats, method='median', dtype='float32')
-    print('Flat medians (ADU):', [round(x, 1) for x in flat_levels])
-    print(f'Master flat: median={np.median(master_flat.data):.3f}, '
-          f'p5={np.percentile(master_flat.data, 5):.3f}, '
-          f'p95={np.percentile(master_flat.data, 95):.3f}')
+    >>> master_bias = imcombine([read_framedata(f, unit='adu') for f in bias_files],
+    ...                         method='median', dtype='float32')  # doctest: +SKIP
+    >>> print(f'Master bias: shape={master_bias.shape}, '
+    ...       f'median={np.median(master_bias.data):.1f} ADU, '
+    ...       f'std={np.std(master_bias.data):.1f} ADU')  # doctest: +SKIP
 
-    calibrated = []
-    for f in sci_files:
-        raw = read_framedata(f, unit='adu')
-        exptime = float(str(raw.meta['EXPTIME']).replace(',', '.'))
-        corr = flat_correct(subtract_bias(raw, master_bias), master_flat)
-        corr.meta['EXPTIME'] = exptime
-        calibrated.append(corr)
+    >>> norm_flats, flat_levels = [], []  # doctest: +SKIP
+    >>> for f in flat_files:
+    ...     corr = subtract_bias(read_framedata(f, unit='adu'), master_bias)
+    ...     lvl = float(np.median(corr.data))
+    ...     flat_levels.append(lvl)
+    ...     norm_flats.append(imarith(corr, lvl * u.adu, '/'))  # doctest: +SKIP
+    >>> master_flat = imcombine(norm_flats, method='median', dtype='float32')  # doctest: +SKIP
+    >>> print('Flat medians (ADU):', [round(x, 1) for x in flat_levels])  # doctest: +SKIP
+    >>> print(f'Master flat: median={np.median(master_flat.data):.3f}, '
+    ...       f'p5={np.percentile(master_flat.data, 5):.3f}, '
+    ...       f'p95={np.percentile(master_flat.data, 95):.3f}')  # doctest: +SKIP
 
-    aligned = register_framedata_list(calibrated, ref_image=0, upsample_factor=10,
-                                      window=(slice(64, 448), slice(64, 448)))
-    for i, fr in enumerate(aligned):
-        dx = fr.meta['astropop registration_shift_x']
-        dy = fr.meta['astropop registration_shift_y']
-        print(f'Shift frame {i}: dx={dx:+.2f}, dy={dy:+.2f} px')
+    >>> calibrated = []  # doctest: +SKIP
+    >>> for f in sci_files:
+    ...     raw = read_framedata(f, unit='adu')
+    ...     exptime = float(str(raw.meta['EXPTIME']).replace(',', '.'))
+    ...     corr = flat_correct(subtract_bias(raw, master_bias), master_flat)
+    ...     corr.meta['EXPTIME'] = exptime
+    ...     calibrated.append(corr)  # doctest: +SKIP
 
-    combined = imcombine(aligned, method='median', dtype='float32')
-    print(f'Combined: shape={combined.shape}, median={np.median(combined.data):.1f} ADU')
+    >>> aligned = register_framedata_list(calibrated, ref_image=0, upsample_factor=10,
+    ...                                   window=(slice(64, 448), slice(64, 448)))  # doctest: +SKIP
+    >>> for i, fr in enumerate(aligned):
+    ...     dx = fr.meta['astropop registration_shift_x']
+    ...     dy = fr.meta['astropop registration_shift_y']
+    ...     print(f'Shift frame {i}: dx={dx:+.2f}, dy={dy:+.2f} px')  # doctest: +SKIP
+
+    >>> combined = imcombine(aligned, method='median', dtype='float32')  # doctest: +SKIP
+    >>> print(f'Combined: shape={combined.shape}, median={np.median(combined.data):.1f} ADU')  # doctest: +SKIP
 
 Verified output:
 
@@ -164,29 +168,31 @@ Convert the combined image from ADU to **electrons** using ``gain = 1.5 e-/ADU``
 *before* calling :func:`~astropop.photometry.aperture_photometry`, then pass
 ``gain=1.0``. Because ``aperture_photometry`` divides the input array by
 ``gain`` without multiplying returned fluxes back up, converting first ensures
-both fluxes and Poisson errors are on the true electron scale::
+both fluxes and Poisson errors are on the true electron scale:
 
-    from astropop.photometry import background, daofind, aperture_photometry
+.. code-block:: pycon
 
-    gain = 1.5  # e-/ADU (from instrument README)
-    combined_e = combined.data * gain
+    >>> from astropop.photometry import background, daofind, aperture_photometry  # doctest: +SKIP
 
-    sky_e, rms_e = background(combined_e, box_size=64, filter_size=3, global_bkg=False)
-    sources = daofind(combined_e, threshold=5, background=sky_e, noise=rms_e, fwhm=3.5)
+    >>> gain = 1.5  # e-/ADU (from instrument README)  # doctest: +SKIP
+    >>> combined_e = combined.data * gain  # doctest: +SKIP
 
-    measured = aperture_photometry(combined_e, sources['x'], sources['y'],
-                                   r=6.0, r_ann=(10.0, 15.0),
-                                   gain=1.0, bkg_error=rms_e,
-                                   mask=combined.mask, pixel_flags=combined.flags)
+    >>> sky_e, rms_e = background(combined_e, box_size=64, filter_size=3, global_bkg=False)  # doctest: +SKIP
+    >>> sources = daofind(combined_e, threshold=5, background=sky_e, noise=rms_e, fwhm=3.5)  # doctest: +SKIP
 
-    order = np.argsort(measured['flux'])[::-1]
-    print(f'Sky median={np.median(sky_e):.1f} e-, rms median={np.median(rms_e):.2f} e-, '
-          f'detected={len(sources)}, unflagged={(measured["flags"] == 0).sum()}')
-    print(f"{'rank':>4} {'x':>7} {'y':>7} {'flux (e-)':>12} {'err (e-)':>9} {'err%':>5} {'flags':>5}")
-    for rank, idx in enumerate(order[:10], 1):
-        r = measured[idx]
-        print(f"{rank:4d} {r['x']:7.2f} {r['y']:7.2f} {r['flux']:12.0f} "
-              f"{r['flux_error']:9.0f} {100 * r['flux_error'] / r['flux']:5.2f} {r['flags']:5d}")
+    >>> measured = aperture_photometry(combined_e, sources['x'], sources['y'],
+    ...                                r=6.0, r_ann=(10.0, 15.0),
+    ...                                gain=1.0, bkg_error=rms_e,
+    ...                                mask=combined.mask, pixel_flags=combined.flags)  # doctest: +SKIP
+
+    >>> order = np.argsort(measured['flux'])[::-1]  # doctest: +SKIP
+    >>> print(f'Sky median={np.median(sky_e):.1f} e-, rms median={np.median(rms_e):.2f} e-, '
+    ...       f'detected={len(sources)}, unflagged={(measured["flags"] == 0).sum()}')  # doctest: +SKIP
+    >>> print(f"{'rank':>4} {'x':>7} {'y':>7} {'flux (e-)':>12} {'err (e-)':>9} {'err%':>5} {'flags':>5}")  # doctest: +SKIP
+    >>> for rank, idx in enumerate(order[:10], 1):
+    ...     r = measured[idx]
+    ...     print(f"{rank:4d} {r['x']:7.2f} {r['y']:7.2f} {r['flux']:12.0f} "
+    ...           f"{r['flux_error']:9.0f} {100 * r['flux_error'] / r['flux']:5.2f} {r['flags']:5d}")  # doctest: +SKIP
 
 Verified output (top 10 brightest detections):
 
@@ -314,7 +320,7 @@ tile containing HD 5980 (``RA = 14.86°``, ``Dec = -72.16°``), not the entire
 all-sky series. Check the tile number with Astrometry.net's ``get-healpix``
 utility:
 
-.. code-block:: text
+.. code-block:: console
 
     $ get-healpix -N 2 -- 14.8583 -72.1647
     (RA, DEC) = (14.8583, -72.1647) degrees
@@ -326,45 +332,44 @@ Download only ``index-5202-32.fits`` (about 97 MiB; add ``index-5201-32.fits``
 for finer ``2.8–4.0 arcmin`` quads if needed), save the combined image, and
 solve with :class:`~astropop.astrometry.AstrometrySolver`:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    import shutil
-    from astropop.astrometry import AstrometrySolver
+    >>> import shutil  # doctest: +SKIP
+    >>> from astropop.astrometry import AstrometrySolver  # doctest: +SKIP
 
-    index_dir = Path('astrometry_indexes').resolve()
-    index_dir.mkdir(exist_ok=True)
-    index_url = (
-        'https://portal.nersc.gov/project/cosmo/temp/dstn/'
-        'index-5200/LITE/index-5202-32.fits'
-    )
-    cached_index = Path(download_file(index_url, cache=True))
-    index_path = index_dir / 'index-5202-32.fits'
-    if not index_path.exists():
-        shutil.copy2(cached_index, index_path)
+    >>> index_dir = Path('astrometry_indexes').resolve()  # doctest: +SKIP
+    >>> index_dir.mkdir(exist_ok=True)  # doctest: +SKIP
+    >>> index_url = (
+    ...     'https://portal.nersc.gov/project/cosmo/temp/dstn/'
+    ...     'index-5200/LITE/index-5202-32.fits'
+    ... )  # doctest: +SKIP
+    >>> cached_index = Path(download_file(index_url, cache=True))  # doctest: +SKIP
+    >>> index_path = index_dir / 'index-5202-32.fits'  # doctest: +SKIP
+    >>> if not index_path.exists():
+    ...     shutil.copy2(cached_index, index_path)  # doctest: +SKIP
 
-    combined_path = workdir / 'hd5980_combined.fits'
-    combined.write(combined_path, overwrite=True)
+    >>> combined_path = workdir / 'hd5980_combined.fits'  # doctest: +SKIP
+    >>> combined.write(combined_path, overwrite=True)  # doctest: +SKIP
 
-    solver = AstrometrySolver()
-    options = {
-        'ra': 14.8583,
-        'dec': -72.1647,
-        'radius': 0.5,
-        'scale-low': 0.55,
-        'scale-high': 0.75,
-        'scale-units': 'arcsecperpix',
-        'index-dir': str(index_dir),
-        'crpix-center': None,
-        'tweak-order': 2,  # Fit a quadratic SIP correction as in the recorded plot.
-    }
-    solution = solver.solve_field(str(combined_path), options=options,
-                                  stdout_loglevel='INFO')
+    >>> solver = AstrometrySolver()  # doctest: +SKIP
+    >>> options = {
+    ...     'ra': 14.8583,
+    ...     'dec': -72.1647,
+    ...     'radius': 0.5,
+    ...     'scale-low': 0.55,
+    ...     'scale-high': 0.75,
+    ...     'scale-units': 'arcsecperpix',
+    ...     'index-dir': str(index_dir),
+    ...     'crpix-center': None,
+    ...     'tweak-order': 2,  # Fit a quadratic SIP correction as in the recorded plot.
+    ... }  # doctest: +SKIP
+    >>> solution = solver.solve_field(str(combined_path), options=options,
+    ...                               stdout_loglevel='INFO')  # doctest: +SKIP
 
-    combined.wcs = solution.wcs
-    solved_path = workdir / 'hd5980_combined_wcs.fits'
-    combined.write(solved_path, overwrite=True)
-    print(f'Solved WCS attached; correspondences: {len(solution.correspondences)}')
-
+    >>> combined.wcs = solution.wcs  # doctest: +SKIP
+    >>> solved_path = workdir / 'hd5980_combined_wcs.fits'  # doctest: +SKIP
+    >>> combined.write(solved_path, overwrite=True)  # doctest: +SKIP
+    >>> print(f'Solved WCS attached; correspondences: {len(solution.correspondences)}')  # doctest: +SKIP
 
 Inspect the sky projection and fitted distortion
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -485,75 +490,75 @@ reference survey covering the ``5.5 × 5.5 arcmin`` field around HD 5980.
 errors; save a local snapshot for reproducibility, match sky positions, and fit
 an inverse-variance-weighted zero point:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from datetime import datetime, timezone
-    from astropy.coordinates import SkyCoord
-    from astropop.catalogs import vizier
+    >>> from datetime import datetime, timezone  # doctest: +SKIP
+    >>> from astropy.coordinates import SkyCoord  # doctest: +SKIP
+    >>> from astropop.catalogs import vizier  # doctest: +SKIP
 
-    sky = combined.wcs.pixel_to_world(measured['x'], measured['y'])
+    >>> sky = combined.wcs.pixel_to_world(measured['x'], measured['y'])  # doctest: +SKIP
 
-    center = SkyCoord('00:59:26 -72:09:53', unit=('hourangle', 'deg'), frame='icrs')
-    catalog = vizier.ucac4(center, '5 arcmin', band=['V'], find_mirror=True)
+    >>> center = SkyCoord('00:59:26 -72:09:53', unit=('hourangle', 'deg'), frame='icrs')  # doctest: +SKIP
+    >>> catalog = vizier.ucac4(center, '5 arcmin', band=['V'], find_mirror=True)  # doctest: +SKIP
 
-    # Save a dated snapshot with query provenance for repeatable reductions.
-    snapshot = catalog.table()
-    snapshot.meta.update({
-        'service': 'VizieR', 'catalog': 'UCAC4', 'band': 'V',
-        'retrieved_utc': datetime.now(timezone.utc).isoformat(),
-    })
-    snapshot.write('hd5980_ucac4_V.ecsv', overwrite=True)
+    >>> # Save a dated snapshot with query provenance for repeatable reductions.
+    >>> snapshot = catalog.table()  # doctest: +SKIP
+    >>> snapshot.meta.update({
+    ...     'service': 'VizieR', 'catalog': 'UCAC4', 'band': 'V',
+    ...     'retrieved_utc': datetime.now(timezone.utc).isoformat(),
+    ... })  # doctest: +SKIP
+    >>> snapshot.write('hd5980_ucac4_V.ecsv', overwrite=True)  # doctest: +SKIP
 
-    ref_coords = catalog.get_coordinates()
-    ref_v = catalog.magnitude('V')
-    # Match every detected star, requiring reciprocal nearest neighbors.
-    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
-    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
-    matched = ((separation < 1 * u.arcsec)
-               & (reverse_index[reference_index] == np.arange(len(measured))))
-    reference_v = ref_v.nominal[reference_index]
-    reference_error = ref_v.uncertainty[reference_index]
-    flux, flux_err = measured['flux'], measured['flux_error']
-    outside_target = sky.separation(center) > 10 * u.arcsec
+    >>> ref_coords = catalog.get_coordinates()  # doctest: +SKIP
+    >>> ref_v = catalog.magnitude('V')  # doctest: +SKIP
+    >>> # Match every detected star, requiring reciprocal nearest neighbors.
+    >>> reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)  # doctest: +SKIP
+    >>> reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)  # doctest: +SKIP
+    >>> matched = ((separation < 1 * u.arcsec)
+    ...            & (reverse_index[reference_index] == np.arange(len(measured))))  # doctest: +SKIP
+    >>> reference_v = ref_v.nominal[reference_index]  # doctest: +SKIP
+    >>> reference_error = ref_v.uncertainty[reference_index]  # doctest: +SKIP
+    >>> flux, flux_err = measured['flux'], measured['flux_error']  # doctest: +SKIP
+    >>> outside_target = sky.separation(center) > 10 * u.arcsec  # doctest: +SKIP
 
-    # No magnitude or isolation cut: use all valid, unflagged field-star matches.
-    usable = (matched & outside_target & (measured['flags'] == 0)
-              & np.isfinite(flux) & (flux > 0)
-              & np.isfinite(flux_err) & (flux_err > 0)
-              & np.isfinite(reference_v)
-              & np.isfinite(reference_error) & (reference_error > 0))
+    >>> # No magnitude or isolation cut: use all valid, unflagged field-star matches.
+    >>> usable = (matched & outside_target & (measured['flags'] == 0)
+    ...           & np.isfinite(flux) & (flux > 0)
+    ...           & np.isfinite(flux_err) & (flux_err > 0)
+    ...           & np.isfinite(reference_v)
+    ...           & np.isfinite(reference_error) & (reference_error > 0))  # doctest: +SKIP
 
-    # Median of 30 s exposures preserves the single-exposure count scale.
-    exptime = 30.0
-    m_inst = -2.5 * np.log10(flux[usable] / exptime)
-    m_inst_err = 2.5 / np.log(10) * flux_err[usable] / flux[usable]
+    >>> # Median of 30 s exposures preserves the single-exposure count scale.
+    >>> exptime = 30.0  # doctest: +SKIP
+    >>> m_inst = -2.5 * np.log10(flux[usable] / exptime)  # doctest: +SKIP
+    >>> m_inst_err = 2.5 / np.log(10) * flux_err[usable] / flux[usable]  # doctest: +SKIP
 
-    offsets = reference_v[usable] - m_inst
-    offset_err = np.hypot(reference_error[usable], m_inst_err)
-    weights = 1.0 / np.square(offset_err)
-    zero_point = np.sum(weights * offsets) / np.sum(weights)
-    zero_point_err = 1.0 / np.sqrt(np.sum(weights))
+    >>> offsets = reference_v[usable] - m_inst  # doctest: +SKIP
+    >>> offset_err = np.hypot(reference_error[usable], m_inst_err)  # doctest: +SKIP
+    >>> weights = 1.0 / np.square(offset_err)  # doctest: +SKIP
+    >>> zero_point = np.sum(weights * offsets) / np.sum(weights)  # doctest: +SKIP
+    >>> zero_point_err = 1.0 / np.sqrt(np.sum(weights))  # doctest: +SKIP
 
-    print(f'Matched V standards: {usable.sum()}')
-    print(f'ZP_V = {zero_point:.3f} +/- {zero_point_err:.3f} mag')
-    print(f'RMS offset residual = {np.std(offsets - zero_point):.3f} mag')
+    >>> print(f'Matched V standards: {usable.sum()}')  # doctest: +SKIP
+    >>> print(f'ZP_V = {zero_point:.3f} +/- {zero_point_err:.3f} mag')  # doctest: +SKIP
+    >>> print(f'RMS offset residual = {np.std(offsets - zero_point):.3f} mag')  # doctest: +SKIP
 
-    # Apply the fitted zero point to all unflagged, positive field stars.
-    good = ((measured['flags'] == 0) & np.isfinite(measured['flux'])
-            & (measured['flux'] > 0) & np.isfinite(measured['flux_error'])
-            & (measured['flux_error'] > 0))
-    m_inst_all = -2.5 * np.log10(measured['flux'][good] / exptime)
-    m_inst_err_all = (2.5 / np.log(10)
-                      * measured['flux_error'][good] / measured['flux'][good])
-    mag_v = m_inst_all + zero_point
-    mag_v_err = np.hypot(m_inst_err_all, zero_point_err)
-    sky_good = sky[good]
+    >>> # Apply the fitted zero point to all unflagged, positive field stars.
+    >>> good = ((measured['flags'] == 0) & np.isfinite(measured['flux'])
+    ...         & (measured['flux'] > 0) & np.isfinite(measured['flux_error'])
+    ...         & (measured['flux_error'] > 0))  # doctest: +SKIP
+    >>> m_inst_all = -2.5 * np.log10(measured['flux'][good] / exptime)  # doctest: +SKIP
+    >>> m_inst_err_all = (2.5 / np.log(10)
+    ...                   * measured['flux_error'][good] / measured['flux'][good])  # doctest: +SKIP
+    >>> mag_v = m_inst_all + zero_point  # doctest: +SKIP
+    >>> mag_v_err = np.hypot(m_inst_err_all, zero_point_err)  # doctest: +SKIP
+    >>> sky_good = sky[good]  # doctest: +SKIP
 
-    print(f'\nCalibrated {good.sum()} field stars (brightest 10):')
-    print(f"{'ra (deg)':>10} {'dec (deg)':>10} {'V (mag)':>8} {'err':>6}")
-    for idx in np.argsort(mag_v)[:10]:
-        print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
-              f'{mag_v[idx]:8.3f} {mag_v_err[idx]:6.3f}')
+    >>> print(f'\nCalibrated {good.sum()} field stars (brightest 10):')  # doctest: +SKIP
+    >>> print(f"{'ra (deg)':>10} {'dec (deg)':>10} {'V (mag)':>8} {'err':>6}")  # doctest: +SKIP
+    >>> for idx in np.argsort(mag_v)[:10]:
+    ...     print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
+    ...           f'{mag_v[idx]:8.3f} {mag_v_err[idx]:6.3f}')  # doctest: +SKIP
 
 All reciprocal matches enter the diagnostic below, with no magnitude or
 neighbor-distance cut. The fit uses positive, finite photometry and positive

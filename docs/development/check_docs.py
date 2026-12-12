@@ -97,7 +97,10 @@ _DIRECTIVE_MODES = {
     '.. plot::': 'Sphinx plot execution',
     '.. registration-animation::': 'Sphinx GIF execution; notebook uses current registered frames',
     '.. mermaid::': 'browser-rendered Mermaid diagram; review in a browser',
-    '.. code-block:: python': 'static recipe; not executed',
+    '.. code-block:: pycon': 'prompted recipe; execution disabled with doctest SKIP',
+    '.. code-block:: bash': 'shell commands; not executed',
+    '.. code-block:: console': 'shell session transcript; not executed',
+    '.. code-block:: yaml': 'configuration example; not executed',
 }
 
 

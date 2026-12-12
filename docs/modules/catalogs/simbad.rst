@@ -29,25 +29,24 @@ The center can be a SkyCoord, a coordinate pair or a name resolved by the
 query utilities. Supply a radius with angular units to make the intended
 search region explicit. The ``simbad`` callable is an alias for the same class:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.catalogs import simbad
+    >>> from astropop.catalogs import simbad  # doctest: +SKIP
 
-    simbad_sources = simbad.simbad(center='Sirius', radius='1 arcmin',
-                                   band=['g'])
+    >>> simbad_sources = simbad.simbad(center='Sirius', radius='1 arcmin',
+    ...                                band=['g'])  # doctest: +SKIP
 
-    print('Sources:', len(simbad_sources))
-    print(simbad_sources.table()[:5])
+    >>> print('Sources:', len(simbad_sources))  # doctest: +SKIP
+    >>> print(simbad_sources.table()[:5])  # doctest: +SKIP
 
-.. code-block:: python
+.. code-block:: pycon
 
-    simbad_sources = simbad.SimbadSourcesCatalog(center='Sirius',
-                                                 radius='1 arcmin',
-                                                 band=['B', 'V'])
+    >>> simbad_sources = simbad.SimbadSourcesCatalog(center='Sirius',
+    ...                                              radius='1 arcmin',
+    ...                                              band=['B', 'V'])  # doctest: +SKIP
 
-    print('Sources:', len(simbad_sources))
-    print(simbad_sources.table()[:5])
-
+    >>> print('Sources:', len(simbad_sources))  # doctest: +SKIP
+    >>> print(simbad_sources.table()[:5])  # doctest: +SKIP
 
 Omitting ``band`` leaves photometry disabled (``band=None``). Supply a band
 name/list to request those filters, or ``band='all'`` for all configured filters.
@@ -56,21 +55,21 @@ The instance's ``available_filters`` property lists supported names, while
 ``filters`` lists photometry included in this result. Available filters do not
 imply that every source has a finite measurement in each band:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    print('Available bands:', simbad_sources.available_filters)
-    print('Queried bands:', simbad_sources.filters)
-    print('V magnitudes:', simbad_sources.magnitude('V').nominal)
+    >>> print('Available bands:', simbad_sources.available_filters)  # doctest: +SKIP
+    >>> print('Queried bands:', simbad_sources.filters)  # doctest: +SKIP
+    >>> print('V magnitudes:', simbad_sources.magnitude('V').nominal)  # doctest: +SKIP
 
 Use ``coordinates_bibcode()`` to obtain coordinate-reference bibcodes and
 ``magnitudes_bibcode(band)`` for the selected band's photometric references.
 Both return arrays aligned with the catalog's source order. Read those papers
 before treating a literature magnitude as a calibration standard:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    print('Coordinate references:', simbad_sources.coordinates_bibcode())
-    print('V references:', simbad_sources.magnitudes_bibcode('V'))
+    >>> print('Coordinate references:', simbad_sources.coordinates_bibcode())  # doctest: +SKIP
+    >>> print('V references:', simbad_sources.magnitudes_bibcode('V'))  # doctest: +SKIP
 
 The ``query_table`` property returns the table retained by the adapter.
 For TAP responses, Astropop normalizes the column names and photometric rows
@@ -83,10 +82,10 @@ Pass ``find_mirror=True`` (requires ``astroquery>=0.4.12``; older versions warn
 and keep the default server) to ask Astroquery to select the fastest responding
 SIMBAD mirror for name resolution and region queries. Default is ``False``:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    simbad_sources = simbad.SimbadSourcesCatalog(
-        center='Sirius', radius='1 arcmin', find_mirror=True)
+    >>> simbad_sources = simbad.SimbadSourcesCatalog(
+    ...     center='Sirius', radius='1 arcmin', find_mirror=True)  # doctest: +SKIP
 
 Identifying Sources in Simbad
 -----------------------------
@@ -96,17 +95,17 @@ RA/Dec positions and returns a preferred identifier. It accepts a scalar positio
 or arrays of positions. This is a remote identifier lookup, rather than a method
 that searches an already loaded SimbadSourcesCatalog:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.catalogs.simbad import simbad_query_id
+    >>> from astropop.catalogs.simbad import simbad_query_id  # doctest: +SKIP
 
-    print(simbad_query_id(101.287155, -16.716115833333333, limit_angle='1 arcsec'))
+    >>> print(simbad_query_id(101.287155, -16.716115833333333, limit_angle='1 arcsec'))  # doctest: +SKIP
 
-    names = simbad_query_id(ra=[101.287155, 101.28876708333333],
-                            dec=[-16.716115833333333, -16.716867777777775],
-                            limit_angle='1 arcsec')
+    >>> names = simbad_query_id(ra=[101.287155, 101.28876708333333],
+    ...                         dec=[-16.716115833333333, -16.716867777777775],
+    ...                         limit_angle='1 arcsec')  # doctest: +SKIP
 
-    print('Matched identifiers:', names)
+    >>> print('Matched identifiers:', names)  # doctest: +SKIP
 
 Supply ``limit_angle`` as the angular search radius. An empty string is returned
 when no acceptable name is found, including when requested identifier prefixes
@@ -116,13 +115,13 @@ The default priority begins with SIMBAD's main identifier. Set ``name_order``
 to choose identifier prefixes explicitly: this example tries HD, then HR, then
 TYC, returning the first available match in that order:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    # Choose the first available identifier following this catalog-prefix order.
-    name = simbad_query_id(101.287155, -16.716115833333333, limit_angle='1 arcsec',
-                           name_order=['HD', 'HR', 'TYC'], find_mirror=True)
+    >>> # Choose the first available identifier following this catalog-prefix order.
+    >>> name = simbad_query_id(101.287155, -16.716115833333333, limit_angle='1 arcsec',
+    ...                        name_order=['HD', 'HR', 'TYC'], find_mirror=True)  # doctest: +SKIP
 
-    print('Preferred identifier:', name)
+    >>> print('Preferred identifier:', name)  # doctest: +SKIP
 
 .. warning::
 

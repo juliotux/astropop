@@ -79,6 +79,10 @@ def execute_workflow(page: str, data: Path) -> dict[str, object]:
     namespace = {'data': data, '__name__': '__tutorial__'}
     with contextlib.redirect_stdout(io.StringIO()):
         for example in doctest.DocTestParser().get_examples(text):
+            # Prompted application recipes are displayed but not part of the
+            # local workflow (for example, a user's own data-directory setup).
+            if example.options.get(doctest.SKIP):
+                continue
             exec(compile(example.source, f'{page}.rst', 'exec'), namespace)
     return namespace
 
@@ -223,9 +227,12 @@ def recipe_text(directive: str, block: list[str]) -> list[str]:
     """Render a static recipe, replacing the data path supplied by notebook setup."""
     language = directive.partition('::')[2].strip()
     text = '\n'.join(line[4:] if line.startswith('    ') else '' for line in block).strip()
-    normalized = '\n'.join(line.strip() for line in text.splitlines() if line.strip())
+    source = ''.join(example.source for example in doctest.DocTestParser().get_examples(text))
+    source = re.sub(r'\s+# doctest:.*', '', source) if language == 'pycon' else text
+    normalized = '\n'.join(line.strip() for line in source.splitlines() if line.strip())
     if normalized in {"data = Path('data')", "from pathlib import Path\ndata = Path('data')"}:
         return ['The hidden setup cell locates the bundled data automatically.']
+    text = re.sub(r'\s+# doctest:.*', '', text)
     return ['```' + language, text, '```', '']
 
 

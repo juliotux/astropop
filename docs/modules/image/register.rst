@@ -113,10 +113,10 @@ does not by itself guarantee higher accuracy). Fourier sampling assumptions and
 ambiguity for periodic images still apply:
 
 
-.. code-block:: python
+.. code-block:: pycon
 
-    aligned = register_framedata_list(
-        frames, algorithm='cross-correlation', upsample_factor=10)
+    >>> aligned = register_framedata_list(
+    ...     frames, algorithm='cross-correlation', upsample_factor=10)  # doctest: +SKIP
 
 ``algorithm='asterism-matching'`` detects sources, sorts them by brightness,
 and matches stellar triangles using ``astroalign``. It can accommodate rotation
@@ -126,11 +126,11 @@ Beroiz, Cabral and Sanchez (2020) [2]_. Astropop detects its control points befo
 calling Astroalign:
 
 
-.. code-block:: python
+.. code-block:: pycon
 
-    aligned = register_framedata_list(
-        frames, algorithm='asterism-matching', max_control_points=50,
-        detection_threshold=5, detection_function='segfind')
+    >>> aligned = register_framedata_list(
+    ...     frames, algorithm='asterism-matching', max_control_points=50,
+    ...     detection_threshold=5, detection_function='segfind')  # doctest: +SKIP
 
 ``max_control_points`` limits the number of bright sources used in matching.
 ``detection_threshold`` sets the detection threshold relative to the estimated

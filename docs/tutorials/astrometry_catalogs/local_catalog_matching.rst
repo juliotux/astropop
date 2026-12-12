@@ -155,11 +155,11 @@ steps; a WCS is required to convert image centroids into sky coordinates.
 
 Run from the extracted archive root:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from pathlib import Path
+    >>> from pathlib import Path  # doctest: +SKIP
 
-    data = Path('data')
+    >>> data = Path('data')  # doctest: +SKIP
 
 .. doctest::
     :hide:

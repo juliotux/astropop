@@ -57,41 +57,43 @@ Each frame is ``1024 × 1024`` (``uint16``) with the following key header cards:
 
 Fetch the archive, index it with
 :class:`~astropop.file_collection.FitsFileGroup`, and build the master zero and
-normalized polarimetric dome flat::
+normalized polarimetric dome flat:
 
-    from pathlib import Path
-    from zipfile import ZipFile
-    import numpy as np
-    from astropy import units as u
-    from astropy.utils.data import download_file
-    from astropop.file_collection import FitsFileGroup
-    from astropop.framedata import read_framedata
-    from astropop.image import imarith, imcombine
-    from astropop.image.processing import subtract_bias, flat_correct
+.. code-block:: pycon
 
-    url = 'https://sparc4-dev.github.io/astropop-data/downloads/sparc4-minidata-polarimetry.zip'
-    archive = download_file(url, cache=True)
+    >>> from pathlib import Path  # doctest: +SKIP
+    >>> from zipfile import ZipFile  # doctest: +SKIP
+    >>> import numpy as np  # doctest: +SKIP
+    >>> from astropy import units as u  # doctest: +SKIP
+    >>> from astropy.utils.data import download_file  # doctest: +SKIP
+    >>> from astropop.file_collection import FitsFileGroup  # doctest: +SKIP
+    >>> from astropop.framedata import read_framedata  # doctest: +SKIP
+    >>> from astropop.image import imarith, imcombine  # doctest: +SKIP
+    >>> from astropop.image.processing import subtract_bias, flat_correct  # doctest: +SKIP
 
-    workdir = Path('sparc4_data')
-    with ZipFile(archive) as zf:
-        zf.extractall(workdir)
+    >>> url = 'https://sparc4-dev.github.io/astropop-data/downloads/sparc4-minidata-polarimetry.zip'  # doctest: +SKIP
+    >>> archive = download_file(url, cache=True)  # doctest: +SKIP
 
-    root = (workdir / 'raw_images' / 'sparc4-minidata-polarimetry'
-            / 'sparc4acs1' / '20230604')
-    group = FitsFileGroup(location=str(root), ext=0)
+    >>> workdir = Path('sparc4_data')  # doctest: +SKIP
+    >>> with ZipFile(archive) as zf:
+    ...     zf.extractall(workdir)  # doctest: +SKIP
 
-    zero_files = group.filtered({'OBSTYPE': 'ZERO'}).files
-    dflat_files = group.filtered({'OBSTYPE': 'FLAT', 'INSTMODE': 'POLAR'}).files
-    l2_files = sorted(group.filtered({'OBSTYPE': 'OBJECT', 'WPSEL': 'L2'}).files)
-    l4_files = sorted(group.filtered({'OBSTYPE': 'OBJECT', 'WPSEL': 'L4'}).files)
+    >>> root = (workdir / 'raw_images' / 'sparc4-minidata-polarimetry'
+    ...         / 'sparc4acs1' / '20230604')  # doctest: +SKIP
+    >>> group = FitsFileGroup(location=str(root), ext=0)  # doctest: +SKIP
 
-    master_zero = imcombine([read_framedata(f, unit='adu') for f in zero_files],
-                            method='median', dtype='float32')
-    norm_flats = []
-    for f in dflat_files:
-        corr = subtract_bias(read_framedata(f, unit='adu'), master_zero)
-        norm_flats.append(imarith(corr, float(np.median(corr.data)) * u.adu, '/'))
-    master_dflat = imcombine(norm_flats, method='median', dtype='float32')
+    >>> zero_files = group.filtered({'OBSTYPE': 'ZERO'}).files  # doctest: +SKIP
+    >>> dflat_files = group.filtered({'OBSTYPE': 'FLAT', 'INSTMODE': 'POLAR'}).files  # doctest: +SKIP
+    >>> l2_files = sorted(group.filtered({'OBSTYPE': 'OBJECT', 'WPSEL': 'L2'}).files)  # doctest: +SKIP
+    >>> l4_files = sorted(group.filtered({'OBSTYPE': 'OBJECT', 'WPSEL': 'L4'}).files)  # doctest: +SKIP
+
+    >>> master_zero = imcombine([read_framedata(f, unit='adu') for f in zero_files],
+    ...                         method='median', dtype='float32')  # doctest: +SKIP
+    >>> norm_flats = []  # doctest: +SKIP
+    >>> for f in dflat_files:
+    ...     corr = subtract_bias(read_framedata(f, unit='adu'), master_zero)
+    ...     norm_flats.append(imarith(corr, float(np.median(corr.data)) * u.adu, '/'))  # doctest: +SKIP
+    >>> master_dflat = imcombine(norm_flats, method='median', dtype='float32')  # doctest: +SKIP
 
 2. Detect stars, classify beams and measure all pairs once
 ----------------------------------------------------------
@@ -104,49 +106,51 @@ classified pair in electrons. All downstream steps (WCS, photometric
 calibration, and polarimetry target selection) reuse these arrays directly.
 A five-sigma reference detection includes fainter field stars; reused beam
 assignments are removed so a detection cannot supply several physical pairs.
-The later tracking loop uses a higher threshold only for the bright target::
+The later tracking loop uses a higher threshold only for the bright target:
 
-    from astropop.photometry import background, daofind, aperture_photometry
-    from astropop.polarimetry import match_pairs, SLSDualBeamPolarimetry
+.. code-block:: pycon
 
-    gain = 3.37     # e-/ADU (header value; EMGAIN=2 is noted below)
-    exptime = 20.0  # seconds per exposure (from EXPTIME header)
+    >>> from astropop.photometry import background, daofind, aperture_photometry  # doctest: +SKIP
+    >>> from astropop.polarimetry import match_pairs, SLSDualBeamPolarimetry  # doctest: +SKIP
 
-    ref_frame = flat_correct(subtract_bias(read_framedata(l2_files[0], unit='adu'),
-                                           master_zero), master_dflat)
-    sky0, rms0 = background(ref_frame.data, box_size=64, filter_size=3, global_bkg=False)
-    det0 = daofind(ref_frame.data, threshold=5, background=sky0, noise=rms0, fwhm=4.0)
-    pairs0 = match_pairs(det0['x'], det0['y'], 9.6, 42.0, tolerance=3.0)
+    >>> gain = 3.37     # e-/ADU (header value; EMGAIN=2 is noted below)  # doctest: +SKIP
+    >>> exptime = 20.0  # seconds per exposure (from EXPTIME header)  # doctest: +SKIP
 
-    # Deeper detection includes faint stars; discard reused beam assignments.
-    use_count = np.bincount(np.concatenate([pairs0['o'], pairs0['e']]),
-                            minlength=len(det0))
-    pairs0 = pairs0[(use_count[pairs0['o']] == 1) & (use_count[pairs0['e']] == 1)]
+    >>> ref_frame = flat_correct(subtract_bias(read_framedata(l2_files[0], unit='adu'),
+    ...                                        master_zero), master_dflat)  # doctest: +SKIP
+    >>> sky0, rms0 = background(ref_frame.data, box_size=64, filter_size=3, global_bkg=False)  # doctest: +SKIP
+    >>> det0 = daofind(ref_frame.data, threshold=5, background=sky0, noise=rms0, fwhm=4.0)  # doctest: +SKIP
+    >>> pairs0 = match_pairs(det0['x'], det0['y'], 9.6, 42.0, tolerance=3.0)  # doctest: +SKIP
 
-    xo, yo = det0['x'][pairs0['o']], det0['y'][pairs0['o']]
-    xe, ye = det0['x'][pairs0['e']], det0['y'][pairs0['e']]
-    flux_o_det = det0['flux'][pairs0['o']]
+    >>> # Deeper detection includes faint stars; discard reused beam assignments.
+    >>> use_count = np.bincount(np.concatenate([pairs0['o'], pairs0['e']]),
+    ...                         minlength=len(det0))  # doctest: +SKIP
+    >>> pairs0 = pairs0[(use_count[pairs0['o']] == 1) & (use_count[pairs0['e']] == 1)]  # doctest: +SKIP
 
-    # Convert ADU to electrons before calling aperture_photometry with gain=1.0.
-    meas_o = aperture_photometry(ref_frame.data * gain, xo, yo,
-                                 r=10.0, r_ann=(16.0, 22.0), gain=1.0,
-                                 bkg_error=rms0 * gain,
-                                 mask=ref_frame.mask, pixel_flags=ref_frame.flags)
-    meas_e = aperture_photometry(ref_frame.data * gain, xe, ye,
-                                 r=10.0, r_ann=(16.0, 22.0), gain=1.0,
-                                 bkg_error=rms0 * gain,
-                                 mask=ref_frame.mask, pixel_flags=ref_frame.flags)
+    >>> xo, yo = det0['x'][pairs0['o']], det0['y'][pairs0['o']]  # doctest: +SKIP
+    >>> xe, ye = det0['x'][pairs0['e']], det0['y'][pairs0['e']]  # doctest: +SKIP
+    >>> flux_o_det = det0['flux'][pairs0['o']]  # doctest: +SKIP
 
-    total_flux = np.asarray(meas_o['flux'] + meas_e['flux'])
-    total_err = np.hypot(meas_o['flux_error'], meas_e['flux_error'])
-    pair_good = ((meas_o['flags'] == 0) & (meas_e['flags'] == 0)
-                 & np.isfinite(total_flux) & (total_flux > 0)
-                 & np.isfinite(total_err) & (total_err > 0))
-    best = int(np.argmax(total_flux))
+    >>> # Convert ADU to electrons before calling aperture_photometry with gain=1.0.
+    >>> meas_o = aperture_photometry(ref_frame.data * gain, xo, yo,
+    ...                              r=10.0, r_ann=(16.0, 22.0), gain=1.0,
+    ...                              bkg_error=rms0 * gain,
+    ...                              mask=ref_frame.mask, pixel_flags=ref_frame.flags)  # doctest: +SKIP
+    >>> meas_e = aperture_photometry(ref_frame.data * gain, xe, ye,
+    ...                              r=10.0, r_ann=(16.0, 22.0), gain=1.0,
+    ...                              bkg_error=rms0 * gain,
+    ...                              mask=ref_frame.mask, pixel_flags=ref_frame.flags)  # doctest: +SKIP
 
-    print(f'Classified pairs: {len(pairs0)}; unflagged: {pair_good.sum()}')
-    print(f'Hilt 781 ref beams: O=({xo[best]:.2f}, {yo[best]:.2f}), '
-          f'E=({xe[best]:.2f}, {ye[best]:.2f})')
+    >>> total_flux = np.asarray(meas_o['flux'] + meas_e['flux'])  # doctest: +SKIP
+    >>> total_err = np.hypot(meas_o['flux_error'], meas_e['flux_error'])  # doctest: +SKIP
+    >>> pair_good = ((meas_o['flags'] == 0) & (meas_e['flags'] == 0)
+    ...              & np.isfinite(total_flux) & (total_flux > 0)
+    ...              & np.isfinite(total_err) & (total_err > 0))  # doctest: +SKIP
+    >>> best = int(np.argmax(total_flux))  # doctest: +SKIP
+
+    >>> print(f'Classified pairs: {len(pairs0)}; unflagged: {pair_good.sum()}')  # doctest: +SKIP
+    >>> print(f'Hilt 781 ref beams: O=({xo[best]:.2f}, {yo[best]:.2f}), '
+    ...       f'E=({xe[best]:.2f}, {ye[best]:.2f})')  # doctest: +SKIP
 
 .. plot::
     :include-source: false
@@ -274,7 +278,7 @@ SPARC4 channel 1 covers ``~5.8 × 5.8 arcmin`` (``1024 × 1024`` at
 ``index-5200/LITE``. Check which HEALPix tile contains Hilt 781
 (``RA = 280.00°``, ``Dec = -12.40°``):
 
-.. code-block:: text
+.. code-block:: console
 
     $ get-healpix -N 2 -- 280.0042 -12.4017
     (RA, DEC) = (280.004, -12.4017) degrees
@@ -287,46 +291,46 @@ alone did not solve the field. Download the finer ``index-5201-28.fits``
 (about 194 MiB, ``2.8–4.0 arcmin`` quads) instead; this is the tile used for
 the 15-star solution recorded below:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    import shutil
-    from astropop.astrometry import solve_astrometry_xy
+    >>> import shutil  # doctest: +SKIP
+    >>> from astropop.astrometry import solve_astrometry_xy  # doctest: +SKIP
 
-    index_dir = Path('astrometry_indexes').resolve()
-    index_dir.mkdir(exist_ok=True)
-    index_url = (
-        'https://portal.nersc.gov/project/cosmo/temp/dstn/'
-        'index-5200/LITE/index-5201-28.fits'
-    )
-    cached_index = Path(download_file(index_url, cache=True))
-    index_path = index_dir / 'index-5201-28.fits'
-    if not index_path.exists():
-        shutil.copy2(cached_index, index_path)
+    >>> index_dir = Path('astrometry_indexes').resolve()  # doctest: +SKIP
+    >>> index_dir.mkdir(exist_ok=True)  # doctest: +SKIP
+    >>> index_url = (
+    ...     'https://portal.nersc.gov/project/cosmo/temp/dstn/'
+    ...     'index-5200/LITE/index-5201-28.fits'
+    ... )  # doctest: +SKIP
+    >>> cached_index = Path(download_file(index_url, cache=True))  # doctest: +SKIP
+    >>> index_path = index_dir / 'index-5201-28.fits'  # doctest: +SKIP
+    >>> if not index_path.exists():
+    ...     shutil.copy2(cached_index, index_path)  # doctest: +SKIP
 
-    # Sort the already-classified ordinary beam brightest-first in 1-based FITS pixels.
-    order = np.argsort(flux_o_det)[::-1]
-    height, width = ref_frame.shape
-    options = {
-        'ra': 280.0042,
-        'dec': -12.4017,
-        'radius': 0.5,
-        'scale-low': 0.28,
-        'scale-high': 0.42,
-        'scale-units': 'arcsecperpix',
-        'index-dir': str(index_dir),
-        'crpix-center': None,
-        'tweak-order': 2,  # Match the quadratic SIP fit recorded below.
-    }
-    solution = solve_astrometry_xy(xo[order] + 1.0, yo[order] + 1.0,
-                                   flux_o_det[order],
-                                   width=width, height=height,
-                                   image_header=ref_frame.header,
-                                   options=options, stdout_loglevel='INFO')
+    >>> # Sort the already-classified ordinary beam brightest-first in 1-based FITS pixels.
+    >>> order = np.argsort(flux_o_det)[::-1]  # doctest: +SKIP
+    >>> height, width = ref_frame.shape  # doctest: +SKIP
+    >>> options = {
+    ...     'ra': 280.0042,
+    ...     'dec': -12.4017,
+    ...     'radius': 0.5,
+    ...     'scale-low': 0.28,
+    ...     'scale-high': 0.42,
+    ...     'scale-units': 'arcsecperpix',
+    ...     'index-dir': str(index_dir),
+    ...     'crpix-center': None,
+    ...     'tweak-order': 2,  # Match the quadratic SIP fit recorded below.
+    ... }  # doctest: +SKIP
+    >>> solution = solve_astrometry_xy(xo[order] + 1.0, yo[order] + 1.0,
+    ...                                flux_o_det[order],
+    ...                                width=width, height=height,
+    ...                                image_header=ref_frame.header,
+    ...                                options=options, stdout_loglevel='INFO')  # doctest: +SKIP
 
-    ref_frame.wcs = solution.wcs
-    ref_frame.write(workdir / 'hilt781_ref_wcs.fits', overwrite=True)
-    print(f'Ordinary-beam stars passed: {len(xo)}; '
-          f'correspondences: {len(solution.correspondences)}')
+    >>> ref_frame.wcs = solution.wcs  # doctest: +SKIP
+    >>> ref_frame.write(workdir / 'hilt781_ref_wcs.fits', overwrite=True)  # doctest: +SKIP
+    >>> print(f'Ordinary-beam stars passed: {len(xo)}; '
+    ...       f'correspondences: {len(solution.correspondences)}')  # doctest: +SKIP
 
 See :doc:`../astrometry_catalogs/astrometry_net` for additional solver options.
 
@@ -446,65 +450,65 @@ the ordinary-beam WCS attached in Step 3, match all paired stars against
 APASS9 ``'g_'`` (note the trailing underscore in ``vizier.apass9``'s Sloan
 *g'* band name), fit the zero point, and calibrate every unflagged pair:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from datetime import datetime, timezone
-    from astropy.coordinates import SkyCoord
-    from astropop.catalogs import vizier
+    >>> from datetime import datetime, timezone  # doctest: +SKIP
+    >>> from astropy.coordinates import SkyCoord  # doctest: +SKIP
+    >>> from astropop.catalogs import vizier  # doctest: +SKIP
 
-    sky = ref_frame.wcs.pixel_to_world(xo, yo)
+    >>> sky = ref_frame.wcs.pixel_to_world(xo, yo)  # doctest: +SKIP
 
-    center = SkyCoord('18:40:01 -12:24:06', unit=('hourangle', 'deg'), frame='icrs')
-    catalog = vizier.apass9(center, '5 arcmin', band=['g_'], find_mirror=True)
+    >>> center = SkyCoord('18:40:01 -12:24:06', unit=('hourangle', 'deg'), frame='icrs')  # doctest: +SKIP
+    >>> catalog = vizier.apass9(center, '5 arcmin', band=['g_'], find_mirror=True)  # doctest: +SKIP
 
-    snapshot = catalog.table()
-    snapshot.meta.update({
-        'service': 'VizieR', 'catalog': 'APASS9', 'band': 'g_',
-        'retrieved_utc': datetime.now(timezone.utc).isoformat(),
-    })
-    snapshot.write('hilt781_apass9_g.ecsv', overwrite=True)
+    >>> snapshot = catalog.table()  # doctest: +SKIP
+    >>> snapshot.meta.update({
+    ...     'service': 'VizieR', 'catalog': 'APASS9', 'band': 'g_',
+    ...     'retrieved_utc': datetime.now(timezone.utc).isoformat(),
+    ... })  # doctest: +SKIP
+    >>> snapshot.write('hilt781_apass9_g.ecsv', overwrite=True)  # doctest: +SKIP
 
-    ref_coords = catalog.get_coordinates()
-    ref_g = catalog.magnitude('g_')
-    # Each pair must be the nearest detection to its nearest reference source.
-    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
-    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
-    match_radius = 2.0 * u.arcsec
-    matched = ((separation < match_radius)
-               & (reverse_index[reference_index] == np.arange(len(total_flux))))
-    reference_g = ref_g.nominal[reference_index]
-    reference_error = ref_g.uncertainty[reference_index]
+    >>> ref_coords = catalog.get_coordinates()  # doctest: +SKIP
+    >>> ref_g = catalog.magnitude('g_')  # doctest: +SKIP
+    >>> # Each pair must be the nearest detection to its nearest reference source.
+    >>> reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)  # doctest: +SKIP
+    >>> reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)  # doctest: +SKIP
+    >>> match_radius = 2.0 * u.arcsec  # doctest: +SKIP
+    >>> matched = ((separation < match_radius)
+    ...            & (reverse_index[reference_index] == np.arange(len(total_flux))))  # doctest: +SKIP
+    >>> reference_g = ref_g.nominal[reference_index]  # doctest: +SKIP
+    >>> reference_error = ref_g.uncertainty[reference_index]  # doctest: +SKIP
 
-    # Fit all valid, unflagged field-star matches, reserving the target pair.
-    usable = (matched & pair_good & (np.arange(len(total_flux)) != best)
-              & np.isfinite(reference_g)
-              & np.isfinite(reference_error) & (reference_error > 0))
-    m_inst_match = -2.5 * np.log10(total_flux[usable] / exptime)
-    m_inst_err_match = (2.5 / np.log(10) * total_err[usable] / total_flux[usable])
-    offsets = reference_g[usable] - m_inst_match
-    offset_err = np.hypot(reference_error[usable], m_inst_err_match)
-    weights = 1.0 / np.square(offset_err)
-    zp_g = np.sum(weights * offsets) / np.sum(weights)
-    zp_g_err = 1.0 / np.sqrt(np.sum(weights))
+    >>> # Fit all valid, unflagged field-star matches, reserving the target pair.
+    >>> usable = (matched & pair_good & (np.arange(len(total_flux)) != best)
+    ...           & np.isfinite(reference_g)
+    ...           & np.isfinite(reference_error) & (reference_error > 0))  # doctest: +SKIP
+    >>> m_inst_match = -2.5 * np.log10(total_flux[usable] / exptime)  # doctest: +SKIP
+    >>> m_inst_err_match = (2.5 / np.log(10) * total_err[usable] / total_flux[usable])  # doctest: +SKIP
+    >>> offsets = reference_g[usable] - m_inst_match  # doctest: +SKIP
+    >>> offset_err = np.hypot(reference_error[usable], m_inst_err_match)  # doctest: +SKIP
+    >>> weights = 1.0 / np.square(offset_err)  # doctest: +SKIP
+    >>> zp_g = np.sum(weights * offsets) / np.sum(weights)  # doctest: +SKIP
+    >>> zp_g_err = 1.0 / np.sqrt(np.sum(weights))  # doctest: +SKIP
 
-    print(f"Matched APASS9 g' standards: {usable.sum()}")
-    print(f'ZP_g = {zp_g:.3f} +/- {zp_g_err:.3f} mag')
-    print(f'RMS offset residual = {np.std(offsets - zp_g):.3f} mag')
+    >>> print(f"Matched APASS9 g' standards: {usable.sum()}")  # doctest: +SKIP
+    >>> print(f'ZP_g = {zp_g:.3f} +/- {zp_g_err:.3f} mag')  # doctest: +SKIP
+    >>> print(f'RMS offset residual = {np.std(offsets - zp_g):.3f} mag')  # doctest: +SKIP
 
-    # Apply ZP_g to all unflagged paired stars in the field.
-    m_inst_all = -2.5 * np.log10(total_flux[pair_good] / exptime)
-    m_inst_err_all = (2.5 / np.log(10)
-                      * total_err[pair_good] / total_flux[pair_good])
-    mag_g = m_inst_all + zp_g
-    mag_g_err = np.hypot(m_inst_err_all, zp_g_err)
-    sky_good = sky[pair_good]
+    >>> # Apply ZP_g to all unflagged paired stars in the field.
+    >>> m_inst_all = -2.5 * np.log10(total_flux[pair_good] / exptime)  # doctest: +SKIP
+    >>> m_inst_err_all = (2.5 / np.log(10)
+    ...                   * total_err[pair_good] / total_flux[pair_good])  # doctest: +SKIP
+    >>> mag_g = m_inst_all + zp_g  # doctest: +SKIP
+    >>> mag_g_err = np.hypot(m_inst_err_all, zp_g_err)  # doctest: +SKIP
+    >>> sky_good = sky[pair_good]  # doctest: +SKIP
 
-    print(f'\nCalibrated {pair_good.sum()} paired field stars:')
-    band_label = "g' (mag)"
-    print(f"{'ra (deg)':>10} {'dec (deg)':>10} {band_label:>8} {'err':>6}")
-    for idx in np.argsort(mag_g):
-        print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
-              f'{mag_g[idx]:8.3f} {mag_g_err[idx]:6.3f}')
+    >>> print(f'\nCalibrated {pair_good.sum()} paired field stars:')  # doctest: +SKIP
+    >>> band_label = "g' (mag)"  # doctest: +SKIP
+    >>> print(f"{'ra (deg)':>10} {'dec (deg)':>10} {band_label:>8} {'err':>6}")  # doctest: +SKIP
+    >>> for idx in np.argsort(mag_g):
+    ...     print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
+    ...           f'{mag_g[idx]:8.3f} {mag_g_err[idx]:6.3f}')  # doctest: +SKIP
 
 Remember that ``total_flux`` uses the raw header ``GAIN = 3.37``; any
 ``EMGAIN`` factor cancels out in differential polarimetry and relative
@@ -631,59 +635,61 @@ gain and color terms before accepting the calibration.
 
 Track the reference Hilt 781 beam positions (``xo[best]``, ``yo[best]``,
 ``xe[best]``, ``ye[best]``) across the remaining exposures in each sequence,
-and fit with :class:`~astropop.polarimetry.SLSDualBeamPolarimetry`::
+and fit with :class:`~astropop.polarimetry.SLSDualBeamPolarimetry`:
 
-    def measure_target_sequence(files, xo0, yo0, xe0, ye0, gain=3.37):
-        """Measure one classified Savart pair across a retarder sequence."""
-        psi, f_o, f_e, e_o, e_e = [], [], [], [], []
-        for f in files:
-            fr = flat_correct(subtract_bias(read_framedata(f, unit='adu'),
-                                            master_zero), master_dflat)
-            # Track small guiding drifts relative to the reference pair positions.
-            sky, rms = background(fr.data, box_size=64, filter_size=3, global_bkg=False)
-            det = daofind(fr.data, threshold=20, background=sky, noise=rms, fwhm=4.0)
-            io = int(np.argmin((det['x'] - xo0)**2 + (det['y'] - yo0)**2))
-            ie = int(np.argmin((det['x'] - xe0)**2 + (det['y'] - ye0)**2))
+.. code-block:: pycon
 
-            meas = aperture_photometry(fr.data * gain,
-                                       [det['x'][io], det['x'][ie]],
-                                       [det['y'][io], det['y'][ie]],
-                                       r=10.0, r_ann=(16.0, 22.0), gain=1.0,
-                                       bkg_error=rms * gain,
-                                       mask=fr.mask, pixel_flags=fr.flags)
-            psi.append((int(fr.meta['WPPOS']) - 1) * 22.5)
-            f_o.append(float(meas['flux'][0]))
-            f_e.append(float(meas['flux'][1]))
-            e_o.append(float(meas['flux_error'][0]))
-            e_e.append(float(meas['flux_error'][1]))
-        return map(np.array, (psi, f_o, f_e, e_o, e_e))
+    >>> def measure_target_sequence(files, xo0, yo0, xe0, ye0, gain=3.37):
+    ...     """Measure one classified Savart pair across a retarder sequence."""
+    ...     psi, f_o, f_e, e_o, e_e = [], [], [], [], []
+    ...     for f in files:
+    ...         fr = flat_correct(subtract_bias(read_framedata(f, unit='adu'),
+    ...                                         master_zero), master_dflat)
+    ...         # Track small guiding drifts relative to the reference pair positions.
+    ...         sky, rms = background(fr.data, box_size=64, filter_size=3, global_bkg=False)
+    ...         det = daofind(fr.data, threshold=20, background=sky, noise=rms, fwhm=4.0)
+    ...         io = int(np.argmin((det['x'] - xo0)**2 + (det['y'] - yo0)**2))
+    ...         ie = int(np.argmin((det['x'] - xe0)**2 + (det['y'] - ye0)**2))
+    ...
+    ...         meas = aperture_photometry(fr.data * gain,
+    ...                                    [det['x'][io], det['x'][ie]],
+    ...                                    [det['y'][io], det['y'][ie]],
+    ...                                    r=10.0, r_ann=(16.0, 22.0), gain=1.0,
+    ...                                    bkg_error=rms * gain,
+    ...                                    mask=fr.mask, pixel_flags=fr.flags)
+    ...         psi.append((int(fr.meta['WPPOS']) - 1) * 22.5)
+    ...         f_o.append(float(meas['flux'][0]))
+    ...         f_e.append(float(meas['flux'][1]))
+    ...         e_o.append(float(meas['flux_error'][0]))
+    ...         e_e.append(float(meas['flux_error'][1]))
+    ...     return map(np.array, (psi, f_o, f_e, e_o, e_e))  # doctest: +SKIP
 
-    # Half-wave (L2): solve simultaneously for k, q and u.
-    psi2, fo2, fe2, eo2, ee2 = measure_target_sequence(
-        l2_files, xo[best], yo[best], xe[best], ye[best], gain=gain)
-    res2 = SLSDualBeamPolarimetry('halfwave', compute_k=True, zero=0.0).compute(
-        psi2, fo2, fe2, eo2, ee2)
-    r2 = res2.zi.nominal - res2.model(psi2 * u.deg).nominal
+    >>> # Half-wave (L2): solve simultaneously for k, q and u.
+    >>> psi2, fo2, fe2, eo2, ee2 = measure_target_sequence(
+    ...     l2_files, xo[best], yo[best], xe[best], ye[best], gain=gain)  # doctest: +SKIP
+    >>> res2 = SLSDualBeamPolarimetry('halfwave', compute_k=True, zero=0.0).compute(
+    ...     psi2, fo2, fe2, eo2, ee2)  # doctest: +SKIP
+    >>> r2 = res2.zi.nominal - res2.model(psi2 * u.deg).nominal  # doctest: +SKIP
 
-    print(f'L2: k={res2.k:.4f}, q={res2.q.nominal:+.5f}+/-{res2.q.uncertainty:.5f}, '
-          f'u={res2.u.nominal:+.5f}+/-{res2.u.uncertainty:.5f}, '
-          f'P={100 * res2.p.nominal:.3f}+/-{100 * res2.p.uncertainty:.3f}%, '
-          f'theta={res2.theta.nominal:.2f}+/-{res2.theta.uncertainty:.2f} deg, '
-          f'RMS resid={np.sqrt(np.mean(r2**2)):.5f}')
+    >>> print(f'L2: k={res2.k:.4f}, q={res2.q.nominal:+.5f}+/-{res2.q.uncertainty:.5f}, '
+    ...       f'u={res2.u.nominal:+.5f}+/-{res2.u.uncertainty:.5f}, '
+    ...       f'P={100 * res2.p.nominal:.3f}+/-{100 * res2.p.uncertainty:.3f}%, '
+    ...       f'theta={res2.theta.nominal:.2f}+/-{res2.theta.uncertainty:.2f} deg, '
+    ...       f'RMS resid={np.sqrt(np.mean(r2**2)):.5f}')  # doctest: +SKIP
 
-    # Quarter-wave (L4): fit k iteratively with compute_k=True.
-    psi4, fo4, fe4, eo4, ee4 = measure_target_sequence(
-        l4_files, xo[best], yo[best], xe[best], ye[best], gain=gain)
-    res4 = SLSDualBeamPolarimetry('quarterwave', compute_k=True, zero=0.0).compute(
-        psi4, fo4, fe4, eo4, ee4)
-    r4 = res4.zi.nominal - res4.model(psi4 * u.deg).nominal
+    >>> # Quarter-wave (L4): fit k iteratively with compute_k=True.
+    >>> psi4, fo4, fe4, eo4, ee4 = measure_target_sequence(
+    ...     l4_files, xo[best], yo[best], xe[best], ye[best], gain=gain)  # doctest: +SKIP
+    >>> res4 = SLSDualBeamPolarimetry('quarterwave', compute_k=True, zero=0.0).compute(
+    ...     psi4, fo4, fe4, eo4, ee4)  # doctest: +SKIP
+    >>> r4 = res4.zi.nominal - res4.model(psi4 * u.deg).nominal  # doctest: +SKIP
 
-    print(f'L4: k={res4.k:.4f}, q={res4.q.nominal:+.5f}+/-{res4.q.uncertainty:.5f}, '
-          f'u={res4.u.nominal:+.5f}+/-{res4.u.uncertainty:.5f}, '
-          f'v={res4.v.nominal:+.5f}+/-{res4.v.uncertainty:.5f}, '
-          f'P={100 * res4.p.nominal:.3f}+/-{100 * res4.p.uncertainty:.3f}%, '
-          f'theta={res4.theta.nominal:.2f}+/-{res4.theta.uncertainty:.2f} deg, '
-          f'RMS resid={np.sqrt(np.mean(r4**2)):.5f}')
+    >>> print(f'L4: k={res4.k:.4f}, q={res4.q.nominal:+.5f}+/-{res4.q.uncertainty:.5f}, '
+    ...       f'u={res4.u.nominal:+.5f}+/-{res4.u.uncertainty:.5f}, '
+    ...       f'v={res4.v.nominal:+.5f}+/-{res4.v.uncertainty:.5f}, '
+    ...       f'P={100 * res4.p.nominal:.3f}+/-{100 * res4.p.uncertainty:.3f}%, '
+    ...       f'theta={res4.theta.nominal:.2f}+/-{res4.theta.uncertainty:.2f} deg, '
+    ...       f'RMS resid={np.sqrt(np.mean(r4**2)):.5f}')  # doctest: +SKIP
 
 Verified target ``L2`` beam photometry at
 ``O = (471.25, 543.61)``, ``E = (461.70, 501.78)`` and fitted Stokes parameters:

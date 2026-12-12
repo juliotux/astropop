@@ -35,15 +35,17 @@ The following changes apply after the ``0.9.4`` release:
   metadata of the target release when pinning older versions.
 
 For example, migrate an application-specific “skip arithmetic errors” setting
-to a process policy before any input is read::
+to a process policy before any input is read:
 
-    from astropop.config import AstropopConfig as conf
-    from astropop.framedata import read_framedata
+.. code-block:: pycon
 
-    conf.FRAMEDATA_DISABLE_UNCERTAINTY = True
+    >>> from astropop.config import AstropopConfig as conf  # doctest: +SKIP
+    >>> from astropop.framedata import read_framedata  # doctest: +SKIP
 
-    # Set the allocation policy before loading pixels and their optional arrays.
-    frame = read_framedata('science.fits')
+    >>> conf.FRAMEDATA_DISABLE_UNCERTAINTY = True  # doctest: +SKIP
+
+    >>> # Set the allocation policy before loading pixels and their optional arrays.
+    >>> frame = read_framedata('science.fits')  # doctest: +SKIP
 
 This static recipe requires your file and deliberately disables all FrameData
 image uncertainty calculation. If later stages require errors, use a consistent

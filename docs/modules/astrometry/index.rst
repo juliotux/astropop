@@ -78,10 +78,10 @@ include running the Linux build in WSL on Windows. Astropop requires
 ``solve-field`` version 0.95 or newer. Check the executable in the environment
 that will run Python:
 
-.. code-block:: bash
+.. code-block:: console
 
-    solve-field --version
-    solve-field --help
+    $ solve-field --version
+    $ solve-field --help
 
 The default executable is discovered on PATH when the module is imported.
 Restart the Python session after changing PATH, or pass an explicit executable
@@ -155,18 +155,18 @@ Use |AstrometrySolver| for repeated calls with shared defaults. Per-call
 options use ``None``. The following is an external-command recipe requiring
 your own calibrated FITS image and installed indexes:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.astrometry import AstrometrySolver
+    >>> from astropop.astrometry import AstrometrySolver  # doctest: +SKIP
 
-    solver = AstrometrySolver(defaults={'cpulimit': 60})
-    solution = solver.solve_field(
-        'reduced/science.fits',
-        options={'ra': 132.5, 'dec': 11.83, 'radius': 1.0,
-                 'scale-low': 0.4, 'scale-high': 0.6,
-                 'scale-units': 'arcsecperpix', 'crpix-center': None})
+    >>> solver = AstrometrySolver(defaults={'cpulimit': 60})  # doctest: +SKIP
+    >>> solution = solver.solve_field(
+    ...     'reduced/science.fits',
+    ...     options={'ra': 132.5, 'dec': 11.83, 'radius': 1.0,
+    ...              'scale-low': 0.4, 'scale-high': 0.6,
+    ...              'scale-units': 'arcsecperpix', 'crpix-center': None})  # doctest: +SKIP
 
-    print('Matched stars:', len(solution.correspondences))
+    >>> print('Matched stars:', len(solution.correspondences))  # doctest: +SKIP
 
 Decimal numbers supplied for ``'ra'``, ``'dec'``, and ``'radius'`` are
 interpreted in degrees. Pass ``'radius'`` as a ``float`` (not an ``int``), an
@@ -194,27 +194,27 @@ Capture output without embedding a long solver transcript in the application.
 The specialized unsolved-field exception subclasses ``CalledProcessError``, so
 catch it first:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from subprocess import CalledProcessError
-    from astropop.astrometry.astrometrynet import AstrometryNetUnsolvedField
+    >>> from subprocess import CalledProcessError  # doctest: +SKIP
+    >>> from astropop.astrometry.astrometrynet import AstrometryNetUnsolvedField  # doctest: +SKIP
 
-    stdout, stderr = [], []
-    try:
-        solver = AstrometrySolver(keep_files=True)
-        solution = solver.solve_field('reduced/science.fits',
-                                      options={'cpulimit': 60},
-                                      stdout=stdout, stderr=stderr)
-    except FileNotFoundError as error:
-        print('Check the executable and input path:', error)
-    except AstrometryNetUnsolvedField as error:
-        print('No solution:', error)
-        print('\n'.join(stdout[-10:] + stderr[-10:]))
-    except CalledProcessError as error:
-        print('Solver process failed with exit code:', error.returncode)
-        print('\n'.join(stderr[-10:]))
-    else:
-        print('Solved axes:', solution.wcs.world_axis_physical_types)
+    >>> stdout, stderr = [], []  # doctest: +SKIP
+    >>> try:
+    ...     solver = AstrometrySolver(keep_files=True)
+    ...     solution = solver.solve_field('reduced/science.fits',
+    ...                                   options={'cpulimit': 60},
+    ...                                   stdout=stdout, stderr=stderr)
+    ... except FileNotFoundError as error:
+    ...     print('Check the executable and input path:', error)
+    ... except AstrometryNetUnsolvedField as error:
+    ...     print('No solution:', error)
+    ...     print('\n'.join(stdout[-10:] + stderr[-10:]))
+    ... except CalledProcessError as error:
+    ...     print('Solver process failed with exit code:', error.returncode)
+    ...     print('\n'.join(stderr[-10:]))
+    ... else:
+    ...     print('Solved axes:', solution.wcs.world_axis_physical_types)  # doctest: +SKIP
 
 An unsupported option raises ``KeyError``; conflicting options or an unsupported
 solver version raise ``ValueError``. Correct these configuration errors before
@@ -246,45 +246,45 @@ These are external-solver recipes, requiring the executable, indexes and the
 specified local files; they are not offline doctests. Reuse one set of options
 so changing the input container does not change the intended sky search:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.astrometry import (solve_astrometry_image,
-                                    solve_astrometry_framedata,
-                                    solve_astrometry_hdu, solve_astrometry_xy)
-    from astropop.framedata import read_framedata
-    from astropy.io import fits
-    from astropy.table import Table
+    >>> from astropop.astrometry import (solve_astrometry_image,
+    ...                                 solve_astrometry_framedata,
+    ...                                 solve_astrometry_hdu, solve_astrometry_xy)  # doctest: +SKIP
+    >>> from astropop.framedata import read_framedata  # doctest: +SKIP
+    >>> from astropy.io import fits  # doctest: +SKIP
+    >>> from astropy.table import Table  # doctest: +SKIP
 
-    filename = 'reduced/science.fits'
-    options = {'ra': 132.5, 'dec': 11.83, 'radius': 1., 'cpulimit': 60}
+    >>> filename = 'reduced/science.fits'  # doctest: +SKIP
+    >>> options = {'ra': 132.5, 'dec': 11.83, 'radius': 1., 'cpulimit': 60}  # doctest: +SKIP
 
-    # Use a filename when the calibrated image is already on disk.
-    from_file = solve_astrometry_image(filename, options=options)
+    >>> # Use a filename when the calibrated image is already on disk.
+    >>> from_file = solve_astrometry_image(filename, options=options)  # doctest: +SKIP
 
-    print('File solution axes:', from_file.wcs.world_axis_physical_types)
+    >>> print('File solution axes:', from_file.wcs.world_axis_physical_types)  # doctest: +SKIP
 
-    # Use FrameData when the calibrated frame is already in memory.
+    >>> # Use FrameData when the calibrated frame is already in memory.
 
-    frame = read_framedata(filename)
-    from_frame = solve_astrometry_framedata(frame, options=options)
+    >>> frame = read_framedata(filename)  # doctest: +SKIP
+    >>> from_frame = solve_astrometry_framedata(frame, options=options)  # doctest: +SKIP
 
-    print('Frame solution axes:', from_frame.wcs.world_axis_physical_types)
+    >>> print('Frame solution axes:', from_frame.wcs.world_axis_physical_types)  # doctest: +SKIP
 
-    # Use an HDU when working directly with Astropy FITS containers.
+    >>> # Use an HDU when working directly with Astropy FITS containers.
 
-    with fits.open(filename) as hdus:
-        from_hdu = solve_astrometry_hdu(hdus[0], options=options)
+    >>> with fits.open(filename) as hdus:
+    ...     from_hdu = solve_astrometry_hdu(hdus[0], options=options)  # doctest: +SKIP
 
-    print('HDU solution axes:', from_hdu.wcs.world_axis_physical_types)
+    >>> print('HDU solution axes:', from_hdu.wcs.world_axis_physical_types)  # doctest: +SKIP
 
-    # Use a measured source list to bypass image-source extraction by the solver.
+    >>> # Use a measured source list to bypass image-source extraction by the solver.
 
-    sources = Table.read('reduced/photometry.ecsv')  # zero-based x,y and measured flux
-    from_sources = solve_astrometry_xy(
-        sources['x'] + 1, sources['y'] + 1, sources['flux'],
-        width=frame.shape[1], height=frame.shape[0], options=options)
+    >>> sources = Table.read('reduced/photometry.ecsv')  # zero-based x,y and measured flux  # doctest: +SKIP
+    >>> from_sources = solve_astrometry_xy(
+    ...     sources['x'] + 1, sources['y'] + 1, sources['flux'],
+    ...     width=frame.shape[1], height=frame.shape[0], options=options)  # doctest: +SKIP
 
-    print('Source-list matches:', len(from_sources.correspondences))
+    >>> print('Source-list matches:', len(from_sources.correspondences))  # doctest: +SKIP
 
 For a multi-extension image, load the intended science HDU rather than an
 empty primary HDU. The helper functions return the solution separately; they
@@ -383,11 +383,11 @@ without invoking a solver:
     Return a formatted string listing supported solve-field option names and
     descriptions. This inspects local metadata without invoking solve-field.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.astrometry.astrometrynet import get_options_help
+    >>> from astropop.astrometry.astrometrynet import get_options_help  # doctest: +SKIP
 
-    print(get_options_help())
+    >>> print(get_options_help())  # doctest: +SKIP
 
 The same help is available through
 `~astropop.astrometry.AstrometrySolver.print_options_help`. Configuration-file

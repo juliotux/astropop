@@ -474,16 +474,18 @@ outputs, validity masks, sample counts, promoted scratch buffers and libraries.
 The work-tile budget described above does not cap these allocations.
 
 Pass FITS paths instead of retaining a second list of caller-owned image arrays.
-Set optional-array configuration before loading frames::
+Set optional-array configuration before loading frames:
 
-    from astropop.config import AstropopConfig as conf
-    from astropop.image import imcombine
+.. code-block:: pycon
 
-    conf.FRAMEDATA_DISABLE_UNCERTAINTY = True  # before loading any frames
-    # Set this only if your reduction does not require FrameData masks/flags.
-    conf.FRAMEDATA_DISABLE_FLAGS = True
-    combined = imcombine(paths, method='median', dtype='float32',
-                         memory_limit=64 * 1024**2, use_disk_cache=True)
+    >>> from astropop.config import AstropopConfig as conf  # doctest: +SKIP
+    >>> from astropop.image import imcombine  # doctest: +SKIP
+
+    >>> conf.FRAMEDATA_DISABLE_UNCERTAINTY = True  # before loading any frames  # doctest: +SKIP
+    >>> # Set this only if your reduction does not require FrameData masks/flags.
+    >>> conf.FRAMEDATA_DISABLE_FLAGS = True  # doctest: +SKIP
+    >>> combined = imcombine(paths, method='median', dtype='float32',
+    ...                      memory_limit=64 * 1024**2, use_disk_cache=True)  # doctest: +SKIP
 
 This is a recipe with application-supplied ``paths``, not an executed benchmark.
 Disk caching uses the loading and cleanup behavior described above. Filesystem

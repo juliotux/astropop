@@ -17,9 +17,11 @@ photometry, astrometry/catalogs, polarimetry and diagnostics. Each index states
 its inputs, outputs, dependencies and execution requirements. The half-wave
 and quarter-wave tutorials are independent workflows and notebook companions.
 
-After building into a clean output directory, verify the canonical pages::
+After building into a clean output directory, verify the canonical pages:
 
-    python docs/development/check_docs.py --html docs/_build/html
+.. code-block:: console
+
+    $ python docs/development/check_docs.py --html docs/_build/html
 
 This requires built HTML for every authored page, rejects orphan source pages,
 and checks annotation-derived parameter types. The strict Sphinx build checks
@@ -73,23 +75,43 @@ Example execution policy
 -------------------------
 
 Generate the per-example inventory from the current sources rather than
-maintaining a second list of line numbers::
+maintaining a second list of line numbers:
 
-    python docs/development/check_docs.py --inventory
+.. code-block:: console
+
+    $ python docs/development/check_docs.py --inventory
 
 The inventory identifies pytest examples, stored console transcripts, plot
 execution, static recipes, and generated notebook companions. A function
-call appearing in a code block does not mean the build executes it. Literal
-``::`` blocks without prompts are application recipes; adapt their filenames
-and input variables before running them. Core tutorials state their dependencies
+call appearing in a code block does not mean the build executes it. Static
+Python recipes may need their filenames and input variables adapted before
+running them. Core tutorials state their dependencies
 and expected results and use local temporary data.
 
 * Run prompted examples with ``python -m pytest docs --remote-data=none``.
   This does not execute stored console transcripts or arbitrary code blocks.
-* Use standard ``code-block:: python`` directives for recipes and
-  ``code-block:: text`` for recorded console output. These blocks are not
-  executed during the build. Run plot directives by building Sphinx, using
-  seeded random generators.
+* Follow Astropy's `documentation conventions
+  <https://docs.astropy.org/en/stable/development/docguide.html>`_: use
+  ``>>>`` and ``...`` for Python sessions with expected output, including
+  API docstring examples. Preserve those outputs so pytest can check them.
+  Use ``code-block:: pycon`` for longer Python recipes too, keeping the same
+  prompts for every displayed Python statement. Use ``code-block:: console``
+  for shell sessions with ``$`` prompts
+  and output, and ``code-block:: text`` for output-only transcripts or file
+  layouts. Configuration examples specify their language, such as ``yaml``.
+  Do not leave script languages implicit with a bare ``::`` block.
+  Static recipes retain ``# doctest: +SKIP`` in source so adding prompts
+  does not turn file-dependent or online instructions into offline tests.
+  Sphinx strips these flags from the displayed and copied code.
+* Every rendered code block has the same copy button, supplied by
+  ``sphinx-copybutton`` as in Astropy. Python/shell prompts and session output
+  are omitted when copying commands, with indentation, comments and blank
+  lines retained. Output-only text blocks copy
+  their transcript. Do not copy a transcript into a Python interpreter.
+* These static blocks are not normally executed during the build. The two
+  real-data plot replays execute their explicit Python reduction recipes,
+  stopping before external WCS solvers and catalog queries. Run plot directives
+  by building Sphinx, using seeded random generators.
 * Use inline ``.. mermaid::`` diagrams for workflows, dependencies and storage
   ownership. Let Mermaid lay out nodes and arrows; do not draw these schemes
   with Matplotlib. Split large diagrams into readable stages and use captions
@@ -141,7 +163,8 @@ and expected results and use local temporary data.
 * Catalog help is rendered from bundled YAML configuration using
   ``catalog-help``; it does not construct a catalog or query a remote service.
 * External-tool and live-service recipes (such as Astrometry.net and online
-  catalog queries) are kept as static ``code-block:: python`` examples with
+  catalog queries) are kept as prompted ``code-block:: pycon`` recipes with
+  ``# doctest: +SKIP`` and
   explicit prerequisites because they require user-supplied images, index
   files, or network access and do not execute during documentation builds.
   Do not maintain a second numerical notebook copy alongside the RST sources;

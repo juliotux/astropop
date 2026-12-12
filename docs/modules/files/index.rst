@@ -62,15 +62,15 @@ Supply ``location`` to scan a directory recursively, or ``files`` for an explici
 list. The arguments are mutually exclusive. ``ext`` selects the header extension;
 an empty primary HDU can require ``ext=1`` or an extension name.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from pathlib import Path
-    from astropop.file_collection import FitsFileGroup, list_fits_files
+    >>> from pathlib import Path  # doctest: +SKIP
+    >>> from astropop.file_collection import FitsFileGroup, list_fits_files  # doctest: +SKIP
 
-    folder = Path('/path/to/data').resolve()
+    >>> folder = Path('/path/to/data').resolve()  # doctest: +SKIP
 
-    # Index the science extension rather than the empty primary HDU.
-    group = FitsFileGroup(location=folder, ext=1, database='headers.db')
+    >>> # Index the science extension rather than the empty primary HDU.
+    >>> group = FitsFileGroup(location=folder, ext=1, database='headers.db')  # doctest: +SKIP
 
 ``database`` defaults to an in-memory index. A path creates a persistent database
 or reopens an existing one; reopening does not automatically refresh headers.
@@ -84,13 +84,13 @@ its directory. For example, ``str(folder / 'BIAS*')`` matches paths beginning
 with that absolute prefix; ``'BIAS*'`` alone does not match absolute paths.
 To select basenames across subdirectories, build the list explicitly:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    bias_files = [name for name in list_fits_files(folder)
-                  if Path(name).name.startswith('BIAS')]
-    biases = FitsFileGroup(files=bias_files, ext=1)
+    >>> bias_files = [name for name in list_fits_files(folder)
+    ...               if Path(name).name.startswith('BIAS')]  # doctest: +SKIP
+    >>> biases = FitsFileGroup(files=bias_files, ext=1)  # doctest: +SKIP
 
-    print('Selected bias files:', len(biases))
+    >>> print('Selected bias files:', len(biases))  # doctest: +SKIP
 
 Files Summary and Header Keyword Values
 ---------------------------------------
@@ -101,11 +101,11 @@ databases and returns paths as supplied for in-memory databases. Persistent
 databases store paths relative to the database directory, so moving a database
 file without its observations breaks those paths.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    print('Indexed files:', len(group))
-    print('Columns:', group.summary.colnames)
-    print('Filters:', group.values('FILTER', unique=True))
+    >>> print('Indexed files:', len(group))  # doctest: +SKIP
+    >>> print('Columns:', group.summary.colnames)  # doctest: +SKIP
+    >>> print('Filters:', group.values('FILTER', unique=True))  # doctest: +SKIP
 
 ``values`` preserves file order unless ``unique=True`` is requested. Header
 columns are normalized in the summary; inspect ``summary.colnames`` before
@@ -203,16 +203,16 @@ entry (by path or integer row index) from the index without deleting the
 observation. Use resolved paths when updating a group to avoid ambiguity about
 relative filenames.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    new_file = folder / 'new_exposure.fits'
-    group.add_file(new_file)
+    >>> new_file = folder / 'new_exposure.fits'  # doctest: +SKIP
+    >>> group.add_file(new_file)  # doctest: +SKIP
 
-    print('Indexed after addition:', len(group))
+    >>> print('Indexed after addition:', len(group))  # doctest: +SKIP
 
-    group.remove_file(new_file)
+    >>> group.remove_file(new_file)  # doctest: +SKIP
 
-    print('Indexed after removal:', len(group))
+    >>> print('Indexed after removal:', len(group))  # doctest: +SKIP
 
 Adding a Custom Column
 ----------------------
@@ -220,11 +220,11 @@ Adding a Custom Column
 Store a per-file classification in the index with ``add_column``. Values must
 correspond to the current file order. The column is not written to FITS headers.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    group.add_column('reviewed', [False] * len(group))
+    >>> group.add_column('reviewed', [False] * len(group))  # doctest: +SKIP
 
-    print('Review state:', group.values('reviewed'))
+    >>> print('Review state:', group.values('reviewed'))  # doctest: +SKIP
 
 Filtering and Grouping Files
 ----------------------------
@@ -238,12 +238,12 @@ Filtering by Keyword Values
 ``filtered`` requires every supplied keyword/value criterion to match. Keyword
 lookup here is case-insensitive. Check the selection count before combining it.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    # Select matching header values before opening the pixel arrays.
-    red_science = group.filtered({'FILTER': 'R', 'IMAGETYP': 'LIGHT'})
+    >>> # Select matching header values before opening the pixel arrays.
+    >>> red_science = group.filtered({'FILTER': 'R', 'IMAGETYP': 'LIGHT'})  # doctest: +SKIP
 
-    print('R-band science exposures:', len(red_science))
+    >>> print('R-band science exposures:', len(red_science))  # doctest: +SKIP
 
 Grouping Files
 ^^^^^^^^^^^^^^
@@ -253,11 +253,11 @@ it requires exact summary-column names. ``values(keyword, unique=True)`` returns
 unique values for that keyword (computed via ``set``, so order is not
 guaranteed). For a lowercase ``filter`` column:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    for subset in group.group_by(['filter']):
-        print('Filter:', subset.values('FILTER', unique=True),
-              'frames:', len(subset))
+    >>> for subset in group.group_by(['filter']):
+    ...     print('Filter:', subset.values('FILTER', unique=True),
+    ...           'frames:', len(subset))  # doctest: +SKIP
 
 For calibration selection, group by detector, binning, readout mode and geometry
 as well as filter where appropriate. Those keyword names are instrument-specific;
@@ -269,13 +269,13 @@ Iterators
 The iterators load files on demand. Choose the data extension explicitly when
 iterating, even if you indexed another extension's header:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    import numpy as np
+    >>> import numpy as np  # doctest: +SKIP
 
-    # Iterate over frames instead of keeping every image array in a list.
-    for frame in red_science.framedata(ext=1):
-        print('Shape:', frame.shape, 'median:', float(np.median(frame.data)))
+    >>> # Iterate over frames instead of keeping every image array in a list.
+    >>> for frame in red_science.framedata(ext=1):
+    ...     print('Shape:', frame.shape, 'median:', float(np.median(frame.data)))  # doctest: +SKIP
 
 ``headers`` yields headers, ``data`` yields image arrays, and ``hdus`` yields
 image HDUs for the selected ``ext``. ``framedata`` delegates to

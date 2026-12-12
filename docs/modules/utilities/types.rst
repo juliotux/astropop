@@ -92,9 +92,5 @@ unit, copying and missing-value contracts.
 
 .. py:data:: astropop.file_collection._Extension
 
-    A FITS extension number or name, optionally paired with its version.
-
-.. literalinclude:: ../../../astropop/file_collection.py
-    :language: python
-    :start-at: _Extension =
-    :end-at: _Extension =
+    A FITS extension number or name, optionally paired with its version:
+    ``int | str | tuple[str, int]``.

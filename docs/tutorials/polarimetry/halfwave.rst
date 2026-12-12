@@ -20,11 +20,11 @@ pixel, with no random noise or detector defects. They represent already
 calibrated images; real observations need bias/flat correction, quality masks,
 and an instrumental polarization calibration before measurement.
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from pathlib import Path
+    >>> from pathlib import Path  # doctest: +SKIP
 
-    data = Path('data')
+    >>> data = Path('data')  # doctest: +SKIP
 
 .. doctest::
     :hide:

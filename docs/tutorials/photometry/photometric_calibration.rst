@@ -16,9 +16,9 @@ Run from the extracted bundle root when following the HTML examples::
 
     >>> from pathlib import Path
 
-.. code-block:: python
+.. code-block:: pycon
 
-    data = Path('data')
+    >>> data = Path('data')  # doctest: +SKIP
 
 .. doctest::
     :hide:

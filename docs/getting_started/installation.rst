@@ -24,33 +24,43 @@ Create an environment and install a release
 -------------------------------------------
 
 Choose a virtual environment or a conda environment. With Python's built-in
-virtual environments::
+virtual environments:
 
-    python -m venv .venv
+.. code-block:: console
+
+    $ python -m venv .venv
 
 Activate it with ``source .venv/bin/activate`` on Linux/macOS, or
 ``.venv\Scripts\Activate.ps1`` in Windows PowerShell. Alternatively, create and
-activate a conda environment::
+activate a conda environment:
 
-    conda create -n astropop -c conda-forge python=3.14 pip
+.. code-block:: console
 
-    conda activate astropop
+    $ conda create -n astropop -c conda-forge python=3.14 pip
 
-Install Astropop using that environment's interpreter::
+    $ conda activate astropop
 
-    python -m pip install astropop
+Install Astropop using that environment's interpreter:
 
-To include optional plotting support::
+.. code-block:: console
 
-    python -m pip install 'astropop[all]'
+    $ python -m pip install astropop
 
-For an editable checkout, install from the repository root::
+To include optional plotting support:
 
-    git clone https://github.com/sparc4-dev/astropop.git
+.. code-block:: console
 
-    cd astropop
+    $ python -m pip install 'astropop[all]'
 
-    python -m pip install -e '.[all,test,docs]'
+For an editable checkout, install from the repository root:
+
+.. code-block:: console
+
+    $ git clone https://github.com/sparc4-dev/astropop.git
+
+    $ cd astropop
+
+    $ python -m pip install -e '.[all,test,docs]'
 
 The ``test`` extra installs test helpers; ``docs`` installs documentation
 packages. Building this development documentation requires Python 3.12 or
@@ -73,26 +83,32 @@ Miniforge, ``conda-forge`` is already the default; ``mamba`` accepts the same
 commands as ``conda``.)
 
 Create the environment with the scientific dependencies and, optionally, the
-``astrometry`` package, which provides the ``solve-field`` program::
+``astrometry`` package, which provides the ``solve-field`` program:
 
-    conda create -n astropop -c conda-forge --strict-channel-priority \
+.. code-block:: console
+
+    $ conda create -n astropop -c conda-forge --strict-channel-priority \
         python=3.14 pip numpy scipy astropy photutils scikit-image \
         scikit-learn astroquery matplotlib astrometry
 
-    conda activate astropop
+    $ conda activate astropop
 
 Omit ``astrometry`` if you will not use the Astrometry.net solver; it can also
 be added later with ``conda install -c conda-forge astrometry``. Then install
 Astropop itself with pip inside the activated environment, so that conda
 supplies the compiled dependencies and pip only adds Astropop and the pure
-Python packages it needs::
+Python packages it needs:
 
-    python -m pip install astropop
+.. code-block:: console
+
+    $ python -m pip install astropop
 
 Check that the solver is visible to Astropop (it must be on the ``PATH`` of the
-activated environment)::
+activated environment):
 
-    solve-field --help
+.. code-block:: console
+
+    $ solve-field --help
 
 Conda installs the solver program but not the astrometric index files, which are
 large (up to many gigabytes for fine scales). Download the index series that
@@ -104,13 +120,15 @@ match your field of view from the `Astrometry.net data page
 Use the environment in Jupyter
 ------------------------------
 
-Install Jupyter and register a kernel from the activated environment::
+Install Jupyter and register a kernel from the activated environment:
 
-    python -m pip install jupyterlab ipykernel
+.. code-block:: console
 
-    python -m ipykernel install --user --name astropop --display-name "Python (astropop)"
+    $ python -m pip install jupyterlab ipykernel
 
-    jupyter lab
+    $ python -m ipykernel install --user --name astropop --display-name "Python (astropop)"
+
+    $ jupyter lab
 
 Select **Python (astropop)** in the notebook's kernel menu. After changing the
 installation, restart the kernel and rerun the notebook from the start. Check
@@ -147,11 +165,13 @@ Continue with :doc:`first_steps` to construct an image and inspect arithmetic.
 Running checks and building the documentation
 ---------------------------------------------
 
-From an editable checkout with the corresponding extras installed::
+From an editable checkout with the corresponding extras installed:
 
-    python -m pytest tests docs --remote-data=none
+.. code-block:: console
 
-    python -m sphinx -b html docs docs/_build/html
+    $ python -m pytest tests docs --remote-data=none
+
+    $ python -m sphinx -b html docs docs/_build/html
 
 The documentation build generates notebook downloads from the tutorial pages;
 it does not execute remote-query recipes. The ordinary test command

@@ -27,23 +27,23 @@ Name centers such as Sirius can involve name resolution as well as the catalog
 request. These live-query recipes are not executed by documentation builds;
 the returned rows depend on the service:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.catalogs import gaia
+    >>> from astropop.catalogs import gaia  # doctest: +SKIP
 
-    gaia_sources = gaia.gaiadr3('Sirius', radius='20 arcsec')
+    >>> gaia_sources = gaia.gaiadr3('Sirius', radius='20 arcsec')  # doctest: +SKIP
 
-    print('Sources:', len(gaia_sources))
-    print(gaia_sources.table()[:5])
+    >>> print('Sources:', len(gaia_sources))  # doctest: +SKIP
+    >>> print(gaia_sources.table()[:5])  # doctest: +SKIP
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
+    >>> from astropop.catalogs.gaia import GaiaDR3SourcesCatalog  # doctest: +SKIP
 
-    gaia_sources = GaiaDR3SourcesCatalog('Sirius', radius='20 arcsec')
+    >>> gaia_sources = GaiaDR3SourcesCatalog('Sirius', radius='20 arcsec')  # doctest: +SKIP
 
-    print('Sources:', len(gaia_sources))
-    print(gaia_sources.table()[:5])
+    >>> print('Sources:', len(gaia_sources))  # doctest: +SKIP
+    >>> print(gaia_sources.table()[:5])  # doctest: +SKIP
 
 Only DR3 is configured by this adapter. Results are requested with
 ``ROW_LIMIT = -1`` sorted by angular separation from the search center. All
@@ -70,13 +70,13 @@ not a fixed limit on row count, and the cut is applied regardless of which
 photometric bands are requested. For example, keep sources brighter than G=10
 in a sixty-arcsecond region around Sirius:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    # Apply the G-band limit in the query to reduce the returned source list.
-    gaia_sources = gaia.gaiadr3('Sirius', radius='60 arcsec', max_g_mag=10)
+    >>> # Apply the G-band limit in the query to reduce the returned source list.
+    >>> gaia_sources = gaia.gaiadr3('Sirius', radius='60 arcsec', max_g_mag=10)  # doctest: +SKIP
 
-    print('Sources:', len(gaia_sources))
-    print(gaia_sources.table()[:5])
+    >>> print('Sources:', len(gaia_sources))  # doctest: +SKIP
+    >>> print(gaia_sources.table()[:5])  # doctest: +SKIP
 
 Additional Catalog Properties
 -----------------------------
@@ -89,22 +89,22 @@ respectively. The arrays follow source order; unavailable measurements are
 .. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.parallax
     :noindex:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    parallax = gaia_sources.parallax()
+    >>> parallax = gaia_sources.parallax()  # doctest: +SKIP
 
-    print('Parallax:', parallax.nominal, parallax.unit)
-    print('Parallax errors:', parallax.uncertainty)
+    >>> print('Parallax:', parallax.nominal, parallax.unit)  # doctest: +SKIP
+    >>> print('Parallax errors:', parallax.uncertainty)  # doctest: +SKIP
 
 .. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.radial_velocity
     :noindex:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    velocity = gaia_sources.radial_velocity()
+    >>> velocity = gaia_sources.radial_velocity()  # doctest: +SKIP
 
-    print('Radial velocity:', velocity.nominal, velocity.unit)
-    print('Velocity errors:', velocity.uncertainty)
+    >>> print('Radial velocity:', velocity.nominal, velocity.unit)  # doctest: +SKIP
+    >>> print('Velocity errors:', velocity.uncertainty)  # doctest: +SKIP
 
 Additional DR3 identifiers and classification flags are exposed by dedicated
 methods:
@@ -119,24 +119,24 @@ fields and the DR3 documentation:
 .. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.phot_variable_flag
     :noindex:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    print('Variability indicator:', gaia_sources.phot_variable_flag())
-    print('Original values:', gaia_sources.query_table['VarFlag'])
+    >>> print('Variability indicator:', gaia_sources.phot_variable_flag())  # doctest: +SKIP
+    >>> print('Original values:', gaia_sources.query_table['VarFlag'])  # doctest: +SKIP
 
 .. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.non_single_star
     :noindex:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    print('Non-single-star field:', gaia_sources.non_single_star())
+    >>> print('Non-single-star field:', gaia_sources.non_single_star())  # doctest: +SKIP
 
 .. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.in_galaxy_candidates
     :noindex:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    print('Galaxy-candidate field:', gaia_sources.in_galaxy_candidates())
+    >>> print('Galaxy-candidate field:', gaia_sources.in_galaxy_candidates())  # doctest: +SKIP
 
 .. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.in_qso_candidates
     :noindex:

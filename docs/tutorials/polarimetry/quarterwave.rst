@@ -10,11 +10,11 @@ and retarder-zero calibration. It does not reuse the half-wave images or fit.
 
 Run from the extracted bundle root:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from pathlib import Path
+    >>> from pathlib import Path  # doctest: +SKIP
 
-    data = Path('data')
+    >>> data = Path('data')  # doctest: +SKIP
 
 .. doctest::
     :hide:

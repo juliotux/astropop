@@ -21,12 +21,20 @@ extensions = [
     'sphinx.ext.extlinks',
     'sphinx.ext.todo',
     'sphinx.ext.mathjax',
+    'sphinx_copybutton',
     'sphinxcontrib.mermaid',
     'sphinx_automodapi.automodapi',
     'numpydoc',
     'sphinx_autodoc_typehints',
     'matplotlib.sphinxext.plot_directive',
 ]
+
+# Follow Astropy's copy behavior; accept bare continuation prompts to preserve
+# blank lines inside multi-line statements as well as between statements.
+copybutton_prompt_text = r'>>> |\.\.\.(?: |$)|\$ |In \[\d*\]: | {2,5}\.\.\.: | {5,8}: '
+copybutton_prompt_is_regexp = True
+copybutton_copy_empty_lines = True
+copybutton_line_continuation_character = '\\'
 
 extlinks = {
     'doi': ('https://dx.doi.org/%s', 'doi: %s'),

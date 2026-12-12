@@ -21,13 +21,13 @@ The notebook setup locates ``data`` from the bundle. When copying examples from
 the HTML pages, run from the extracted bundle root so ``Path('data')`` resolves
 correctly. Keep uncertainties and flags enabled **before loading frames**:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.config import AstropopConfig
+    >>> from astropop.config import AstropopConfig  # doctest: +SKIP
 
-    # Enable these arrays before reading frames so the examples can propagate them.
-    AstropopConfig.FRAMEDATA_DISABLE_UNCERTAINTY = False
-    AstropopConfig.FRAMEDATA_DISABLE_FLAGS = False
+    >>> # Enable these arrays before reading frames so the examples can propagate them.
+    >>> AstropopConfig.FRAMEDATA_DISABLE_UNCERTAINTY = False  # doctest: +SKIP
+    >>> AstropopConfig.FRAMEDATA_DISABLE_FLAGS = False  # doctest: +SKIP
 
 The notebooks apply this policy in their setup cell. It is also needed for
 visible HTML examples; see :doc:`../modules/utilities/configuration` if you changed

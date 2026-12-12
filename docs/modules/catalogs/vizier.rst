@@ -12,15 +12,15 @@ catalog service [1]_ to the shared
 region, then inspect the returned identifiers, coordinates and bands. This
 recipe makes a live query; its result count depends on the service:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.catalogs import vizier
+    >>> from astropop.catalogs import vizier  # doctest: +SKIP
 
-    catalog = vizier.ucac4('M1', radius='2 arcmin', band=['B', 'V'])
+    >>> catalog = vizier.ucac4('M1', radius='2 arcmin', band=['B', 'V'])  # doctest: +SKIP
 
-    print('Sources:', len(catalog))
-    print('Bands:', catalog.filters)
-    print(catalog.table()[:5])
+    >>> print('Sources:', len(catalog))  # doctest: +SKIP
+    >>> print('Bands:', catalog.filters)  # doctest: +SKIP
+    >>> print(catalog.table()[:5])  # doctest: +SKIP
 
 Constructors accept ``center``, ``radius``, ``band``, and ``find_mirror``.
 ``band='all'`` selects all configured filters; ``band=None`` disables normalized
@@ -35,12 +35,12 @@ service selection, query provenance and failure handling.
 
 Inspect packaged descriptions without a query:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    print(vizier.list_vizier_catalogs())
+    >>> print(vizier.list_vizier_catalogs())  # doctest: +SKIP
 
-    # Read the packaged catalog description without querying the service.
-    print(vizier.ucac4.help())
+    >>> # Read the packaged catalog description without querying the service.
+    >>> print(vizier.ucac4.help())  # doctest: +SKIP
 
 The help below is generated from the same bundled YAML files. It describes the
 installed configuration, not a live verification of the remote schema.
@@ -158,16 +158,16 @@ identifier, requested columns, coordinates, magnitudes, epoch and source IDs:
 Instantiate the configured adapter with that file before the field arguments.
 This also makes a live query:
 
-.. code-block:: python
+.. code-block:: pycon
 
-    from astropop.catalogs.vizier import VizierSourcesCatalog
+    >>> from astropop.catalogs.vizier import VizierSourcesCatalog  # doctest: +SKIP
 
-    custom = VizierSourcesCatalog('ucac4_custom.yml', (83.633, 22.0145),
-                                  radius='2 arcmin', band=['B', 'V'])
+    >>> custom = VizierSourcesCatalog('ucac4_custom.yml', (83.633, 22.0145),
+    ...                               radius='2 arcmin', band=['B', 'V'])  # doctest: +SKIP
 
-    print('Configuration:', custom.name)
-    print('Sources:', len(custom))
-    print(custom.table()[:5])
+    >>> print('Configuration:', custom.name)  # doctest: +SKIP
+    >>> print('Sources:', len(custom))  # doctest: +SKIP
+    >>> print(custom.table()[:5])  # doctest: +SKIP
 
 Coordinate columns must carry angular units in the response. Proper motion is
 used only when both configured motion columns are present in the schema;

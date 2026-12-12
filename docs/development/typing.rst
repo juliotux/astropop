@@ -16,9 +16,11 @@ interpret inline annotations as physical units; those methods use complete
 PEP 484 function type comments instead. Keep imports used only for hints under
 TYPE_CHECKING when importing them at runtime would cause a cycle.
 
-Run the signature-presence check::
+Run the signature-presence check:
 
-    python scripts/check_type_annotations.py
+.. code-block:: console
+
+    $ python scripts/check_type_annotations.py
 
 It excludes generated version metadata and does not constitute a full static
 type-check pass. Review callers and return branches, run affected tests, and
