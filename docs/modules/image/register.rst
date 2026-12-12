@@ -26,9 +26,13 @@ and plus three in y from the reference (left and up with ``origin='lower'``):
 >>> from astropop.image.register import (compute_shift_list,
 ...                                     register_framedata_list)
 
->>> rng = np.random.default_rng(42)
+>>> y, x = np.indices((96, 128))
 >>> reference = np.zeros((96, 128))
->>> reference[32:60, 45:75] = rng.uniform(1, 10, (28, 30))
+
+>>> # Resolved Gaussian stars on a zero background isolate the shift convention.
+>>> stars = [(48, 36, 900), (65, 50, 1500), (80, 32, 700), (44, 65, 500)]
+>>> for sx, sy, peak in stars:
+...     reference += peak * np.exp(-((x - sx)**2 + (y - sy)**2) / (2 * 2.0**2))
 
 >>> # Array shifts are (dy, dx); registration reports positions as (dx, dy).
 >>> moving = np.roll(reference, (3, -4), axis=(0, 1))
@@ -47,37 +51,45 @@ Registered shape: (96, 128)
 
 .. plot::
     :include-source: false
-    :alt: Reference and displaced images, followed by the aligned-minus-reference residual image on a symmetric color scale.
-    :caption: The numerical example above, with the estimation window outlined in cyan. The reported shift is reference-to-moving; resampling with that transform brings the pixels back onto the reference grid. The residual should be inspected separately from the two stretched input displays.
+    :alt: Four Gaussian stars in a reference exposure, displaced by minus four pixels in x and plus three in y, restored by registration, and shown as an aligned-minus-reference residual map.
+    :caption: A noiseless synthetic stellar field isolates an integer translation. Cyan outlines the transform-estimation window. All three stellar images share an asinh stretch and ADU scale; the residual uses its own symmetric linear scale. This exact example explains the coordinate convention, rather than establishing registration accuracy for noisy observations.
 
     import matplotlib.pyplot as plt
     import numpy as np
+    from astropy.visualization import simple_norm
     from matplotlib.patches import Rectangle
     from astropop.framedata import FrameData
     from astropop.image.register import register_framedata_list
 
-    rng = np.random.default_rng(42)
+    y, x = np.indices((96, 128))
     reference = np.zeros((96, 128))
-    reference[32:60, 45:75] = rng.uniform(1, 10, (28, 30))
+    stars = [(48, 36, 900), (65, 50, 1500), (80, 32, 700), (44, 65, 500)]
+    for sx, sy, peak in stars:
+        reference += peak * np.exp(-((x - sx)**2 + (y - sy)**2) / (2 * 2.0**2))
+
+    # np.roll uses (dy, dx); all stars are well clear of the wrapped boundaries.
     moving = np.roll(reference, (3, -4), axis=(0, 1))
     window = (slice(20, 75), slice(30, 90))
-    aligned = register_framedata_list([FrameData(reference), FrameData(moving)],
-                                     window=window, cval=0)
+    aligned = register_framedata_list(
+        [FrameData(reference, unit='adu'), FrameData(moving, unit='adu')],
+        window=window, cval=0)
     residual = aligned[1].data - reference
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.1), layout='constrained')
-    for ax, pixels, title in zip(axes[:2], [reference, moving],
-                                 ['Reference', 'Moving: dx = −4, dy = +3']):
-        shown = ax.imshow(pixels, origin='lower', vmin=0, vmax=10, cmap='gray')
+    norm = simple_norm(reference, 'asinh', vmin=0, vmax=1500)
+    fig, axes = plt.subplots(2, 2, figsize=(10, 7), layout='constrained')
+
+    for ax, pixels, title in zip(axes.flat, [reference, moving, aligned[1].data],
+                                 ['Reference', 'Moving: dx = −4, dy = +3', 'Registered']):
+        shown = ax.imshow(pixels, origin='lower', norm=norm, cmap='gray')
         ax.add_patch(Rectangle((29.5, 19.5), 60, 55, fill=False, ec='cyan'))
         ax.set_title(title)
-    fig.colorbar(shown, ax=list(axes[:2]), label='Pixel value', shrink=0.8)
+        fig.colorbar(shown, ax=ax, label='Signal (ADU)', shrink=0.8)
 
-    # A fixed symmetric scale keeps a near-zero residual honest and readable.
-    shown = axes[2].imshow(residual, origin='lower', cmap='RdBu_r', vmin=-1, vmax=1)
-    fig.colorbar(shown, ax=axes[2], label='Aligned − reference', shrink=0.8)
-    axes[2].set_title(f'Aligned − reference\nmax |difference| = {np.max(np.abs(residual)):.3f}')
-    for ax in axes:
-        ax.set(xlabel='Column x (pixel)', ylabel='Row y (pixel)')
+    # Show the residual separately so stretching cannot conceal a mismatch.
+    shown = axes[1, 1].imshow(residual, origin='lower', cmap='RdBu_r', vmin=-1, vmax=1)
+    fig.colorbar(shown, ax=axes[1, 1], label='Aligned − reference (ADU)', shrink=0.8)
+    axes[1, 1].set_title(f'Aligned − reference; max |difference| = {np.max(np.abs(residual)):.3f}')
+    for ax in axes.flat:
+        ax.set(xlabel='x (pixel)', ylabel='y (pixel)')
 
 The returned list preserves input order, including the reference frame.
 ``inplace=False`` (the default) creates new frames and leaves the originals
