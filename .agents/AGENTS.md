@@ -27,3 +27,4 @@ Read the relevant skill when its workflow applies. Ordinary small edits do not r
 | [astropop-scientific-code](skills/astropop-scientific-code/SKILL.md) | Changing image reduction, FrameData, units, uncertainties, photometry, or polarimetry. |
 | [astropop-docs](skills/astropop-docs/SKILL.md) | Editing API docs, scientific examples, or fixing Sphinx builds. |
 | [astropop-typing](skills/astropop-typing/SKILL.md) | Adding or reviewing package type annotations without changing runtime contracts. |
+| [astropop-bugs](skills/astropop-bugs/SKILL.md) | Filing, updating, or closing open bug reports under `.agents/bugs/` (delete each file when fixed). |
