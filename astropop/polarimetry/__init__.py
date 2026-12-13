@@ -395,10 +395,13 @@ class StokesParameters:
     def theor_sigma(self) -> dict[str, _NumberArray]:
         """Expected Stokes uncertainties estimated from the total-flux SNR.
 
-        Assumes a complete retarder cycle with small polarization and fixed
-        ``k`` and ``zero``. Half-wave uses the exact ``sqrt(2) / SNR`` formula;
-        quarter-wave currently uses heuristic weights (0.396, 0.1464, 0.4571)
-        rather than exact orthogonal Fisher weights (3/8, 1/8, 1/2).
+        Assumes balanced sampling of a complete retarder cycle, equal
+        per-position precision, small polarization, fixed ``k`` near one and
+        fixed ``zero``. Under these assumptions the half-wave formula is
+        ``sqrt(2) / SNR``. The quarter-wave implementation uses constants
+        (0.396, 0.1464, 0.4571), which differ from the equal-weight, full-cycle
+        Fisher weights (3/8, 1/8, 1/2). Unequal angular coverage or precision
+        requires the full weighted design matrix for a theoretical error.
         """
         if self.flux is None:
             raise ValueError('The theoretical sigma is only available when '
@@ -755,7 +758,7 @@ class SLSDualBeamPolarimetry(_DualBeamPolarimetry):
     .. [4] Lima, I. J., Rodrigues, C. V., Ferreira Lopes, C. E., et al.
        (2021), "Search for Magnetic Accretion in SW Sextantis Systems", The
        Astronomical Journal, 161(5), 225,
-       :doi:`10.3847/1538-3881/abe713`, :bibcode:`2021AJ....161..225L`.
+       :doi:`10.3847/1538-3881/abeb16`, :bibcode:`2021AJ....161..225L`.
 
     Examples
     --------

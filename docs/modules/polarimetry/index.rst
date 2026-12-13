@@ -170,10 +170,11 @@ so an inaccurate offset mixes the inferred components. In addition, shifting
 :math:`\sin(2\psi)\cos(2\psi)` unchanged while flipping the sign of
 :math:`-V\sin(2\psi)`. Restricting ``zero_range`` to ``(0, 90)`` breaks that
 degeneracy only if the true offset lies in that interval; if the physical
-offset lies in ``[90, 180)`` degrees, the fit converges to ``zero - 90`` with
-the opposite sign of :math:`V`. Supply a measured zero whenever available, use
-a circularly polarized standard to check the beam-sign and sky-angle
-conventions, and recalibrate whenever the optical setup changes.
+offset lies in ``[90, 180)`` degrees, an equivalent solution is ``zero - 90``
+with the opposite sign of :math:`V`. This symmetry does not guarantee that a
+numerical fit will converge to that solution. Supply a measured zero whenever
+available, use a circularly polarized standard to check the beam-sign and
+sky-angle conventions, and recalibrate whenever the optical setup changes.
 
 Polarimetry Reduction in |astropop|
 -----------------------------------
@@ -372,10 +373,14 @@ Fit uncertainties and quality selection
 
 Beam uncertainties propagate to ``zi`` through |QFloat| arithmetic, which
 treats the numerator :math:`F_o - k F_e` and denominator :math:`F_o + k F_e`
-as uncorrelated. That approximation is accurate for small polarization
-(:math:`|Z_i| \ll 1`), where Poisson variance is :math:`\approx 1/(F_o+F_e)`,
-but overestimates :math:`\sigma_{Z_i}` at large :math:`|Z_i|` by
+as uncorrelated, although both contain the same measured fluxes. For
+independent Poisson beam counts with :math:`k=1`, exact first-order propagation
+gives :math:`\sigma_{Z_i}^2=(1-Z_i^2)/(F_o+F_e)`. The implemented approximation
+agrees at small polarization (:math:`|Z_i| \ll 1`), but overestimates
+:math:`\sigma_{Z_i}` by
 :math:`\sqrt{(1+Z_i^2)/(1-Z_i^2)}` relative to exact first-order propagation.
+This ratio does not apply generally to unequal beam normalization or arbitrary
+supplied flux errors; those cases depend on the two beams' variances.
 The fit uses propagated ``zi`` errors as relative weights only when **every**
 value is positive; if any is zero or NaN, the entire fit is unweighted. Supply
 finite fluxes and uncertainties and filter out unusable measurements before
@@ -451,10 +456,11 @@ stored on the result:
 
 Here ``SNR`` is the quadrature sum of the per-position total-flux SNRs,
 ``sqrt(sum((flux.nominal / flux.std_dev)**2))``. These estimates require
-meaningful flux uncertainties, assume a complete 22.5-degree cycle with
-:math:`|Z_i| \ll 1` and fixed :math:`k \approx 1` and ``zero``, and are
-separate from the residual-scaled fitted errors. For ``halfwave`` retarders,
-the exact least-squares relation is:
+meaningful flux uncertainties, balanced sampling of a complete 22.5-degree
+cycle, equal per-position precision, :math:`|Z_i| \ll 1`, and fixed
+:math:`k \approx 1` and ``zero``. They are separate from the residual-scaled
+fitted errors. Under these assumptions, the
+fixed-normalization ``halfwave`` least-squares relation is:
 
 .. math::
 
@@ -472,7 +478,7 @@ For ``quarterwave`` retarders, the current implementation computes:
   \end{aligned}
 
 Note that the quarter-wave weights ``0.396``, ``0.1464``, and ``0.4571`` are
-heuristic values rather than the exact orthogonal least-squares Fisher weights
+the implemented constants, rather than the equal-weight, full-cycle Fisher weights
 (:math:`3/8 = 0.375`, :math:`1/8 = 0.125`, and :math:`1/2 = 0.500`), so they
 underestimate the exact fixed-:math:`k` theoretical :math:`\sigma_Q` by 2.7%
 and :math:`\sigma_U` by 7.6%, and overestimate :math:`\sigma_V` by 4.6%. If
@@ -695,7 +701,7 @@ References
 
 .. [6] Lima, I. J., Rodrigues, C. V., Ferreira Lopes, C. E., et al. (2021),
    "Search for Magnetic Accretion in SW Sextantis Systems", The Astronomical
-   Journal, 161(5), 225, :doi:`10.3847/1538-3881/abe713`,
+   Journal, 161(5), 225, :doi:`10.3847/1538-3881/abeb16`,
    :bibcode:`2021AJ....161..225L`.
 
 .. [7] Montier, L., Plaszczynski, S., Levrier, F., et al. (2015),
