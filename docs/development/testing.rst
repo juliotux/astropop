@@ -78,6 +78,11 @@ from local rendering or reference errors, and inspect the complete build log.
 Notebook examples should not introduce implicit live catalog requests during
 builds. Generated API pages and build output are ignored by Git.
 
+Real-data figures can download observing archives through Astropy's cache and
+reduce them during a Sphinx build. Stored WCS headers and catalog snapshots
+avoid solver runs and live catalog queries; the build as a whole is therefore
+not fully offline on a machine without the observing archives cached.
+
 ``tox -e build_docs`` runs these checks on Python 3.14, including offline
 prompted examples, package docstrings, generated-notebook schema/syntax checks
 and canonical HTML pages.
