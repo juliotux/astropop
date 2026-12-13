@@ -63,6 +63,10 @@ todo_include_todos = True
 # The type-hint extension fills NumPyDoc parameter/return fields directly.
 # Disable Sphinx's separate injector to avoid a second parameter list.
 autodoc_typehints = 'none'
+# Astropy reads evaluate() annotations as physical units. Keep the PSF models'
+# static type comments out of runtime annotations so plots still evaluate after
+# autodoc has imported and inspected the models.
+autodoc_use_type_comments = False
 always_document_param_types = True
 typehints_document_rtype_none = False
 from annotation_names import format_alias
