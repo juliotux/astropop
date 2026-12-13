@@ -412,6 +412,44 @@ class StokesParameters:
             sigma = np.sqrt(2)/snr
             return {'q': sigma, 'u': sigma, 'p': sigma}
         if self.retarder == 'quarterwave':
+            # Historical coefficients: also printed in Mattiuci et al. (2024),
+            # Eq. (5). That paper reports their use, not their derivation [2].
+            # Commit f88657e (2023-02-01) introduces them without a derivation.
+            # Keep these values until the statistical contract is settled.
+            #
+            # Independent ideal-model comparison using the matrix method [1]:
+            # A_i = [cos(2*psi_i)**2, sin(2*psi_i)*cos(2*psi_i),
+            #        -sin(2*psi_i)].
+            # For uniform 22.5-degree sampling of complete cycles, the
+            # column-square means are <cos(2*psi)**4>=3/8,
+            # <sin(2*psi)**2*cos(2*psi)**2>=1/8, <sin(2*psi)**2>=1/2.
+            # Cross terms vanish; for N samples,
+            # A.T @ A / N = diag(3/8, 1/8, 1/2). For equal independent Gaussian
+            # errors sigma_z, Cov(q,u,v) = sigma_z**2 * inv(A.T @ A).
+            # With small polarization, independent Poisson beam counts and
+            # known k=1 and retarder zero, sigma_z**2 ~= 1/(Fo+Fe), so
+            # SNR**2 ~= N/sigma_z**2 and sigma_j = 1/(sqrt(weight_j)*SNR).
+            # These fractions are derived here, not universal values from [1].
+            # Relative to that restricted prediction, the historical sigma_q/u
+            # are 2.69%/7.60% smaller, and sigma_v is 4.59% larger.
+            #
+            # Unequal sampling/precision needs inv(A.T @ W @ A), if full rank.
+            # Near zero polarization, fitting beam imbalance adds a constant
+            # nuisance term: the q information becomes 3/8 - (1/2)**2 = 1/8,
+            # giving sigma_q = sqrt(8)/SNR in that linearized model.
+            # This is not a general covariance for iterative compute_k=True.
+            # This property ignores psi and fit-nuisance covariance.
+            # Its sigma_p below is also undefined at q=u=0 (division by p=0).
+            #
+            # [1] del Toro Iniesta, J. C. & Collados, M. (2000), "Optimum
+            # modulation and demodulation matrices for solar polarimetry",
+            # Applied Optics 39(10), 1637-1642. doi:10.1364/AO.39.001637.
+            # This reference provides the matrix/efficiency framework.
+            # [2] Mattiuci, A. C., Martioli, E., Rodrigues, C. V., Campagnolo,
+            # J. C. N., Schlindwein, W., Falkenberg, F. & Bernardes, D. (2024),
+            # "Polarimetric results of the SPARC4 commissioning", Boletim da
+            # Sociedade Astronomica Brasileira 35(1), 199-203, Eq. (5), p. 200.
+            # https://sab-astro.org.br/wp-content/uploads/2024/05/AnaMattiuci2.pdf
             sigma_q = 1/(np.sqrt(0.396)*snr)
             sigma_u = 1/(np.sqrt(0.1464)*snr)
             sigma_p = np.sqrt((self.q.nominal*sigma_q)**2 +
