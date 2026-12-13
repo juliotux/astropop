@@ -371,16 +371,7 @@ And with errors:
 Fit uncertainties and quality selection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Beam uncertainties propagate to ``zi`` through |QFloat| arithmetic, which
-treats the numerator :math:`F_o - k F_e` and denominator :math:`F_o + k F_e`
-as uncorrelated, although both contain the same measured fluxes. For
-independent Poisson beam counts with :math:`k=1`, exact first-order propagation
-gives :math:`\sigma_{Z_i}^2=(1-Z_i^2)/(F_o+F_e)`. The implemented approximation
-agrees at small polarization (:math:`|Z_i| \ll 1`), but overestimates
-:math:`\sigma_{Z_i}` by
-:math:`\sqrt{(1+Z_i^2)/(1-Z_i^2)}` relative to exact first-order propagation.
-This ratio does not apply generally to unequal beam normalization or arbitrary
-supplied flux errors; those cases depend on the two beams' variances.
+Beam uncertainties propagate to ``zi`` through |QFloat| arithmetic.
 The fit uses propagated ``zi`` errors as relative weights only when **every**
 value is positive; if any is zero or NaN, the entire fit is unweighted. Supply
 finite fluxes and uncertainties and filter out unusable measurements before
@@ -477,16 +468,6 @@ For ``quarterwave`` retarders, the current implementation computes:
   \sigma_P &= \frac{\sqrt{Q^2 \sigma_Q^2 + U^2 \sigma_U^2}}{P}
   \end{aligned}
 
-Note that the quarter-wave weights ``0.396``, ``0.1464``, and ``0.4571`` are
-the implemented constants, rather than the equal-weight, full-cycle Fisher weights
-(:math:`3/8 = 0.375`, :math:`1/8 = 0.125`, and :math:`1/2 = 0.500`), so they
-underestimate the exact fixed-:math:`k` theoretical :math:`\sigma_Q` by 2.7%
-and :math:`\sigma_U` by 7.6%, and overestimate :math:`\sigma_V` by 4.6%. If
-:math:`k` is also fitted from the data, absorbing the DC term :math:`Q/2`
-increases the true :math:`\sigma_Q` to :math:`2\sqrt{2}/\mathrm{SNR}`. In
-addition, :math:`\sigma_P` divides by :math:`P` and returns NaN when
-:math:`P = 0`.
-
 The `~astropop.polarimetry.StokesParameters.model` property returns a callable
 with the fitted parameters fixed. Its argument is the retarder position
 ``psi``; supply angular units when the stored zero angle carries units.
@@ -536,14 +517,11 @@ component errors::
     q=+0.000, u=+0.001: theta=45.0 +/- 57.2 deg
     q=-0.001, u=+0.000: theta=90.0 +/- 57.2 deg
 
-``theta.uncertainty`` uses the high-SNR isotropic approximation
+``theta.uncertainty`` uses the high-SNR approximation
 ``28.6 * p.uncertainty / p.nominal`` in degrees (approximating
 :math:`90^\circ / \pi \approx 28.65^\circ`). It is undefined at zero linear
-polarization, assumes :math:`\sigma_Q \approx \sigma_U` (so for quarter-wave
-measurements where :math:`\sigma_U \approx \sqrt{3}\,\sigma_Q`, it can under-
-or overestimate :math:`\sigma_\theta` by up to :math:`\sqrt{3}` depending on
-:math:`\theta`, even at high SNR), and should not be interpreted as a
-calibrated confidence interval at low signal-to-noise.
+polarization and should not be interpreted as a calibrated confidence interval
+at low signal-to-noise.
 The nonnegative ``p = hypot(q, u)`` also has positive noise bias; Astropop does
 not apply a debiasing estimator. For inference in that regime, use an
 appropriate polarization likelihood and interval method; see the statistical
