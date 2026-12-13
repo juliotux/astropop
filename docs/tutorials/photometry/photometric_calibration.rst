@@ -196,6 +196,12 @@ correlates calibrated magnitudes. Shared calibration errors, aperture correction
 passband/color terms and atmospheric extinction are not included. Do not add
 extra fitted terms unless the observations constrain them.
 
+.. note::
+
+   Astropop plans to provide more robust zero-point fitting algorithms—such as
+   outlier rejection, intrinsic-scatter modeling, and optional color terms—to
+   replace the simple inverse-variance weighted mean shown here.
+
 Save calibrated measurements and provenance
 --------------------------------------------
 

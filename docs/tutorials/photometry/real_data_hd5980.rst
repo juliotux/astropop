@@ -641,6 +641,12 @@ The weighted zero point and formal error band are provisional. Residuals use
 the same stars as the fit, not independent check stars; their large scatter
 still requires investigation of crowding, aperture corrections and standards.
 
+.. note::
+
+   Astropop plans to implement more robust zero-point fitting algorithms (for
+   example, outlier rejection, intrinsic-scatter estimation, and optional color
+   terms) to replace this simple weighted-mean estimator.
+
 .. plot::
     :context: close-figs
     :include-source: false

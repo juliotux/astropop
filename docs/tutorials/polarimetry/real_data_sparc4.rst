@@ -557,6 +557,12 @@ the meaning of ``EMGAIN`` and the effective gain for this detector mode. See
 :doc:`../photometry/real_data_hd5980` for check-star validation and
 color/extinction caveats.
 
+.. note::
+
+   Astropop plans to implement more robust zero-point fitting algorithms (for
+   example, outlier rejection, intrinsic-scatter estimation, and optional color
+   terms) to replace the simple weighted-mean estimator used here.
+
 
 Inspect the total-intensity zero point
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
