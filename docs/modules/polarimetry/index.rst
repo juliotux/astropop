@@ -705,7 +705,7 @@ References
    :bibcode:`2021AJ....161..225L`.
 
 .. [7] Montier, L., Plaszczynski, S., Levrier, F., et al. (2015),
-   "Polarization measurements analysis. II. Best estimators of polarization
+   "Polarization measurement analysis. II. Best estimators of polarization
    fraction and angle", Astronomy & Astrophysics, 574, A136,
    :doi:`10.1051/0004-6361/201424451`, :bibcode:`2015A&A...574A.136M`.
 
