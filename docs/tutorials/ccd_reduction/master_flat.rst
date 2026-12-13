@@ -83,11 +83,13 @@ reference product included in the download::
 Bias subtraction must precede normalization. The median level is appropriate
 for these star-free, smoothly illuminated flats. Inspect real flats for stars,
 vignetting, shutter structure, and changes in illumination before adopting the
-same estimator. Skipping per-frame normalization before ``method='median'``
-combination causes the median to pick only middle-brightness exposures and
-undermines outlier rejection (while with ``method='mean'`` it weights brighter
-flats more heavily). The normalized flat is dimensionless. The measured scalar
-levels are treated as exact in these divisions; their estimation uncertainty
+same estimator. Without per-frame normalization, illumination differences can
+dominate pixel-to-pixel comparisons between exposures: a median tends to select
+the middle illumination levels, while a mean gives brighter exposures more
+influence on the estimated response. Normalization puts the exposures on a
+common scale for combination and any rejection. The normalized flat is
+dimensionless. The measured scalar levels are treated as exact in these
+divisions; their estimation uncertainty
 and the correlations introduced by normalization are not modeled.
 
 Inspect normalization in a strip crossing the dust shadow

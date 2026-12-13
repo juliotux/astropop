@@ -168,7 +168,7 @@ Convert the combined image from ADU to **electrons** using ``gain = 1.5 e-/ADU``
 *before* calling :func:`~astropop.photometry.aperture_photometry`, then pass
 ``gain=1.0``. Because ``aperture_photometry`` divides the input array by
 ``gain`` without multiplying returned fluxes back up, converting first ensures
-both fluxes and Poisson errors are on the true electron scale:
+the returned fluxes use the header's electron-equivalent scale:
 
 .. code-block:: pycon
 
@@ -320,13 +320,23 @@ not a replacement for the aperture flux or a correction for neighboring stars.
     ax.set_ylim(0, max(np.max(cutout[selected]), profile(0)) * 1.15)
     ax.legend(fontsize='x-small')
 
-Inspect flagged sources (near frame edges or overlapping apertures) and
-verify that this crowded SMC/HD 5980 field does not place neighbor stars inside
-a target's ``10–15 px`` sky annulus before publishing absolute magnitudes.
+Inspect flagged sources near image edges or masked pixels, and check aperture
+overlap and neighbors explicitly: the routine does not automatically flag
+neighbor contamination. Verify that this crowded SMC/HD 5980 field does not
+place neighbor stars inside a target's ``10–15 px`` sky annulus before
+publishing absolute magnitudes.
 The profile retains the sky pedestal and shows stellar wings extending into
 that annulus. Its dashed level is the local estimator, not an independently
 known sky value; contamination can bias both the subtracted sky and aperture
 flux. Use this diagnostic to revisit the radii and aperture corrections.
+
+Converting to electrons fixes the numerical scale, not the full uncertainty
+model. This median stack includes resampled exposures and excludes masked
+edge samples; ``aperture_photometry`` applies a single-image Poisson term
+rather than a median-stack noise model. Its pre-annulus error calculation also counts sky
+photons already represented in ``rms_e``. Master-calibration errors, covariance
+and any detector-mode gain correction remain separate. Treat the displayed
+errors as formal wrapper outputs, not validated absolute flux uncertainties.
 
 Solve the WCS with Astrometry.net
 ----------------------------------
@@ -614,9 +624,10 @@ The plot matches the entire SNR-3 detected field to the recorded WCS and a
 :download:`Gaia DR3 GSPC V snapshot <../../_static/hd5980_gaia_dr3_v.ecsv>`.
 It contains 895 sources in the 5 arcmin cone. Builds load this recording
 without querying Gaia. Reference positions are at J2016.0; the 1 arcsec
-reciprocal matching tolerance is adequate for this SMC example, but nearby
-high-proper-motion stars require epoch propagation. Validated-range flag 1 and
-finite positive flux errors are required for the fit, as in the recipe above.
+reciprocal matching tolerance is used for this SMC field; it does not guarantee
+the identity of crowded counterparts or cover high-proper-motion foreground
+stars. Those require epoch propagation and inspection. Validated-range flag 1
+and finite positive flux errors are required for the fit, as in the recipe above.
 
 The field map shows every detection, highlights all measurable V-band matches,
 and marks the target. The two magnitude panels show **all** matches with a

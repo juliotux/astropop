@@ -136,6 +136,7 @@ indexing and adding custom columns do not calibrate or rewrite the files.
 
     Persist the SQLite index to disk (``database='headers.db'``) when working
     with hundreds or thousands of exposures so repeated scripts do not re-read
-    FITS headers. Call ``headers()`` when you only need metadata and ``data()``
-    when you only need raw arrays, reserving ``framedata()`` for steps that
-    require units, uncertainties, or pixel flags.
+    FITS headers. Use ``summary`` or ``values()`` for metadata already in the
+    index. ``headers()`` opens the files again when their full current headers
+    are needed; ``data()`` reads arrays, while ``framedata()`` adds units,
+    uncertainties and mask handling.

@@ -186,13 +186,15 @@ measurement noise and interpolation.
 
 .. tip:: **Memory and speed when registering and stacking large runs**
 
-    Keeping both ``calibrated`` and ``aligned`` lists in memory doubles peak
-    RAM. When you already saved the calibrated exposures to disk and no longer
-    need the unaligned copies in memory, pass ``inplace=True`` to
+    Keeping both ``calibrated`` and ``aligned`` retains two sets of frame
+    arrays, in addition to any processing workspace. When you already saved
+    the calibrated exposures to disk and no longer need the unaligned copies
+    in memory, pass ``inplace=True`` to
     ``register_framedata_list`` so images are updated in place. Choosing a
-    compact ``window`` around well-exposed stars speeds up shift estimation as
-    well as avoiding edge artifacts. Before combining a large stack, write the
-    aligned exposures to disk, release the list, and pass the file paths to
+    compact ``window`` around well-exposed stars reduces the pixels used for
+    shift estimation and excludes edge artifacts from that estimate. Before
+    combining a large stack, write the aligned exposures to disk, release the
+    list, and pass the file paths to
     ``imcombine(..., dtype='float32', memory_limit=..., use_disk_cache=True)``.
     See :ref:`imcombine-memory-planning` for details.
 

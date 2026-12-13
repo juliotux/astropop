@@ -11,7 +11,7 @@ frames.
 This guide runs each step **once** in order:
 
 1. Download the archive and build master zero and dome-flat calibrations.
-2. Detect all stars on a reference frame, classify the Savart ordinary/extraordinary
+2. Detect candidate stars on a reference frame, classify the Savart ordinary/extraordinary
    beams, and measure **all** paired field stars.
 3. Solve the WCS from the already-classified **ordinary beam** using a single
    Astrometry.net ``index-5201`` tile.
@@ -28,7 +28,7 @@ This guide runs each step **once** in order:
     uses the same cache.
 
     The WCS solver and online catalog queries remain manual; these parts
-    are not run by the documentation build or offline doctests. The new sky
+    are not run by the documentation build or offline doctests. The sky
     and zero-point diagnostics reuse a recorded WCS and a local catalog snapshot.
 
 The archive labels the object **Hilt 652**, but its pointing and the fitted
@@ -471,7 +471,9 @@ validation before using it for precision astrometry.
 4. Calibrate total-intensity photometry of all field stars
 ----------------------------------------------------------
 
-Summing ``F_o + F_e`` removes the retarder modulation. Using the arrays
+For equal beam responses, summing ``F_o + F_e`` removes the ideal retarder
+modulation. Unequal responses can leave a polarization-dependent term, so the
+raw sum here is a provisional intensity measurement. Using the arrays
 already measured in Step 2 (``total_flux``, ``total_err``, ``pair_good``) and
 the ordinary-beam WCS attached in Step 3, match all paired stars against
 Pan-STARRS1 DR2 g-band mean PSF photometry [2]_, fit the zero point, and
@@ -545,9 +547,12 @@ snapshot allow a later g-r color diagnostic without another catalog query.
     ...     print(f'{sky_good[idx].ra.deg:10.5f} {sky_good[idx].dec.deg:10.5f} '
     ...           f'{mag_g[idx]:8.3f} {mag_g_err[idx]:6.3f}')  # doctest: +SKIP
 
-Remember that ``total_flux`` uses the raw header ``GAIN = 3.37``; any
-``EMGAIN`` factor cancels out in differential polarimetry and relative
-photometry, but shifts the absolute zero point by a constant offset. See
+``total_flux`` uses the raw header ``GAIN = 3.37``. A common constant gain
+factor cancels in a beam ratio or normalized light curve and shifts a
+photometric zero point by a constant. That cancellation does not validate the
+photon-noise model: electron multiplication can change the noise statistics,
+and unequal or changing beam responses require their own calibration. Verify
+the meaning of ``EMGAIN`` and the effective gain for this detector mode. See
 :doc:`../photometry/photometric_calibration` and
 :doc:`../photometry/real_data_hd5980` for check-star validation and
 color/extinction caveats.
@@ -564,7 +569,7 @@ SNR-3 detection also finds more pairs than the bright-source sample originally
 used for the WCS fit. The detector image is unchanged, so the recorded WCS can
 still be used without solving astrometry again.
 
-A 1 arcsec tolerance and reciprocal nearest neighbors associate the accurate
+A 1 arcsec tolerance and reciprocal nearest neighbors associate the reference
 PS1 positions with the beam centroids. The brightest valid beam pairs are
 assigned first so faint nearby peaks cannot remove a genuine brighter pair.
 Review the field map for spurious low-SNR pairs, chance associations and blends.
@@ -585,7 +590,7 @@ gain and color terms before accepting the calibration.
 .. plot::
     :context: close-figs
     :include-source: false
-    :alt: Complete detected field with catalog-matched stars marked, all measurable g'-band zero-point offsets, and calibrated-minus-catalog residuals. Fit stars and excluded matches have different symbols.
+    :alt: Complete classified-pair field with catalog-matched stars marked, all measurable PS1 g zero-point offsets, and calibrated-minus-catalog residuals. Fit stars and excluded matches have different symbols.
     :caption: Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. The reference query uses 0 < PS1 g < 19; no isolation or residual-clipping cut is used.
 
     from pathlib import Path
@@ -795,7 +800,7 @@ Verified target ``L2`` beam photometry at
 .. plot::
     :include-source: false
     :alt: Hilt 781 quarter-wave modulation curve and residuals across 16 retarder angles with iterative beam-normalization fitting.
-    :caption: Quarter-wave (``L4``) modulation fit using iterative ``k`` estimation (``compute_k=True`` -> ``k = 0.9803``). The RMS residual drops to ``0.00094``, recovering ``P = 4.554 ± 0.063%`` and ``v = +0.00009 ± 0.00037`` (consistent with zero circular polarization for Hilt 781).
+    :caption: Quarter-wave (``L4``) modulation fit using iterative ``k`` estimation (``compute_k=True``, fitted ``k = 0.9803``). The RMS residual is ``0.00094``, with ``P = 4.554 ± 0.063%`` and ``v = +0.00009 ± 0.00037``. The fitted circular component is compatible with zero under this measurement model; it is not an independent calibration of the instrument's circular-polarization response.
 
     import numpy as np
     from astropy import units as u

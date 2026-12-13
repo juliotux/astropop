@@ -48,19 +48,20 @@ footprint rather than only its center pixel:
     >>> print(catalog.table()[:5])  # doctest: +SKIP
 
 Inspect the returned row count and columns before accessing a row. Keep
-timeout or service errors visible rather than silently swallowing them; note
-also that ``VizierSourcesCatalog`` and ``GaiaDR3SourcesCatalog`` currently
-raise ``RuntimeError`` when a query cone returns no matching tables or rows,
-so callers cannot rely on ``len(catalog) == 0`` for an empty cone without
-catching that exception and checking the search region. The shared ``table()``
-contains normalized IDs, coordinates, and magnitudes, while ``query_table``
+timeout or service errors visible rather than silently swallowing them.
+``VizierSourcesCatalog`` and ``GaiaDR3SourcesCatalog`` raise ``RuntimeError``
+when VizieR returns an empty table list. If a table is returned with zero rows,
+the adapter can instead construct an empty catalog; inspect its length before
+indexing. Do not classify every ``RuntimeError`` as an empty scientific result.
+The shared ``table()`` contains normalized IDs, coordinates, and magnitudes,
+while ``query_table``
 retains service-specific auxiliary columns. Check survey quality, missing
 photometry, and completeness before choosing standards.
 
 Save the query and its provenance
 ---------------------------------
 
-Save the normalized table for local work and retain the original response for
+Save the normalized table for local work and retain the adapter's query table for
 quality/provenance information. Reading the normalized table alone does not
 restore the catalog's full coordinate epoch or proper-motion model.
 
