@@ -35,31 +35,46 @@ def _normalize_tap_result(query: _Table, filters: _t.Sequence[str]) -> _Table:
     Keep filter names case-sensitive and preserve masked photometry as NaN.
     Coordinates from TAP remain in degrees.
     """
-    _, indices = np.unique(query['main_id'], return_index=True)
-    indices.sort()
-    result = query[indices].copy()
+    source_rows: dict[object, int] = {}
+    first_indices: list[int] = []
+    for idx, source in enumerate(query['main_id']):
+        if source not in source_rows:
+            source_rows[source] = len(first_indices)
+            first_indices.append(idx)
+
+    result = query[first_indices].copy()
     for key in ('main_id', 'ra', 'dec', 'pmra', 'pmdec', 'coo_bibcode'):
         result.rename_column(key, key.upper())
+
+    if not filters:
+        return result
+
+    n_sources = len(result)
+    values = {band: np.full(n_sources, np.nan) for band in filters}
+    errors = {band: np.full(n_sources, np.nan) for band in filters}
+    bibcodes = {band: [''] * n_sources for band in filters}
+    seen_band = {band: [False] * n_sources for band in filters}
+
+    filter_set = set(filters)
+    for row in query:
+        band = row['flux.filter']
+        if band not in filter_set:
+            continue
+        row_idx = source_rows[row['main_id']]
+        if seen_band[band][row_idx]:
+            continue
+        seen_band[band][row_idx] = True
+        if not np.ma.is_masked(row['flux']):
+            values[band][row_idx] = row['flux']
+        if not np.ma.is_masked(row['flux_err']):
+            errors[band][row_idx] = row['flux_err']
+        if not np.ma.is_masked(row['flux.bibcode']):
+            bibcodes[band][row_idx] = string_fix(row['flux.bibcode'])
+
     for band in filters:
-        values = np.full(len(result), np.nan)
-        errors = np.full(len(result), np.nan)
-        bibcodes = []
-        for i, source in enumerate(result['MAIN_ID']):
-            selected = query[(query['main_id'] == source)
-                             & (query['flux.filter'] == band)]
-            bibcode = ''
-            if len(selected):
-                row = selected[0]
-                if not np.ma.is_masked(row['flux']):
-                    values[i] = row['flux']
-                if not np.ma.is_masked(row['flux_err']):
-                    errors[i] = row['flux_err']
-                if not np.ma.is_masked(row['flux.bibcode']):
-                    bibcode = string_fix(row['flux.bibcode'])
-            bibcodes.append(bibcode)
-        result[f'FLUX_{band}'] = values
-        result[f'FLUX_ERROR_{band}'] = errors
-        result[f'FLUX_BIBCODE_{band}'] = bibcodes
+        result[f'FLUX_{band}'] = values[band]
+        result[f'FLUX_ERROR_{band}'] = errors[band]
+        result[f'FLUX_BIBCODE_{band}'] = bibcodes[band]
     return result
 
 

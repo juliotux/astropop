@@ -585,6 +585,25 @@ class Test_SimbadTAP:
         assert list(result['MAIN_ID']) == ['star']
         assert 'FLUX_V' not in result.colnames
 
+    def test_tap_duplicate_band_keeps_first_row_and_skips_unrequested(self):
+        query = Table({
+            'main_id': ['b', 'b', 'b', 'a'],
+            'ra': [10., 10., 10., 20.],
+            'dec': [-1., -1., -1., -2.],
+            'pmra': [1., 1., 1., 2.],
+            'pmdec': [3., 3., 3., 4.],
+            'coo_bibcode': ['cb', 'cb', 'cb', 'ca'],
+            'flux.filter': ['V', 'V', 'I', 'V'],
+            'flux': [11.0, 99.0, 10.5, 12.0],
+            'flux_err': [0.05, 0.5, 0.04, 0.06],
+            'flux.bibcode': ['first', 'second', 'iband', 'abib'],
+        })
+        result = _normalize_tap_result(query, ['V'])
+        assert list(result['MAIN_ID']) == ['b', 'a']
+        np.testing.assert_allclose(result['FLUX_V'], [11.0, 12.0])
+        assert list(result['FLUX_BIBCODE_V']) == ['first', 'abib']
+        assert 'FLUX_I' not in result.colnames
+
     def test_tap_catalog_sorts_sources_and_preserves_photometry(self, monkeypatch):
         import importlib
         from astropy import units as u
