@@ -1026,6 +1026,52 @@ class Test_VizierGeneral:
                     *expect_mags]
         assert_equal(vizier_calls[0]['columns'], expected)
 
+    def test_vizier_masked_fill_values_missing_err_and_unitless(
+        self, tmp_path, monkeypatch
+    ):
+        config = {
+            'table': 'example',
+            'columns': ['+_r', 'ID', 'RA', 'DE', 'PMRA', 'PMDE'],
+            'available_filters': {'V': 'Visual'},
+            'coordinates': {
+                'ra_column': 'RA',
+                'dec_column': 'DE',
+                'pm_ra_column': 'PMRA',
+                'pm_dec_column': 'PMDE',
+            },
+            'magnitudes': {'mag_column': '{band}mag'},
+            'ids': {'column': 'ID'},
+        }
+        path = tmp_path / 'nomagerr.yml'
+        path.write_text(yaml.safe_dump(config), encoding='utf-8')
+
+        table = Table({'ID': ['S1', 'S2']})
+        table['RA'] = [10.0, 10.1]
+        table['DE'] = [-5.0, -5.1]
+        table['PMRA'] = MaskedColumn([1e20, 4.0], mask=[True, False],
+                                     fill_value=1e20)
+        table['PMDE'] = MaskedColumn([1e20, -2.0], mask=[True, False],
+                                     fill_value=1e20)
+        table['Vmag'] = MaskedColumn([12.5, 1e20], mask=[False, True],
+                                     fill_value=1e20)
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.VizierSourcesCatalog(path, (10.0, -5.0), '1 arcmin')
+        sk = cat.skycoord()
+        assert_true(np.isnan(sk.pm_ra_cosdec.value[0]))
+        assert_almost_equal(sk.pm_ra_cosdec.value[1], 4.0)
+        mag = cat.magnitude('V')
+        assert_almost_equal(mag.nominal[0], 12.5)
+        assert_true(np.isnan(mag.nominal[1]))
+        assert_almost_equal(mag.std_dev, [0.0, 0.0])
+
 
 class Test_Vizier_UCAC4:
     hd674_mags = {

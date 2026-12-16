@@ -19,7 +19,8 @@ from astroquery.vizier import Vizier
 from astropy.time import Time
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import _create_astroquery_client, _vizier_query_region
+from ._online_tools import _column_quantity, _create_astroquery_client, \
+                           _masked_to_float, _vizier_query_region
 from ..py_utils import string_fix
 from ..math import qfloat
 
@@ -129,20 +130,29 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
 
     def _filter_magnitudes(self, query: _Table, band: str) -> QFloat:
         """Get the qfloat magnitudes."""
-        mag_key = self._conf['magnitudes']['mag_column'].format(band=band)
-        err_mag_key = self._conf['magnitudes']['err_mag_column']
-        err_mag_key = err_mag_key.format(band=band)
+        mag_conf = self._conf['magnitudes']
+        mag_key = mag_conf['mag_column'].format(band=band)
+        err_mag_template = mag_conf.get('err_mag_column')
 
         unit = query[mag_key].unit
-        mag = np.array(query[mag_key])
+        if unit is None or isinstance(unit, _u.UnrecognizedUnit):
+            unit = _u.mag
+        mag = _masked_to_float(query[mag_key])
         mag_err = None
-        if err_mag_key in query.colnames:
-            err_unit = query[err_mag_key].unit
-            mag_err = np.array(query[err_mag_key])
-            mag_err = np.array([float(i) if i != '' else np.nan
-                                for i in mag_err])
-            if str(err_unit) == 'cmag':
-                mag_err /= 100.0
+        if err_mag_template is not None:
+            err_mag_key = err_mag_template.format(band=band)
+            if err_mag_key in query.colnames:
+                err_col = query[err_mag_key]
+                err_unit = getattr(err_col, 'unit', None)
+                if err_col.dtype.kind in ('U', 'S', 'O'):
+                    vals = [string_fix(i) if not np.ma.is_masked(i) else ''
+                            for i in err_col]
+                    mag_err = np.array([float(i) if i != '' else np.nan
+                                        for i in vals], dtype=float)
+                else:
+                    mag_err = _masked_to_float(err_col)
+                if str(err_unit) == 'cmag':
+                    mag_err = mag_err / 100.0
         return qfloat(mag, uncertainty=mag_err, unit=unit)
 
     def _filter_coordinates(
@@ -152,16 +162,16 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         frame: str,
     ) -> SkyCoord:
         """Get the SkyCoord coordinates."""
-        rakey = self._conf['coordinates']['ra_column']
-        deckey = self._conf['coordinates']['dec_column']
-        ra = np.array(query[rakey])*query[rakey].unit
-        dec = np.array(query[deckey])*query[deckey].unit
-        if 'pm_ra_column' in self._conf['coordinates'] and \
-           'pm_dec_column' in self._conf['coordinates']:
-            pmrakey = self._conf['coordinates']['pm_ra_column']
-            pmdeckey = self._conf['coordinates']['pm_dec_column']
-            pmra = np.array(query[pmrakey])*query[pmrakey].unit
-            pmdec = np.array(query[pmdeckey])*query[pmdeckey].unit
+        coord_conf = self._conf['coordinates']
+        rakey = coord_conf['ra_column']
+        deckey = coord_conf['dec_column']
+        ra = _column_quantity(query[rakey], _u.deg)
+        dec = _column_quantity(query[deckey], _u.deg)
+        if 'pm_ra_column' in coord_conf and 'pm_dec_column' in coord_conf:
+            pmrakey = coord_conf['pm_ra_column']
+            pmdeckey = coord_conf['pm_dec_column']
+            pmra = _column_quantity(query[pmrakey], _u.mas / _u.yr)
+            pmdec = _column_quantity(query[pmdeckey], _u.mas / _u.yr)
             return SkyCoord(ra, dec, frame=frame, obstime=obstime,
                             pm_ra_cosdec=pmra, pm_dec=pmdec)
         return SkyCoord(ra, dec, frame=frame, obstime=obstime)

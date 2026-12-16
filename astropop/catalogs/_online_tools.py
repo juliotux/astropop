@@ -71,9 +71,12 @@ def _masked_to_float(
     dtype: _npt.DTypeLike=float,
 ) -> _npt.NDArray:
     """Convert an optional masked table column to a NumPy float array with NaN."""
-    if hasattr(col, 'filled'):
-        return np.asarray(col.filled(np.nan), dtype=dtype)
-    return np.asarray(col, dtype=dtype)
+    arr = np.asarray(col, dtype=dtype)
+    mask = getattr(col, 'mask', None)
+    if mask is not None and mask is not np.ma.nomask and np.any(mask):
+        arr = np.array(arr, dtype=dtype, copy=True)
+        arr[np.asarray(mask, dtype=bool)] = np.nan
+    return arr
 
 
 def _masked_to_int(
