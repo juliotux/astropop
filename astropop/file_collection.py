@@ -175,15 +175,15 @@ class FitsFileGroup():
     database
         SQLite database to be used to store the information. Default is
         ':memory:', which means that the database will be stored in memory.
-    glob_include : str or sequence of str, optional
+    glob_include : str or list of str, optional
         Shell-style pattern (or sequence of patterns) matched against full
         discovered paths to include. Default is None. Used when scanning
         ``location``.
-    glob_exclude : str or sequence of str, optional
+    glob_exclude : str or list of str, optional
         Shell-style pattern (or sequence of patterns) matched against full
         discovered paths to exclude. Default is None. Used when scanning
         ``location``.
-    fits_ext : str or sequence of str, optional
+    fits_ext : str or list of str, optional
         FITS filename extensions to search for. Default is None, which uses
         ``['.fits', '.fts', '.fit', '.fz']`` (plus compressed variants when
         ``compression=True``).
