@@ -66,6 +66,42 @@ def _fix_query_table(table: _Table) -> _Table:
     return table
 
 
+def _masked_to_float(
+    col: _t.Any,
+    dtype: _npt.DTypeLike=float,
+) -> _npt.NDArray:
+    """Convert an optional masked table column to a NumPy float array with NaN."""
+    if hasattr(col, 'filled'):
+        return np.asarray(col.filled(np.nan), dtype=dtype)
+    return np.asarray(col, dtype=dtype)
+
+
+def _masked_to_int(
+    col: _t.Any,
+    dtype: _npt.DTypeLike=np.int16,
+    fill_value: int=0,
+) -> _npt.NDArray:
+    """Convert an optional masked table column to a NumPy integer array."""
+    if hasattr(col, 'filled'):
+        return np.asarray(col.filled(fill_value), dtype=dtype)
+    return np.asarray(col, dtype=dtype)
+
+
+def _masked_to_bool(col: _t.Any) -> _npt.NDArray[np.bool_]:
+    """Convert an optional masked table column to a NumPy boolean array."""
+    if hasattr(col, 'filled'):
+        return np.asarray(col.filled(0), dtype=bool)
+    return np.asarray(col, dtype=bool)
+
+
+def _column_quantity(col: _t.Any, default_unit: _u.UnitBase) -> _u.Quantity:
+    """Convert a column to an Astropy Quantity, replacing unrecognized units."""
+    unit = getattr(col, 'unit', None)
+    if unit is None or isinstance(unit, _u.UnrecognizedUnit):
+        unit = default_unit
+    return _masked_to_float(col) * unit
+
+
 def get_center_radius(
     ra: _npt.ArrayLike,
     dec: _npt.ArrayLike,

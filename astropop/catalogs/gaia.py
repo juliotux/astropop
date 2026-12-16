@@ -10,53 +10,23 @@ from astropy.coordinates import Angle, SkyCoord
 from astropy.table import Table as _Table
 
 import numpy as np
-from astropy import units as u
 from astropy.time import Time
 from astroquery.vizier import Vizier
 
-from ._online_tools import _create_astroquery_client, _vizier_query_region
+from ._online_tools import (
+    _column_quantity,
+    _create_astroquery_client,
+    _masked_to_bool,
+    _masked_to_float,
+    _masked_to_int,
+    _vizier_query_region,
+)
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ..math import QFloat
 from ..py_utils import string_fix
 
 
 __all__ = ['GaiaDR3SourcesCatalog', 'gaiadr3']
-
-
-def _masked_to_float(
-    col: _t.Any,
-    dtype: _npt.DTypeLike=float,
-) -> _npt.NDArray:
-    """Convert an optional masked table column to a NumPy float array with NaN."""
-    if hasattr(col, 'filled'):
-        return np.asarray(col.filled(np.nan), dtype=dtype)
-    return np.asarray(col, dtype=dtype)
-
-
-def _masked_to_int(
-    col: _t.Any,
-    dtype: _npt.DTypeLike=np.int16,
-    fill_value: int=0,
-) -> _npt.NDArray:
-    """Convert an optional masked table column to a NumPy integer array."""
-    if hasattr(col, 'filled'):
-        return np.asarray(col.filled(fill_value), dtype=dtype)
-    return np.asarray(col, dtype=dtype)
-
-
-def _masked_to_bool(col: _t.Any) -> _npt.NDArray[np.bool_]:
-    """Convert an optional masked table column to a NumPy boolean array."""
-    if hasattr(col, 'filled'):
-        return np.asarray(col.filled(0), dtype=bool)
-    return np.asarray(col, dtype=bool)
-
-
-def _column_quantity(col: _t.Any, default_unit: _u.UnitBase) -> _u.Quantity:
-    """Convert a column to an Astropy Quantity, replacing unrecognized units."""
-    unit = col.unit
-    if unit is None or isinstance(unit, u.UnrecognizedUnit):
-        unit = default_unit
-    return _masked_to_float(col) * unit
 
 
 class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
@@ -201,8 +171,8 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         mag_col = f'{band}mag'
         err_col = f'e_{band}mag'
         unit = query[mag_col].unit
-        if unit is None or isinstance(unit, u.UnrecognizedUnit):
-            unit = u.mag
+        if unit is None or isinstance(unit, _u.UnrecognizedUnit):
+            unit = _u.mag
         mag = _masked_to_float(query[mag_col])
         mag_err = (_masked_to_float(query[err_col])
                    if err_col in query.colnames else None)
@@ -215,10 +185,10 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
             raise RuntimeError('No online catalog result found.')
         self._query = q[0]
 
-        ra = _column_quantity(self._query['RA_ICRS'], u.deg)
-        dec = _column_quantity(self._query['DE_ICRS'], u.deg)
-        pmra = _column_quantity(self._query['pmRA'], u.mas / u.yr)
-        pmdec = _column_quantity(self._query['pmDE'], u.mas / u.yr)
+        ra = _column_quantity(self._query['RA_ICRS'], _u.deg)
+        dec = _column_quantity(self._query['DE_ICRS'], _u.deg)
+        pmra = _column_quantity(self._query['pmRA'], _u.mas / _u.yr)
+        pmdec = _column_quantity(self._query['pmDE'], _u.mas / _u.yr)
         sk = SkyCoord(ra, dec, frame='icrs',
                       obstime=Time(self._ref_epoch, format='jyear'),
                       pm_ra_cosdec=pmra, pm_dec=pmdec)
