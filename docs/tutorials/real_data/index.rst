@@ -26,6 +26,13 @@ documentation with all printed tables and figures embedded; download any
       - Hilt 781 (SPARC4 channel 1, ``L2`` + ``L4``) — *Dual-beam polarimetry*
       - Build master zero and polarimetric dome-flat frames with histograms, classify Savart O/E pairs once, inspect O/E local-sky and Moffat beam profiles, solve ordinary-beam WCS with Astrometry.net, calibrate total intensity against Pan-STARRS1 DR2, and fit half-wave and quarter-wave Stokes parameters.
 
+.. note::
+
+    The SPARC4 tutorials below (``real_data_toi1853`` and ``real_data_sparc4``)
+    present simplified educational reductions using ``astropop`` building
+    blocks. For full, science-ready SPARC4 data reduction, use the official
+    `sparc4-pipeline <https://github.com/sparc4-dev/sparc4-pipeline>`_.
+
 .. toctree::
     :maxdepth: 1
 
