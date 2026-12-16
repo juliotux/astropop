@@ -99,11 +99,6 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
             self._conf = yaml.safe_load(f)
         self._table = self._conf['table']
         self._available_filters = self._get_available_filters()
-        self._columns = self._conf['columns'] + self._get_mag_columns()
-        original_names = {alias: original for original, alias in
-                          self._conf.get('column_aliases', {}).items()}
-        self._columns = [original_names.get(column, column)
-                         for column in self._columns]
 
         super().__init__(center, radius, band=band, find_mirror=find_mirror)
 
@@ -114,18 +109,22 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
             return
         return list(filters.keys())
 
-    def _get_mag_columns(self) -> list[str]:
-        """Expand configured magnitude and error templates for every available band."""
+    def _get_mag_columns(
+        self,
+        filters: _t.Sequence[str] | None=None,
+    ) -> list[str]:
+        """Expand configured magnitude and error templates for requested bands."""
+        if filters is None:
+            filters = self.filters
         mag_conf = self._conf.get('magnitudes')
-        mag_cols = []
-        if mag_conf is not None:
+        mag_cols: list[str] = []
+        if mag_conf is not None and filters:
             mag_key = mag_conf.get('mag_column', None)
-            mag_cols.extend([mag_key.format(band=i)
-                             for i in self._available_filters])
+            if mag_key is not None:
+                mag_cols.extend([mag_key.format(band=i) for i in filters])
             err_mag_key = mag_conf.get('err_mag_column', None)
             if err_mag_key is not None:
-                mag_cols.extend([err_mag_key.format(band=i)
-                                 for i in self._available_filters])
+                mag_cols.extend([err_mag_key.format(band=i) for i in filters])
         return mag_cols
 
     def _filter_magnitudes(self, query: _Table, band: str) -> QFloat:
@@ -205,6 +204,13 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
 
     def _setup_catalog(self) -> None:
         """Configure the VizieR table and columns without a client-side row limit."""
+        raw_columns = list(dict.fromkeys(
+            list(self._conf['columns']) + self._get_mag_columns(self.filters)
+        ))
+        original_names = {alias: original for original, alias in
+                          self._conf.get('column_aliases', {}).items()}
+        self._columns = [original_names.get(column, column)
+                         for column in raw_columns]
         self._v = _create_astroquery_client(
             Vizier,
             catalog=self._table,

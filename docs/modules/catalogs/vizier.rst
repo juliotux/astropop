@@ -87,13 +87,6 @@ Currently available catalogs are:
 
   .. catalog-help:: wise
 
-.. note::
-
-    The packaged ``denis.yml`` and ``hip.yml`` files are currently incomplete
-    metadata stubs (missing ``columns``, ``coordinates``, ``ids``, and
-    photometry mappings) and raise ``KeyError`` if instantiated. Define a full
-    custom YAML configuration as shown below if you need DENIS or Hipparcos.
-
 
 Configure a New Catalog
 -----------------------
@@ -111,7 +104,7 @@ identifier, requested columns, coordinates, magnitudes, epoch and source IDs:
     # bibcode string reference
     bibcode: "2012yCat.1322....0Z"
     # list of columns to be downloaded in the query. Use '**' for all columns.
-    # Photometric columns for all configured available_filters are appended
+    # Photometric columns for the requested bands are appended
     # automatically from the magnitudes mapping below.
     columns: ['+_r', 'UCAC4', 'RAJ2000', 'DEJ2000', 'pmRA', 'pmDE', 'EpRA']
 

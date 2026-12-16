@@ -3,10 +3,7 @@ table: 'II/379/smssdr4'
 bibcode: '2024yCat.2379....0O'
 description: 'SkyMapper Southern Survey (SMSS) DR4 (Onken+, 2024)'
 columns: ['+_r', 'SMSS', 'RAICRS', 'DEICRS', 'EpMean',
-          'ObjectId', 'flags', 'ClassStar',
-          'uPSF', 'e_uPSF', 'vPSF', 'e_vPSF',
-          'gPSF', 'e_gPSF', 'rPSf', 'e_rPSF',
-          'iPSF', 'e_iPSF', 'zPSF', 'e_zPSF']  # not so many columns
+          'ObjectId', 'flags', 'ClassStar']
 available_filters: {
   'u': 'SkyMapper u-band PSF magnitude',
   'v': 'SkyMapper v-band PSF magnitude',

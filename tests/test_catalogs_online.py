@@ -973,6 +973,59 @@ class Test_VizierGeneral:
         assert_true(all(identifier.startswith('Gaia ')
                         for identifier in cat.sources_id()))
 
+    def test_bundled_yaml_schemas_are_complete(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                            'astropop', 'catalogs', 'vizier_catalogs')
+        yml_files = sorted(f for f in os.listdir(root) if f.endswith('.yml'))
+        assert_not_in('denis.yml', yml_files)
+        assert_not_in('hip.yml', yml_files)
+        for fname in yml_files:
+            with open(os.path.join(root, fname), 'r', encoding='utf-8') as f:
+                cfg = yaml.safe_load(f)
+            for req in ('table', 'columns', 'coordinates', 'ids'):
+                assert_in(req, cfg, msg=f'{fname} missing {req}')
+        with open(os.path.join(root, 'skymapper.yml'), 'r', encoding='utf-8') as f:
+            sm = yaml.safe_load(f)
+        assert_not_in('rPSf', sm['columns'])
+        assert_not_in('uPSF', sm['columns'])
+
+    @pytest.mark.parametrize('band, expect_mags', [
+        (None, []),
+        (['V'], ['Vmag', 'e_Vmag']),
+        ('all', ['Jmag', 'Hmag', 'Kmag', 'Bmag', 'Vmag', 'gmag', 'rmag', 'imag',
+                 'e_Jmag', 'e_Hmag', 'e_Kmag', 'e_Bmag', 'e_Vmag', 'e_gmag',
+                 'e_rmag', 'e_imag']),
+    ])
+    def test_vizier_requests_only_selected_band_columns(
+        self, monkeypatch, band, expect_mags
+    ):
+        vizier_calls = []
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                vizier_calls.append(kwargs)
+                self.ROW_LIMIT = 50
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                table = Table({'UCAC4': ['001-000001'], 'EpRA': [2000.0]})
+                table['RAJ2000'] = [20.0] * u.deg
+                table['DEJ2000'] = [-2.0] * u.deg
+                table['pmRA'] = [0.0] * u.mas / u.yr
+                table['pmDE'] = [0.0] * u.mas / u.yr
+                for col in expect_mags:
+                    table[col] = [12.0] * u.mag
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier())
+        vizier_calls.clear()
+        vizier.ucac4((20.0, -2.0), '1 arcmin', band=band)
+        expected = ['+_r', 'UCAC4', 'RAJ2000', 'DEJ2000', 'pmRA', 'pmDE', 'EpRA',
+                    *expect_mags]
+        assert_equal(vizier_calls[0]['columns'], expected)
+
 
 class Test_Vizier_UCAC4:
     hd674_mags = {

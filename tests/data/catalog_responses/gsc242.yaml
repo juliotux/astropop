@@ -7,7 +7,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch,Gmag,RPmag,BPmag,Bjmag,Fpgmag,Epgmag,Npgmag,Umag,Bmag,Vmag,umag,gmag,rmag,imag,zmag,ymag,Jmag,Hmag,Ksmag,Zmag,Ymag,W1mag,W2mag,W3mag,W4mag,FUVmag,NUVmag,e_Gmag,e_RPmag,e_BPmag,e_Bjmag,e_Fpgmag,e_Epgmag,e_Npgmag,e_Umag,e_Bmag,e_Vmag,e_umag,e_gmag,e_rmag,e_imag,e_zmag,e_ymag,e_Jmag,e_Hmag,e_Ksmag,e_Zmag,e_Ymag,e_W1mag,e_W2mag,e_W3mag,e_W4mag,e_FUVmag,e_NUVmag
+      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch
 
       -out.add=_r
 
@@ -705,7 +705,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch,Gmag,RPmag,BPmag,Bjmag,Fpgmag,Epgmag,Npgmag,Umag,Bmag,Vmag,umag,gmag,rmag,imag,zmag,ymag,Jmag,Hmag,Ksmag,Zmag,Ymag,W1mag,W2mag,W3mag,W4mag,FUVmag,NUVmag,e_Gmag,e_RPmag,e_BPmag,e_Bjmag,e_Fpgmag,e_Epgmag,e_Npgmag,e_Umag,e_Bmag,e_Vmag,e_umag,e_gmag,e_rmag,e_imag,e_zmag,e_ymag,e_Jmag,e_Hmag,e_Ksmag,e_Zmag,e_Ymag,e_W1mag,e_W2mag,e_W3mag,e_W4mag,e_FUVmag,e_NUVmag
+      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch,Vmag,e_Vmag
 
       -out.add=_r
 
@@ -1817,7 +1817,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch,Gmag,RPmag,BPmag,Bjmag,Fpgmag,Epgmag,Npgmag,Umag,Bmag,Vmag,umag,gmag,rmag,imag,zmag,ymag,Jmag,Hmag,Ksmag,Zmag,Ymag,W1mag,W2mag,W3mag,W4mag,FUVmag,NUVmag,e_Gmag,e_RPmag,e_BPmag,e_Bjmag,e_Fpgmag,e_Epgmag,e_Npgmag,e_Umag,e_Bmag,e_Vmag,e_umag,e_gmag,e_rmag,e_imag,e_zmag,e_ymag,e_Jmag,e_Hmag,e_Ksmag,e_Zmag,e_Ymag,e_W1mag,e_W2mag,e_W3mag,e_W4mag,e_FUVmag,e_NUVmag
+      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch,Vmag,e_Vmag
 
       -out.add=_r
 
@@ -2930,7 +2930,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch,Gmag,RPmag,BPmag,Bjmag,Fpgmag,Epgmag,Npgmag,Umag,Bmag,Vmag,umag,gmag,rmag,imag,zmag,ymag,Jmag,Hmag,Ksmag,Zmag,Ymag,W1mag,W2mag,W3mag,W4mag,FUVmag,NUVmag,e_Gmag,e_RPmag,e_BPmag,e_Bjmag,e_Fpgmag,e_Epgmag,e_Npgmag,e_Umag,e_Bmag,e_Vmag,e_umag,e_gmag,e_rmag,e_imag,e_zmag,e_ymag,e_Jmag,e_Hmag,e_Ksmag,e_Zmag,e_Ymag,e_W1mag,e_W2mag,e_W3mag,e_W4mag,e_FUVmag,e_NUVmag
+      -out=GSC2,RA_ICRS,DE_ICRS,pmRA,pmDE,Epoch,Vmag,e_Vmag
 
       -out.add=_r
 
