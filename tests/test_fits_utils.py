@@ -2,13 +2,21 @@
 # flake8: noqa: F403, F405
 
 import pytest
+from astropy.io import fits
 from astropop.fits_utils import _fits_extensions, \
                                 _fits_extensions_with_compress, \
+                                imhdus, \
                                 string_to_header_key
 from astropop.testing import assert_equal
 
 
 class Test_Fits_Utils():
+    def test_imhdus_excludes_streaming_hdu(self):
+        assert fits.PrimaryHDU in imhdus
+        assert fits.ImageHDU in imhdus
+        assert fits.CompImageHDU in imhdus
+        assert fits.StreamingHDU not in imhdus
+
     def test_fits_extensions_with_compress(self):
         expected = len(_fits_extensions) * 5  # raw + 4 compression suffixes
         assert_equal(len(_fits_extensions_with_compress), expected)

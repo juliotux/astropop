@@ -17,8 +17,7 @@ for k in _fits_compression:
     )
 
 
-imhdus = (fits.ImageHDU, fits.PrimaryHDU, fits.CompImageHDU,
-          fits.StreamingHDU)
+imhdus = (fits.ImageHDU, fits.PrimaryHDU, fits.CompImageHDU)
 
 
 def string_to_header_key(string: str) -> str:
