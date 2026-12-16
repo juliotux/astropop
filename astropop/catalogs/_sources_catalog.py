@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import abc
+import collections.abc as _cabc
+import copy
 import typing as _t
 import numpy.typing as _npt
 from astropy import units as _u
@@ -117,9 +120,9 @@ class SourcesCatalog:
     frame : str, optional
         Celestial frame of coordinates. Default is 'ICRS'
     query_table
-        Auxiliary source columns. The caller must provide the same row count
-        and order as the coordinates; the constructor does not validate this
-        alignment and retains the supplied table rather than copying it.
+        Auxiliary source columns. When provided, its length must match the
+        number of sources, and the constructor retains the supplied table
+        rather than copying it.
     *args
         Positional coordinate arguments forwarded to
         `~astropy.coordinates.SkyCoord` initialization.
@@ -179,16 +182,18 @@ class SourcesCatalog:
 
         # Store base query table
         if query_table is not None:
-            # TODO: check query_table length to match the sources
+            if len(query_table) != len(self._base_table):
+                raise ValueError('query_table length must match the number of '
+                                 'sources.')
             self._query = query_table
 
         if mag is None:
             # simply pass if mag is None
             return
 
-        # magnitudes are stored in a dict of QFloat
-        if not isinstance(mag, dict):
-            raise TypeError('mag must be a dictionary of magnitudes')
+        # magnitudes are stored in a mapping of QFloat
+        if not isinstance(mag, _cabc.Mapping):
+            raise TypeError('mag must be a dictionary or mapping of magnitudes')
         for i in mag.keys():
             self._add_mags(i, mag[i])
 
@@ -198,9 +203,13 @@ class SourcesCatalog:
         if self._mags_table is None:
             self._mags_table = Table()
 
-        # TODO: if list of tuples (mag, err), split it
-        # add magnitude to the dict
-        m = QFloat(mag)
+        if isinstance(mag, QFloat):
+            m = mag
+        else:
+            unit = getattr(mag, 'unit', None)
+            m = QFloat(mag, unit=unit)
+        if m.unit not in (None, _u.dimensionless_unscaled) and m.unit != _u.mag:
+            m = m.to(_u.mag)
         if len(m) != len(self._base_table):
             raise ValueError('Lengths of magnitudes must be the same as '
                              'the number of sources.')
@@ -226,7 +235,7 @@ class SourcesCatalog:
     def ra_dec_list(self) -> _npt.NDArray:
         """Return RA/Dec pairs in decimal degrees as a NumPy array."""
         sk = self.skycoord()
-        return np.array(list(zip(sk.ra.degree, sk.dec.degree)))
+        return np.column_stack((sk.ra.degree, sk.dec.degree))
 
     def ra(self) -> _npt.NDArray:
         """Get the sources right ascension in degrees."""
@@ -278,7 +287,7 @@ class SourcesCatalog:
             Array with one row per source and magnitude/error columns.
         """
         mags = self.magnitude(band)
-        return np.array(list(zip(mags.nominal, mags.std_dev)))
+        return np.column_stack((mags.nominal, mags.std_dev))
 
     def copy(self) -> SourcesCatalog:
         """Return a shallow copy sharing the underlying catalog tables."""
@@ -308,6 +317,8 @@ class SourcesCatalog:
         10.0 arcsec
         """
         sk = self._base_table['coords']
+        if obstime is None:
+            return copy.copy(sk)
         try:
             return sk.apply_space_motion(new_obstime=obstime)
         except ValueError:
@@ -535,18 +546,18 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
 
     def _setup_filters(self, band: str | _t.Sequence[str] | None) -> list[str]:
         """Setup and check available filters."""
-        if self._available_filters is None and band not in (None, 'all'):
-            raise ValueError('No filters available for this catalog.')
         if band is None:
             return []
-        if band == 'all':
+        if isinstance(band, str) and band == 'all':
             # [] for None available filters
             return copy.copy(self._available_filters) or []
-        band = np.atleast_1d(band)
-        for i in np.atleast_1d(band):
+        if self._available_filters is None:
+            raise ValueError('No filters available for this catalog.')
+        bands = np.atleast_1d(band)
+        for i in bands:
             if i not in self._available_filters:
                 raise ValueError(f'Filter {i} not available for this catalog')
-        return list(band)
+        return list(bands)
 
     @abc.abstractmethod
     def _setup_catalog(self) -> None:

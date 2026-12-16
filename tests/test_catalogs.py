@@ -398,6 +398,32 @@ class Test_SourcesCatalog_Conformance:
         assert_equal(s2.sources_id(), s.sources_id())
         assert_almost_equal(s2.ra_dec_list(), s.ra_dec_list())
 
+    def test_sourcescatalog_query_table_length_mapping_and_mag_units(self):
+        from collections import UserDict
+
+        with pytest.raises(ValueError, match='query_table length'):
+            SourcesCatalog(
+                ids=sources['id'],
+                ra=sources['ra'],
+                dec=sources['dec'],
+                unit=u.degree,
+                query_table=Table({'x': [1, 2]}),
+            )
+
+        mag_map = UserDict({'V': [12000.0, 13000.0, 14000.0, 15000.0] * u.mmag})
+        cat = SourcesCatalog(
+            ids=sources['id'],
+            ra=sources['ra'],
+            dec=sources['dec'],
+            unit=u.degree,
+            mag=mag_map,
+        )
+        assert_almost_equal(cat.magnitude('V').nominal, [12.0, 13.0, 14.0, 15.0])
+        assert_equal(str(cat.magnitude('V').unit), 'mag')
+
+        sk = cat.get_coordinates(None)
+        assert_almost_equal(sk.ra.deg, cat.ra())
+
     def test_match_objects_obstime_propagation_and_per_row_epoch(self):
         from astropy.time import Time
 

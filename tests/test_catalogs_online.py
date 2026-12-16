@@ -413,6 +413,9 @@ class Test_DummySourcesCatalog:
         c = DummySourcesCatalog(sirius_coords[-1], search_radius[0],
                                 band='A')
         assert_is_instance(c, SourcesCatalog)
+        c_arr = DummySourcesCatalog(sirius_coords[-1], search_radius[0],
+                                    band=np.array(['A']))
+        assert_equal(c_arr.filters, ['A'])
 
         with pytest.raises(TypeError):
             DummySourcesCatalog()

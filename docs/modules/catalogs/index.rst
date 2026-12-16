@@ -134,9 +134,8 @@ a quality code beside a catalog with one measured band::
     >>> print('Bands:', cat.filters)
     Bands: ['g']
 
-``ids`` must be one-dimensional, and coordinate and magnitude lengths must
-agree. The constructor does not validate the length of ``query_table``:
-the caller must ensure its length and ordering match.
+``ids`` must be one-dimensional, and coordinate, magnitude and
+``query_table`` lengths must all agree.
 
 Read coordinates, identifiers and magnitudes
 --------------------------------------------
