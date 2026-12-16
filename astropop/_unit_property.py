@@ -30,10 +30,11 @@ def unit_property(cls: _C) -> _C:
         value: str | units.UnitBase | units.Quantity | None,
     ) -> None:
         """Normalize the unit, storing dimensionless values internally as None."""
-        if value is None or units.Unit(value) == units.dimensionless_unscaled:
+        if value is None:
             obj._unit = None
-        else:
-            obj._unit = units.Unit(value)
+            return
+        unit = units.Unit(value)
+        obj._unit = None if unit == units.dimensionless_unscaled else unit
 
     cls._unit = None
     cls.unit = property(_unit_getter, _unit_setter,

@@ -39,3 +39,27 @@ def test_qfloat_unit_property_none():
 def test_qfloat_unit_property_invalid(unit):
     with pytest.raises(ValueError):
         DummyClass(unit)
+
+
+def test_unit_setter_parses_once(monkeypatch):
+    calls = []
+    real_unit = units.Unit
+
+    def counting_unit(value, *args, **kwargs):
+        calls.append(value)
+        return real_unit(value, *args, **kwargs)
+
+    monkeypatch.setattr(units, 'Unit', counting_unit)
+
+    c = DummyClass('meter')
+    assert_equal(calls, ['meter'])
+    calls.clear()
+
+    c.unit = ''
+    assert_is_none(c._unit)
+    assert_equal(calls, [''])
+    calls.clear()
+
+    c.unit = None
+    assert_is_none(c._unit)
+    assert_equal(calls, [])
