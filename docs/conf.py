@@ -25,6 +25,7 @@ extensions = [
     'sphinxcontrib.mermaid',
     'sphinx_automodapi.automodapi',
     'numpydoc',
+    'myst_nb',
     'sphinx_autodoc_typehints',
     'matplotlib.sphinxext.plot_directive',
 ]
@@ -96,7 +97,12 @@ numpydoc_attributes_as_param_list = False
 # numpydoc_xref_aliases = {}
 
 # The suffix of source filenames.
-source_suffix = '.rst'
+source_suffix = {
+    '.rst': 'restructuredtext',
+    '.ipynb': 'myst-nb',
+}
+nb_execution_mode = 'off'
+myst_enable_extensions = ['dollarmath', 'amsmath']
 # Doc entrypoint
 master_doc = 'index'
 
@@ -111,7 +117,7 @@ release = astropop.__version__
 today_fmt = '%B %d, %Y'
 
 # General theme infos
-exclude_patterns = ['_templates', '_build', 'Thumbs.db', '.DS_Store']
+exclude_patterns = ['_templates', '_build', '**.ipynb_checkpoints', 'Thumbs.db', '.DS_Store']
 pygments_style = 'sphinx'
 # html_theme = 'pydata_sphinx_theme'
 html_theme = "sphinx_book_theme"

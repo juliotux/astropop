@@ -14,13 +14,17 @@ import sys
 def check_pages(html: Path) -> None:
     """Require built HTML for every authored page and reject orphan placeholders."""
     docs = Path(__file__).resolve().parents[1]
-    pages = [page for page in docs.rglob('*.rst')
-             if not any(part in ('api', '_build', '_templates')
-                        for part in page.relative_to(docs).parts)]
+    excluded = ('api', '_build', '_templates', '.ipynb_checkpoints')
+    pages = [
+        page
+        for pattern in ('*.rst', '*.ipynb')
+        for page in docs.rglob(pattern)
+        if not any(part in excluded for part in page.relative_to(docs).parts)
+    ]
     failures = []
     for page in sorted(pages):
         relative = page.relative_to(docs)
-        if ':orphan:' in page.read_text().splitlines():
+        if page.suffix == '.rst' and ':orphan:' in page.read_text().splitlines():
             failures.append(f'Orphan source page: {relative}')
         if not (html / relative.with_suffix('.html')).is_file():
             failures.append(f'Missing built page: {relative}')
@@ -156,20 +160,29 @@ def check_notebooks():
             compile(cell.source, f'{name}.ipynb:cell {index}', 'exec')
             cells += 1
 
-    real_data_notebooks = sorted((docs / 'tutorials' / 'real_data_notebooks').glob('*.ipynb'))
+    real_data_notebooks = sorted(docs.glob('tutorials/*/*.ipynb'))
     real_cells = 0
     for path in real_data_notebooks:
         notebook = nbformat.read(path, as_version=4)
         nbformat.validate(notebook)
+        png_outputs = 0
         for index, cell in enumerate(notebook.cells):
             if cell.cell_type != 'code':
                 continue
             compile(cell.source, f'{path.name}:cell {index}', 'exec')
             real_cells += 1
+            for output in cell.get('outputs', []):
+                if (output.get('output_type') == 'display_data'
+                        and 'image/png' in output.get('data', {})):
+                    png_outputs += 1
+        if png_outputs == 0:
+            raise SystemExit(
+                f'Real-data notebook has no pre-rendered image/png outputs: {path}'
+            )
 
     print(f'Validated {len(WORKFLOWS)} generated notebooks ({cells} code cells) and '
-          f'{len(real_data_notebooks)} real-data notebooks ({real_cells} code cells); '
-          'not executed')
+          f'{len(real_data_notebooks)} pre-executed real-data notebooks '
+          f'({real_cells} code cells); not executed')
 
 
 if __name__ == '__main__':

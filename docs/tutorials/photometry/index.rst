@@ -8,8 +8,9 @@ The light curve uses a separate individual-exposure sequence with the same
 calibration masters, not the stacked image. Each workflow saves measurements
 and quality information. The three synthetic workflows run offline with
 :doc:`../../getting_started/examples`; :doc:`real_data_hd5980` (OPD stacked
-photometry) and :doc:`real_data_toi1853` (SPARC4 channel 1 light curve) ship
-pre-computed results with downloadable full-reduction notebooks.
+photometry) and :doc:`real_data_toi1853` (SPARC4 channel 1 light curve) are
+pre-executed notebooks rendered directly in the documentation (and downloadable
+to re-execute locally).
 
 .. toctree::
     :maxdepth: 1

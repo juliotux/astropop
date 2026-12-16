@@ -10,11 +10,6 @@ import pytest
 collect_ignore = [
     '_ext',
     '_build',
-    # Real-data tutorials use pre-computed outputs and standalone notebooks;
-    # re-executing those notebooks downloads FITS archives separately.
-    'tutorials/photometry/real_data_hd5980.rst',
-    'tutorials/photometry/real_data_toi1853.rst',
-    'tutorials/polarimetry/real_data_sparc4.rst',
     # These walkthroughs retain illustrative numerical transcripts; their
     # plots and notebook companions remain part of documentation validation.
     'tutorials/astrometry_catalogs/astrometric_calibration.rst',
