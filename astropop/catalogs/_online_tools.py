@@ -170,8 +170,9 @@ def _supports_find_mirror(client_factory: _t.Callable[..., _t.Any]) -> bool:
 
 _VIZIER_FALLBACK_MIRRORS: tuple[str, ...] = (
     'vizier.cds.unistra.fr',
-    'vizier.nao.ac.jp',
+    'vizier.idia.ac.za',
     'vizier.cfa.harvard.edu',
+    'vizier.nao.ac.jp',
 )
 
 

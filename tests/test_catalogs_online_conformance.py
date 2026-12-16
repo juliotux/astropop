@@ -136,25 +136,15 @@ class Test_SimbadConformance(_SchemaChecks):
             cat = SimbadSourcesCatalog(center, '30 arcsec', band=['B', 'V'])
             table = self.query(cat, cat._s)
 
-        if cat._tap:
-            self.column(table, 'main_id', 'USO')
-            for key in ('ra', 'dec'):
-                self.column(table, key, 'f', u.deg)
-            for key in ('pmra', 'pmdec'):
-                self.column(table, key, 'f', u.mas / u.yr)
-            for key in ('coo_bibcode', 'flux.filter', 'flux.bibcode'):
-                self.column(table, key, 'USO')
-            for key in ('flux', 'flux_err'):
-                self.column(table, key, 'f')
-        else:
-            for key in ('MAIN_ID', 'RA', 'DEC', 'COO_BIBCODE'):
-                self.column(table, key, 'USO')
-            for key in ('PMRA', 'PMDEC'):
-                self.column(table, key, 'f', u.mas / u.yr)
-            for band in ('B', 'V'):
-                self.column(table, f'FLUX_{band}', 'f', u.mag)
-                self.column(table, f'FLUX_ERROR_{band}', 'f')
-                self.column(table, f'FLUX_BIBCODE_{band}', 'USO')
+        self.column(table, 'main_id', 'USO')
+        for key in ('ra', 'dec'):
+            self.column(table, key, 'f', u.deg)
+        for key in ('pmra', 'pmdec'):
+            self.column(table, key, 'f', u.mas / u.yr)
+        for key in ('coo_bibcode', 'flux.filter', 'flux.bibcode'):
+            self.column(table, key, 'USO')
+        for key in ('flux', 'flux_err'):
+            self.column(table, key, 'f')
 
 
 class Test_GaiaDR3Conformance(_SchemaChecks):

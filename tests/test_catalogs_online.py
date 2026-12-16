@@ -317,9 +317,14 @@ class Test_OnlineTools:
         with pytest.raises(PermissionError, match='blocked'):
             client.remove_cache_file('blocked')
 
-    @pytest.mark.parametrize('failure_mode', ['timeout', 'parse_error', 'none'])
+    @pytest.mark.parametrize('failure_mode, start_server, end_server', [
+        ('timeout', 'vizier.cfa.harvard.edu', 'vizier.cds.unistra.fr'),
+        ('parse_error', 'vizier.cfa.harvard.edu', 'vizier.cds.unistra.fr'),
+        ('none', 'vizier.cfa.harvard.edu', 'vizier.cds.unistra.fr'),
+        ('http_404', 'vizier.cds.unistra.fr', 'vizier.idia.ac.za'),
+    ])
     def test_vizier_query_region_mirror_fallback(
-        self, monkeypatch, caplog, failure_mode
+        self, monkeypatch, caplog, failure_mode, start_server, end_server
     ):
         import time
         import requests
@@ -331,15 +336,17 @@ class Test_OnlineTools:
         tried_servers = []
 
         class FlakyVizier:
-            VIZIER_SERVER = 'vizier.cfa.harvard.edu'
+            VIZIER_SERVER = start_server
 
             def query_region(self, center, radius):
                 tried_servers.append(self.VIZIER_SERVER)
-                if self.VIZIER_SERVER == 'vizier.cfa.harvard.edu':
+                if self.VIZIER_SERVER == start_server:
                     if failure_mode == 'timeout':
                         raise requests.exceptions.ReadTimeout('mirror slow')
                     if failure_mode == 'parse_error':
                         raise TableParseError('invalid HTML')
+                    if failure_mode == 'http_404':
+                        raise requests.exceptions.HTTPError('404 Not Found')
                     return None
                 return expected
 
@@ -348,8 +355,8 @@ class Test_OnlineTools:
             FlakyVizier(), SkyCoord(10.0, -20.0, unit='deg'), Angle('0.1 deg')
         )
         assert_true(result is expected)
-        assert_equal(tried_servers[0], 'vizier.cfa.harvard.edu')
-        assert_equal(tried_servers[-1], 'vizier.cds.unistra.fr')
+        assert_equal(tried_servers[0], start_server)
+        assert_equal(tried_servers[-1], end_server)
         assert_in('temporarily falling back', caplog.text)
 
     def test_vizier_query_region_empty_and_exhausted(self, monkeypatch):
