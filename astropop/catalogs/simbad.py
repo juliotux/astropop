@@ -17,8 +17,8 @@ from astroquery.simbad import Simbad
 from astropy import units as u
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import _create_astroquery_client, _timeout_retry, \
-                           astroquery_query, astroquery_skycoord
+from ._online_tools import _column_quantity, _create_astroquery_client, \
+                           _timeout_retry, astroquery_query, astroquery_skycoord
 from ..py_utils import string_fix
 
 
@@ -307,6 +307,8 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         self._query = astroquery_query(self._s.query_region,
                                        self._center,
                                        radius=self._radius, **kwargs)
+        if len(self._query) == 0:
+            raise RuntimeError('No online catalog result found.')
         if self._tap:
             self._query = _normalize_tap_result(self._query, self.filters)
             coords = SkyCoord(self._query['RA'], self._query['DEC'], unit='deg')
@@ -322,10 +324,12 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
             self._mags_table[f'{band}'] = m
             self._mags_table[f'{band}_error'] = mags_error
 
+        pmra = _column_quantity(self._query['PMRA'], u.mas / u.yr)
+        pmdec = _column_quantity(self._query['PMDEC'], u.mas / u.yr)
         sk = SkyCoord(self._query['RA'], self._query['DEC'],
                       unit=('degree' if self._tap else 'hourangle', 'degree'),
-                      pm_ra_cosdec=self._query['PMRA'],
-                      pm_dec=self._query['PMDEC'],
+                      pm_ra_cosdec=pmra,
+                      pm_dec=pmdec,
                       obstime='J2000.0', frame='icrs')
 
         SourcesCatalog.__init__(self, sk, ids=ids)

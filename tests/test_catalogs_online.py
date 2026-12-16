@@ -630,6 +630,43 @@ class Test_SimbadTAP:
         assert module.simbad_query_id(20., -2., '1s', name_order=['*']) == 'target'
         assert module.simbad_query_id(20., -2., '1s', name_order=['NAME']) == 'Target'
 
+    def test_tap_masked_pm_and_empty_table(self, monkeypatch):
+        from astropy import units as u
+        from astropop.catalogs import simbad as module
+
+        class EmptySimbad:
+            tap = None
+
+            def add_votable_fields(self, *fields):
+                return
+
+            def query_region(self, center, radius):
+                return Table({'main_id': [], 'ra': [], 'dec': [],
+                              'pmra': [], 'pmdec': [], 'coo_bibcode': []})
+
+        monkeypatch.setattr(module, 'Simbad', EmptySimbad)
+        with pytest.raises(RuntimeError, match='No online catalog result found.'):
+            module.SimbadSourcesCatalog((20., -2.), '1 arcmin')
+
+        class MaskedPMSimbad(EmptySimbad):
+            def query_region(self, center, radius):
+                table = Table({'main_id': ['* star1', '* star2'],
+                               'ra': [20., 20.01], 'dec': [-2., -2.],
+                               'coo_bibcode': ['bib1', 'bib2']})
+                table['pmra'] = MaskedColumn([1e20, 3.0], mask=[True, False],
+                                             fill_value=1e20, unit=u.mas / u.yr)
+                table['pmdec'] = MaskedColumn([1e20, 5.0], mask=[True, False],
+                                              fill_value=1e20, unit=u.mas / u.yr)
+                return table
+
+        monkeypatch.setattr(module, 'Simbad', MaskedPMSimbad)
+        cat = module.SimbadSourcesCatalog((20., -2.), '1 arcmin')
+        sk = cat.skycoord()
+        assert_true(np.isnan(sk.pm_ra_cosdec.value[0]))
+        assert_true(np.isnan(sk.pm_dec.value[0]))
+        assert_almost_equal(sk.pm_ra_cosdec.value[1], 3.0)
+        assert_almost_equal(sk.pm_dec.value[1], 5.0)
+
 
 class Test_Simbad():
     def test_simbad_creation_errors(self):
