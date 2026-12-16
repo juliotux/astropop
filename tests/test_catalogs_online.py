@@ -194,9 +194,37 @@ class Test_OnlineTools:
         ra = np.arange(11)
         dec = np.arange(11)
         c_ra, c_dec, rad = get_center_radius(ra, dec)
-        assert_equal(c_ra, 5)
-        assert_equal(c_dec, 5)
-        assert_equal(rad, 10)
+        assert_almost_equal(c_ra, 5.0, decimal=1)
+        assert_almost_equal(c_dec, 5.0, decimal=1)
+        center = SkyCoord(c_ra, c_dec, unit='deg')
+        coords = SkyCoord(ra, dec, unit='deg')
+        assert_almost_equal(rad, np.max(center.separation(coords).deg))
+        assert_true(np.all(center.separation(coords).deg <= rad + 1e-12))
+
+    def test_get_center_radius_wrap_and_edge_cases(self):
+        c_ra, c_dec, rad = get_center_radius([359.0, 1.0], [0.0, 0.0])
+        assert_almost_equal(c_ra, 0.0)
+        assert_almost_equal(c_dec, 0.0)
+        assert_almost_equal(rad, 1.0)
+
+        c_ra, c_dec, rad = get_center_radius([0.0, 180.0], [89.0, 89.0])
+        assert_almost_equal(c_dec, 90.0)
+        assert_almost_equal(rad, 1.0)
+
+        c_ra, c_dec, rad = get_center_radius([45.0], [-30.0])
+        assert_almost_equal(c_ra, 45.0)
+        assert_almost_equal(c_dec, -30.0)
+        assert_almost_equal(rad, 0.0)
+
+        c_ra, c_dec, rad = get_center_radius([0.0, 180.0], [0.0, 0.0])
+        assert_almost_equal(c_ra, 0.0)
+        assert_almost_equal(c_dec, 0.0)
+        assert_almost_equal(rad, 180.0)
+
+        with pytest.raises(ValueError, match='non-empty'):
+            get_center_radius([], [])
+        with pytest.raises(ValueError, match='equal size'):
+            get_center_radius([1.0, 2.0], [1.0])
 
     @pytest.mark.parametrize('value', sirius_coords)
     def test_astroquery_skycoord_string_obj(self, value):

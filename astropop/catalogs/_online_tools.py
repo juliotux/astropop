@@ -16,7 +16,7 @@ from astroquery.simbad.core import SimbadClass as _SimbadClass
 import numpy as np
 from astroquery.simbad import Simbad
 from astroquery.exceptions import TableParseError, TimeoutError as AstroqueryTimeoutError
-from astropy.coordinates import SkyCoord, Angle
+from astropy.coordinates import SkyCoord, Angle, CartesianRepresentation
 from astropy.units import UnitTypeError
 from ..astrometry.coords_utils import guess_coordinates
 from ..py_utils import string_fix
@@ -70,7 +70,7 @@ def get_center_radius(
     ra: _npt.ArrayLike,
     dec: _npt.ArrayLike,
 ) -> tuple[float, float, float]:
-    """Get the bounding-box center and span of RA and Dec coordinates.
+    """Get the spherical center and enclosing angular radius of sky coordinates.
 
     Parameters
     ----------
@@ -80,17 +80,30 @@ def get_center_radius(
     Returns
     -------
     center_ra
-        Midpoint between the minimum and maximum right ascension in degrees.
+        Mean spherical right ascension in degrees in ``[0, 360)``.
     center_dec
-        Midpoint between the minimum and maximum declination in degrees.
+        Mean spherical declination in degrees.
     radius
-        Maximum coordinate span ``max(max(ra) - min(ra), max(dec) - min(dec))``
-        in degrees.
+        Maximum angular separation from the center to any coordinate in degrees.
     """
-    center_ra = (np.max(ra) + np.min(ra))/2
-    center_dec = (np.max(dec) + np.min(dec))/2
-    radius = np.max([np.max(ra) - np.min(ra),
-                     np.max(dec) - np.min(dec)])
+    ra_arr = np.asarray(ra, dtype=float).ravel()
+    dec_arr = np.asarray(dec, dtype=float).ravel()
+    if ra_arr.size == 0 or ra_arr.shape != dec_arr.shape:
+        raise ValueError('ra and dec must be non-empty arrays with equal size.')
+
+    coords = SkyCoord(ra_arr % 360.0, dec_arr, unit='deg')
+    mean_vec = np.mean(coords.cartesian.xyz.value, axis=1)
+    if np.linalg.norm(mean_vec) > 1e-12:
+        center = SkyCoord(CartesianRepresentation(*mean_vec)).spherical
+        center_ra = float(center.lon.deg % 360.0)
+        center_dec = float(center.lat.deg)
+        center_coord = SkyCoord(center_ra, center_dec, unit='deg')
+    else:
+        center_ra = float(ra_arr[0] % 360.0)
+        center_dec = float(dec_arr[0])
+        center_coord = SkyCoord(center_ra, center_dec, unit='deg')
+
+    radius = float(np.max(center_coord.separation(coords).deg))
     return center_ra, center_dec, radius
 
 
