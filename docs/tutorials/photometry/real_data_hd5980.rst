@@ -6,16 +6,18 @@ Observatório do Pico dos Dias (OPD/LNA) with the Boller & Chivens 60 cm
 telescope and an Andor Ixon SN4335 camera. The raw dataset (about 4.2 MiB)
 is hosted on `astropop-data <https://sparc4-dev.github.io/astropop-data/>`_.
 
-.. note:: **Network download required**
+.. note:: **Pre-computed outputs and downloadable notebook**
 
-    Building the plots downloads the archive through Astropy's cache and
-    runs the reduction and measurement steps shown here, once per dataset.
-    Subsequent builds reuse the cached archive. Running the recipe yourself
-    uses the same cache.
+    The figures and tables shown here were pre-computed from the full reduction
+    and stored under ``docs/_static/real_data/`` so the documentation builds
+    offline. You can :download:`download the full-reduction notebook <../real_data_notebooks/real_data_hd5980.ipynb>`
+    to re-execute the reduction locally (which fetches the 4.2 MiB archive
+    through Astropy's cache), and :download:`download the calibrated photometry table (ECSV) <../../_static/real_data/hd5980_photometry.ecsv>`.
 
-    The WCS solver and online catalog queries remain manual; these parts
-    are not run by the documentation build or offline doctests. The sky and
-    zero-point plots reuse a recorded WCS and a small local catalog snapshot.
+    In the default notebook configuration, the external Astrometry.net solver
+    and live Gaia DR3 query remain disabled (``RUN_ASTROMETRY = False``,
+    ``RUN_ONLINE_CATALOG = False``), reusing the recorded WCS and local
+    catalog snapshot.
 
 Instrument summary and header quirks
 ------------------------------------
@@ -134,24 +136,11 @@ Verified output:
     Shift frame 4: dx=+0.00, dy=+0.90 px
     Combined: shape=(512, 512), median=77.5 ADU
 
-.. plot::
-    :include-source: false
+.. figure:: ../../_static/real_data/hd5980_combined.png
     :alt: Combined V-band CCD image of the HD 5980 field displayed with an asinh stretch and a colorbar in ADU.
-    :caption: Registered median-combined V-band image of HD 5980 (five 30 s exposures, 512 × 512 px).
+    :align: center
 
-    import matplotlib.pyplot as plt
-    from astropy.visualization import simple_norm
-    from workflow_figures import load_real_data
-
-    # Replay the documented reduction; Astropy caches the archive download.
-    values = load_real_data('hd5980')
-    pixels = values['combined_adu']
-    fig, ax = plt.subplots(figsize=(5.6, 4.6), layout='constrained')
-    shown = ax.imshow(pixels, origin='lower', cmap='gray',
-                      norm=simple_norm(pixels, 'asinh', percent=99.5))
-    fig.colorbar(shown, ax=ax, label='Signal (ADU)')
-    ax.set(title='HD 5980: registered median stack',
-           xlabel='x (pixel)', ylabel='y (pixel)')
+    Registered median-combined V-band image of HD 5980 (five 30 s exposures, 512 × 512 px).
 
 .. tip:: **Scaling to full observing nights**
 
@@ -211,37 +200,11 @@ Verified output (top 10 brightest detections):
        9  286.56   21.84        59085       388  0.66     0
       10  153.36  267.71        58340       295  0.51     0
 
-.. plot::
-    :include-source: false
+.. figure:: ../../_static/real_data/hd5980_sky_detections.png
     :alt: Two-panel plot of the estimated HD 5980 sky background map in electrons and the background-subtracted image with all detected field stars circled and the top five brightest labeled.
-    :caption: Estimated sky background (left) and sky-subtracted image with all ``daofind`` detections circled and the five brightest ranked sources labeled (right).
+    :align: center
 
-    import matplotlib.pyplot as plt
-    import numpy as np
-    from astropy.visualization import simple_norm
-    from matplotlib.patches import Circle
-    from workflow_figures import load_real_data
-
-    values = load_real_data('hd5980')
-    sky = values['sky_e']
-    subtracted = values['combined_adu'] * values['gain'] - sky
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.4), layout='constrained')
-    shown = axes[0].imshow(sky, origin='lower', cmap='viridis')
-    fig.colorbar(shown, ax=axes[0], label='Sky (electron)', shrink=0.85)
-    axes[0].set_title('Estimated sky background')
-    axes[1].imshow(subtracted, origin='lower', cmap='gray',
-                   norm=simple_norm(subtracted, 'asinh', percent=99.5))
-
-    # Mark every detection, but label only the five brightest measured stars.
-    for x, y in zip(values['x'], values['y']):
-        axes[1].add_patch(Circle((x, y), 6, fill=False, color='cyan', lw=0.6))
-    for rank, index in enumerate(np.argsort(values['flux_e'])[::-1][:5], 1):
-        axes[1].annotate(str(rank), (values['x'][index], values['y'][index]),
-                         xytext=(7, 7), textcoords='offset points',
-                         color='yellow', fontsize=9)
-    axes[1].set_title(f"Sky-subtracted image: {len(values['x'])} detections")
-    for ax in axes:
-        ax.set(xlabel='x (pixel)', ylabel='y (pixel)')
+    Estimated sky background (left) and sky-subtracted image with all ``daofind`` detections circled and the five brightest ranked sources labeled (right).
 
 Fit a :class:`~astropop.math.models.PSFMoffatRadial` profile to the brightest
 detection. The unweighted least-squares fit uses individual pixels inside
@@ -250,75 +213,11 @@ solid curve covers the fitted region; the dashed continuation extrapolates
 the model through the sky annulus. This circular profile is a diagnostic,
 not a replacement for the aperture flux or a correction for neighboring stars.
 
-.. plot::
-    :include-source: false
+.. figure:: ../../_static/real_data/hd5980_psf_profile.png
     :alt: Brightest-star cutout beside individual pixel intensities and a fitted radial Moffat profile on a linear scale. Both panels mark the six-pixel aperture and ten-to-fifteen-pixel sky annulus.
-    :caption: The brightest detection (rank 1) in detector and radius coordinates. Cyan marks r = 6 px; orange marks r_ann = (10, 15) px. Gray points are measured pixels. The black Moffat curve is fitted inside the aperture (solid) and extrapolated outside it (dashed). The red horizontal line is the measured annulus sky, fixed during fitting.
+    :align: center
 
-    import matplotlib.pyplot as plt
-    import numpy as np
-    from astropy.modeling.fitting import TRFLSQFitter
-    from astropy.visualization import simple_norm
-    from astropop.math.models import PSFMoffatRadial
-    from matplotlib.patches import Circle
-    from workflow_figures import load_real_data
-
-    values = load_real_data('hd5980')
-    index = np.argmax(values['flux_e'])
-    x, y = values['x'][index], values['y'][index]
-    x0, y0 = int(round(x)) - 24, int(round(y)) - 24
-    cutout = values['combined_adu'][y0:y0 + 49, x0:x0 + 49]
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), layout='constrained')
-    ax = axes[0]
-    shown = ax.imshow(cutout, origin='lower', cmap='gray',
-                      extent=(x0 - 0.5, x0 + 48.5, y0 - 0.5, y0 + 48.5),
-                      norm=simple_norm(cutout, 'asinh', percent=99.5))
-    fig.colorbar(shown, ax=ax, label='Signal (ADU)')
-
-    # Keep detector coordinates so aperture centers match the measured table.
-    ax.plot(x, y, '+', color='white', ms=10)
-    ax.add_patch(Circle((x, y), 6, fill=False, color='cyan', lw=1.8,
-                        label='Aperture: 6 px'))
-    for radius in (10, 15):
-        ax.add_patch(Circle((x, y), radius, fill=False, color='orange',
-                            ls='--', lw=1.5,
-                            label='Sky annulus: 10–15 px' if radius == 10 else None))
-    ax.set(title='HD 5980: brightest detection',
-           xlabel='x (pixel)', ylabel='y (pixel)')
-    ax.legend(loc='lower left', fontsize='small')
-
-    # Use distances from the measured fractional centroid, retaining the sky level.
-    yy, xx = np.indices(cutout.shape)
-    radius = np.hypot(xx + x0 - x, yy + y0 - y)
-    selected = (radius < 22) & np.isfinite(cutout)
-    fit_pixels = selected & (radius <= 6)
-    sky_level = values['bkg_e'][index] / values['gain']
-
-    # For width=3 and power=2.5, this model's amplitude coefficient is 3×peak.
-    peak = np.max(cutout[fit_pixels]) - sky_level
-    initial = PSFMoffatRadial(flux=3 * peak, width=3, power=2.5, sky=sky_level,
-                              fixed={'sky': True},
-                              bounds={'width': (0.2, None), 'power': (1.05, None)})
-    profile = TRFLSQFitter()(initial, radius[fit_pixels], cutout[fit_pixels], maxiter=1000)
-
-    ax = axes[1]
-    ax.axvspan(0, 6, color='cyan', alpha=0.15, label='Source aperture')
-    ax.axvspan(10, 15, color='orange', alpha=0.2, label='Sky annulus')
-    ax.scatter(radius[selected], cutout[selected], s=6, color='0.6', alpha=0.35,
-                rasterized=True, label='Individual pixels')
-    inner_radius, outer_radius = np.linspace(0, 6, 160), np.linspace(6, 22, 240)
-    ax.plot(inner_radius, profile(inner_radius), 'k-',
-            label=f'Moffat fit: FWHM = {profile.fwhm:.2f} px')
-    ax.plot(outer_radius, profile(outer_radius), 'k--', label='Extrapolated model')
-    ax.axhline(sky_level, color='C3', ls='--',
-                label='Measured annulus sky')
-    ax.axvline(6, color='cyan', lw=1.5)
-    for boundary in (10, 15):
-        ax.axvline(boundary, color='orange', ls='--', lw=1)
-    ax.set(xlim=(0, 22), yscale='linear', title='Radial Moffat profile',
-           xlabel='Radius from measured centroid (pixel)', ylabel='Pixel signal (ADU)')
-    ax.set_ylim(0, max(np.max(cutout[selected]), profile(0)) * 1.15)
-    ax.legend(fontsize='x-small')
+    The brightest detection (rank 1) in detector and radius coordinates. Cyan marks r = 6 px; orange marks r_ann = (10, 15) px. Gray points are measured pixels. The black Moffat curve is fitted inside the aperture (solid) and extrapolated outside it (dashed). The red horizontal line is the measured annulus sky, fixed during fitting.
 
 Inspect flagged sources near image edges or masked pixels, and check aperture
 overlap and neighbors explicitly: the routine does not automatically flag
@@ -421,96 +320,11 @@ not an independent measurement of the camera's optical distortion or an
 astrometric residual map: a sparse quadratic fit can also absorb centroid and
 registration errors, especially near the corners.
 
-.. plot::
-    :context: reset
-    :include-source: false
+.. figure:: ../../_static/real_data/hd5980_wcs_sip.png
     :alt: HD 5980 image reprojected with north up and east right and labeled in right ascension and declination, beside detector-grid arrows showing the fitted nonlinear SIP correction in pixels.
-    :caption: North-up, east-right sky projection of the reduced stack (left) and its fitted quadratic SIP displacement in the original detector frame (right). Arrow lengths are enlarged 100 times; colors show the actual displacement.
+    :align: center
 
-    import matplotlib.pyplot as plt
-    import numpy as np
-    from astropy.wcs import WCS
-    from astropy.visualization import simple_norm
-    from workflow_figures import load_real_data, north_up_east_right
-
-    # Recorded solution for this exact stack; CRPIX follows FITS one-based centers.
-    recorded_wcs = WCS({
-        'WCSAXES': 2,
-        'CRPIX1': 256.5,
-        'CRPIX2': 256.5,
-        'PC1_1': 1.80180632077e-06,
-        'PC1_2': 0.000172352656348,
-        'PC2_1': -0.000172250394624,
-        'PC2_2': 1.82951815157e-06,
-        'CDELT1': 1.0,
-        'CDELT2': 1.0,
-        'CUNIT1': 'deg',
-        'CUNIT2': 'deg',
-        'CTYPE1': 'RA---TAN-SIP',
-        'CTYPE2': 'DEC--TAN-SIP',
-        'CRVAL1': 14.8704205949,
-        'CRVAL2': -72.1702963057,
-        'LONPOLE': 180.0,
-        'LATPOLE': -72.1702963057,
-        'MJDREF': 0.0,
-        'RADESYS': 'FK5',
-        'EQUINOX': 2000.0,
-        'A_ORDER': 2,
-        'A_0_2': 1.19179079322e-06,
-        'A_1_1': -1.76288481378e-06,
-        'A_2_0': -1.74697637136e-06,
-        'B_ORDER': 2,
-        'B_0_2': 1.82039792813e-06,
-        'B_1_1': 4.30274825374e-06,
-        'B_2_0': 2.40680857234e-06,
-        'AP_ORDER': 2,
-        'AP_0_0': 1.71394032929e-07,
-        'AP_0_1': 2.66519361196e-07,
-        'AP_0_2': -1.19179472421e-06,
-        'AP_1_0': 2.17988891611e-07,
-        'AP_1_1': 1.76287353416e-06,
-        'AP_2_0': 1.74697089764e-06,
-        'BP_ORDER': 2,
-        'BP_0_0': 5.04391969495e-07,
-        'BP_0_1': 7.56653076407e-07,
-        'BP_0_2': -1.82042065139e-06,
-        'BP_1_0': 5.87258535997e-07,
-        'BP_1_1': -4.30278137215e-06,
-        'BP_2_0': -2.40681747439e-06,
-    })
-    values = load_real_data('hd5980')
-    pixels = values['combined_adu']
-    fig = plt.figure(figsize=(10.6, 4.8), layout='constrained')
-
-    # Reproject only the displayed image; retain the detector WCS for measurements.
-    sky_pixels, sky_wcs = north_up_east_right(pixels, recorded_wcs)
-    ax = fig.add_subplot(1, 2, 1, projection=sky_wcs)
-    ax.imshow(sky_pixels, origin='lower', cmap='gray',
-              norm=simple_norm(pixels, 'asinh', percent=99.5))
-    ax.coords[0].set_major_formatter('hh:mm:ss')
-    ax.coords[1].set_major_formatter('dd:mm')
-    ax.coords[0].set_axislabel('Right ascension (FK5, J2000)')
-    ax.coords[1].set_axislabel('Declination (FK5, J2000)')
-    ax.coords.grid(color='cyan', alpha=0.35, ls=':')
-    ax.set_title('HD 5980: N up, E right')
-
-    # Keep the linear projection fixed so the difference contains only SIP.
-    linear = recorded_wcs.deepcopy()
-    linear.sip = None
-    linear.wcs.ctype = ['RA---TAN', 'DEC--TAN']
-    yy, xx = np.mgrid[0:511:9j, 0:511:9j]
-    linear_x, linear_y = linear.world_to_pixel(recorded_wcs.pixel_to_world(xx, yy))
-    dx, dy = linear_x - xx, linear_y - yy
-    amplitude = np.hypot(dx, dy)
-
-    ax = fig.add_subplot(1, 2, 2)
-    arrows = ax.quiver(xx, yy, dx, dy, amplitude, cmap='viridis',
-                       angles='xy', scale_units='xy', scale=0.01, width=0.006)
-    ax.quiverkey(arrows, 0.08, 0.06, 0.2, '0.2 pixel (arrows ×100)',
-                  labelpos='E', coordinates='axes')
-    fig.colorbar(arrows, ax=ax, label='Fitted SIP displacement (pixel)', shrink=0.8)
-    ax.set(xlim=(-60, 571), ylim=(-60, 571), aspect='equal',
-           xlabel='x (pixel)', ylabel='y (pixel)', title='Fitted nonlinear correction')
+    North-up, east-right sky projection of the reduced stack (left) and its fitted quadratic SIP displacement in the original detector frame (right). Arrow lengths are enlarged 100 times; colors show the actual displacement.
 
 Calibrate *V*-band magnitudes with an online catalog
 ----------------------------------------------------
@@ -647,93 +461,11 @@ still requires investigation of crowding, aperture corrections and standards.
    example, outlier rejection, intrinsic-scatter estimation, and optional color
    terms) to replace this simple weighted-mean estimator.
 
-.. plot::
-    :context: close-figs
-    :include-source: false
+.. figure:: ../../_static/real_data/hd5980_zero_point.png
     :alt: Complete detected field with catalog-matched stars marked, all measurable V-band zero-point offsets, and calibrated-minus-catalog residuals. Fit stars and excluded matches have different symbols.
-    :caption: Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. No magnitude, isolation or residual-clipping cut is used.
+    :align: center
 
-    from pathlib import Path
-    from astropy import units as u
-    from astropy.coordinates import SkyCoord
-    from astropy.table import Table
-    from astropy.visualization import simple_norm
-    import workflow_figures
-
-    # Reuse the preceding plot's recorded WCS and the local catalog snapshot.
-    snapshot_path = (Path(workflow_figures.__file__).resolve().parents[1]
-                     / '_static' / 'hd5980_gaia_dr3_v.ecsv')
-    reference = Table.read(snapshot_path)
-    ref_coords = SkyCoord(reference['ra'], reference['dec'], unit='deg', frame='icrs')
-    ref_mag = np.asarray(np.ma.filled(reference['mag'], np.nan))
-    ref_flux = np.asarray(np.ma.filled(reference['flux'], np.nan))
-    ref_flux_error = np.asarray(np.ma.filled(reference['flux_error'], np.nan))
-    ref_error = 2.5 / np.log(10) * ref_flux_error / ref_flux
-    validated = np.asarray(np.ma.filled(reference['phot_flag'], 0)) == 1
-    x, y = values['x'], values['y']
-    sky = recorded_wcs.pixel_to_world(x, y)
-
-    # Reciprocal matching prevents a reference source being reused for two stars.
-    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
-    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
-    matched = ((separation < 1 * u.arcsec)
-               & (reverse_index[reference_index] == np.arange(len(sky))))
-    magnitude, magnitude_error = ref_mag[reference_index], ref_error[reference_index]
-    flux, flux_error = values['flux_e'], values['flux_error_e']
-    target = sky.separation(SkyCoord('00:59:26 -72:09:53', unit=('hourangle', 'deg'))) < 10 * u.arcsec
-    plottable = (matched & np.isfinite(magnitude) & np.isfinite(flux) & (flux > 0))
-    usable = (plottable & (values['flags'] == 0) & ~target
-              & np.isfinite(flux_error) & (flux_error > 0)
-              & np.isfinite(magnitude_error) & (magnitude_error > 0)
-              & validated[reference_index])
-    excluded = plottable & ~usable
-
-    # Keep every measurable match in the diagnostic, including excluded points.
-    offsets = np.full(len(sky), np.nan)
-    offsets[plottable] = magnitude[plottable] + 2.5 * np.log10(flux[plottable] / 30.0)
-    instrumental_error = np.full(len(sky), np.nan)
-    instrumental_error[plottable] = (2.5 / np.log(10)
-                                    * flux_error[plottable] / flux[plottable])
-    offset_error = np.hypot(magnitude_error, instrumental_error)
-    weights = 1 / offset_error[usable]**2
-    zero_point = np.sum(weights * offsets[usable]) / np.sum(weights)
-    formal_error = 1 / np.sqrt(np.sum(weights))
-    residual = zero_point - offsets
-    rms = np.sqrt(np.mean(residual[usable]**2))
-
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.5), layout='constrained')
-    pixels = values['combined_adu']
-    axes[0].imshow(pixels, origin='lower', cmap='gray',
-                    norm=simple_norm(pixels, 'asinh', percent=99.5))
-    axes[0].scatter(x, y, s=14, facecolors='none', edgecolors='0.65',
-                    linewidths=0.5, label=f'{len(sky)} detected')
-    axes[0].scatter(x[usable], y[usable], s=46, facecolors='none', edgecolors='C0',
-                    label=f'{usable.sum()} fit stars')
-    axes[0].scatter(x[excluded], y[excluded], s=36, marker='x', color='C1',
-                    label=f'{excluded.sum()} excluded matches')
-    axes[0].scatter(x[target], y[target], marker='*', s=90, color='C3', label='Target')
-    axes[0].set(title=f'Full field: {plottable.sum()} V matches',
-                xlabel='x (pixel)', ylabel='y (pixel)')
-    axes[0].legend(fontsize='x-small', loc='lower left')
-
-    # Excluded stars have no error bars: some lack a usable catalog error.
-    for ax, ordinate in zip(axes[1:], [offsets, residual]):
-        ax.errorbar(magnitude[usable], ordinate[usable], yerr=offset_error[usable],
-                     fmt='o', ms=4, capsize=2, label=f'{usable.sum()} fit stars')
-        ax.scatter(magnitude[excluded], ordinate[excluded], marker='x', color='C1',
-                    label=f'{excluded.sum()} excluded matches')
-        ax.set_xlabel('Catalog V magnitude')
-        ax.grid(alpha=0.2)
-    axes[1].axhline(zero_point, color='C3',
-                    label=f'ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
-    axes[1].axhspan(zero_point - formal_error, zero_point + formal_error,
-                    color='C3', alpha=0.2)
-    axes[1].set(title='All measurable catalog matches',
-                ylabel='V catalog − m instrumental (mag)')
-    axes[1].legend(fontsize='x-small')
-    axes[2].axhline(0, color='C3', ls='--')
-    axes[2].set(title=f'Fit residual RMS = {rms:.3f} mag',
-                ylabel='V calibrated − V catalog (mag)')
+    Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. No magnitude, isolation or residual-clipping cut is used.
 
 References
 ----------

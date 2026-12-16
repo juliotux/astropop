@@ -706,56 +706,6 @@ def plot_photometric_calibration() -> Figure:
                                             ns['calibrators'], ns['check'])
 
 
-def load_real_data(name: str) -> dict[str, np.ndarray]:
-    """Download and reduce a real tutorial dataset once for its inline plots."""
-    from real_data_workflows import real_data
-
-    return real_data(name)
-
-
-def north_up_east_right(pixels: ImageLike, wcs: WCS) -> tuple[np.ndarray, WCS]:
-    """Regrid a celestial image onto a north-up, east-right TAN display.
-
-    Retain the input reference frame and nominal pixel area, enclosing its
-    curved footprint. Bilinear interpolation is for display, not photometry;
-    pixels outside the original detector are NaN. The input WCS is unchanged.
-    """
-    from astropy.wcs import WCS
-    from scipy.ndimage import map_coordinates
-
-    pixels = np.asarray(pixels, dtype=float)
-    height, width = pixels.shape
-    display_wcs = WCS(naxis=2)
-    display_wcs.wcs.ctype = ['RA---TAN', 'DEC--TAN']
-    display_wcs.wcs.crval = wcs.wcs.crval
-    display_wcs.wcs.radesys = wcs.wcs.radesys
-    display_wcs.wcs.equinox = wcs.wcs.equinox
-    display_wcs.wcs.crpix = [1, 1]
-
-    # Positive scales put east to the right and north up at the tangent point.
-    scale = np.sqrt(abs(np.linalg.det(wcs.pixel_scale_matrix)))
-    display_wcs.wcs.cdelt = [scale, scale]
-
-    # Sample every edge to enclose the footprint, including its SIP curvature.
-    edge_x = np.linspace(-0.5, width - 0.5, 100)
-    edge_y = np.linspace(-0.5, height - 0.5, 100)
-    border_x = np.concatenate([edge_x, edge_x, np.full(100, -0.5),
-                               np.full(100, width - 0.5)])
-    border_y = np.concatenate([np.full(100, -0.5), np.full(100, height - 0.5),
-                               edge_y, edge_y])
-    projected = np.array(display_wcs.world_to_pixel(wcs.pixel_to_world(border_x, border_y)))
-    lower = np.floor(projected.min(axis=1)).astype(int)
-    upper = np.ceil(projected.max(axis=1)).astype(int)
-    display_wcs.wcs.crpix -= lower
-
-    # Inverse-map display centers to detector centers; keep unobserved areas blank.
-    yy, xx = np.indices(tuple((upper - lower + 1)[::-1]))
-    input_x, input_y = wcs.world_to_pixel(display_wcs.pixel_to_world(xx, yy))
-    image = map_coordinates(pixels, [input_y, input_x], order=1,
-                            mode='constant', cval=np.nan)
-    return image, display_wcs
-
-
 def setup(app: Sphinx) -> dict[str, bool]:
     """Track the shared source used by the workflow figures."""
     from docutils.parsers.rst.directives.images import Figure as FigureDirective
@@ -785,17 +735,6 @@ def setup(app: Sphinx) -> dict[str, bool]:
 
     def track_source(app: Sphinx, docname: str, source: list[str]) -> None:
         """Invalidate pages when either plotting or example-replay code changes."""
-        if 'load_real_data(' in source[0]:
-            app.env.note_dependency(__file__)
-            app.env.note_dependency(str(Path(__file__).with_name('real_data_workflows.py')))
-            app.env.note_dependency(str(Path(__file__).with_name('guide_figures.py')))
-            app.env.note_dependency(str(Path(__file__).with_name('tutorial_notebooks.py')))
-        if 'hd5980_gaia_dr3_v.ecsv' in source[0]:
-            app.env.note_dependency(str(Path(__file__).resolve().parents[1]
-                                       / '_static' / 'hd5980_gaia_dr3_v.ecsv'))
-        if 'hilt781_ps1_g.ecsv' in source[0]:
-            app.env.note_dependency(str(Path(__file__).resolve().parents[1]
-                                       / '_static' / 'hilt781_ps1_g.ecsv'))
         if 'plot:: _ext/workflow_figures.py' in source[0]:
             app.env.note_dependency(__file__)
             app.env.note_dependency(str(Path(__file__).with_name('guide_figures.py')))

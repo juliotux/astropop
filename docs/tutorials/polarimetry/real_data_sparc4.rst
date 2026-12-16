@@ -20,16 +20,20 @@ This guide runs each step **once** in order:
 5. Track the brightest pair (Hilt 781) across the ``L2`` and ``L4`` sequences
    and fit the Stokes parameters.
 
-.. note:: **Network download required**
+.. note:: **Pre-computed outputs and downloadable notebook**
 
-    Building the plots downloads the archive through Astropy's cache and
-    runs the reduction and measurement steps shown here, once per dataset.
-    Subsequent builds reuse the cached archive. Running the recipe yourself
-    uses the same cache.
+    The figures and tables shown here were pre-computed from the full reduction
+    and stored under ``docs/_static/real_data/`` so the documentation builds
+    offline. You can :download:`download the full-reduction notebook <../real_data_notebooks/real_data_sparc4.ipynb>`
+    to re-execute the reduction locally (which fetches the 36 MiB archive
+    through Astropy's cache), and download the pre-computed
+    :download:`field photometry table (ECSV) <../../_static/real_data/sparc4_field_photometry.ecsv>`
+    and :download:`Hilt 781 beam-flux table (ECSV) <../../_static/real_data/sparc4_polarimetry_fluxes.ecsv>`.
 
-    The WCS solver and online catalog queries remain manual; these parts
-    are not run by the documentation build or offline doctests. The sky
-    and zero-point diagnostics reuse a recorded WCS and a local catalog snapshot.
+    In the default notebook configuration, the external Astrometry.net solver
+    and live Pan-STARRS1 query remain disabled (``RUN_ASTROMETRY = False``,
+    ``RUN_ONLINE_CATALOG = False``), reusing the recorded WCS and local
+    catalog snapshot.
 
 The archive labels the object **Hilt 652**, but its pointing and the fitted
 ordinary-beam astrometry identify **Hilt 781 (BD−12 5133)**. The brightest pair
@@ -159,47 +163,11 @@ The later tracking loop uses the same SNR-3 detection threshold:
     >>> print(f'Hilt 781 ref beams: O=({xo[best]:.2f}, {yo[best]:.2f}), '
     ...       f'E=({xe[best]:.2f}, {ye[best]:.2f})')  # doctest: +SKIP
 
-.. plot::
-    :include-source: false
+.. figure:: ../../_static/real_data/sparc4_pairs_apertures.png
     :alt: Two-panel figure showing the SPARC4 channel 1 reference frame with all classified Savart pairs connected on the left, and a zoomed cutout around Hilt 781 showing the ordinary and extraordinary apertures and sky annuli on the right.
-    :caption: Classified Savart-plate pairs on the reference ``L2`` frame (left) and zoomed cutout of Hilt 781 showing the 10 px apertures (solid) and 16–22 px sky annuli (dashed) for ordinary (cyan) and extraordinary (orange) beams (right).
+    :align: center
 
-    import matplotlib.pyplot as plt
-    from astropy.visualization import simple_norm
-    from matplotlib.patches import Circle
-    from workflow_figures import load_real_data
-
-    values = load_real_data('sparc4')
-    pixels = values['reference_adu']
-    best = int(values['best'])
-    xo, yo = values['xo'], values['yo']
-    xe, ye = values['xe'], values['ye']
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.8), layout='constrained')
-    norm = simple_norm(pixels, 'asinh', percent=99.5)
-    axes[0].imshow(pixels, origin='lower', cmap='gray', norm=norm)
-
-    # Each line joins the two measured beams of one physical field star.
-    for x1, y1, x2, y2 in zip(xo, yo, xe, ye):
-        axes[0].plot([x1, x2], [y1, y2], '-', color='yellow', lw=0.7)
-    axes[0].scatter(xo, yo, s=25, facecolors='none', edgecolors='cyan', label='Ordinary')
-    axes[0].scatter(xe, ye, s=25, facecolors='none', edgecolors='orange', label='Extraordinary')
-    axes[0].set_title(f'Classified Savart pairs: {len(xo)}')
-    axes[0].legend(fontsize='small')
-
-    # Show both target beams using the same pixel coordinates and stretch.
-    axes[1].imshow(pixels, origin='lower', cmap='gray', norm=norm)
-    for x, y, color, label in [(xo[best], yo[best], 'cyan', 'O'),
-                               (xe[best], ye[best], 'orange', 'E')]:
-        for radius in (10, 16, 22):
-            axes[1].add_patch(Circle((x, y), radius, fill=False, color=color,
-                                     ls='-' if radius == 10 else '--'))
-        axes[1].annotate(label, (x, y), xytext=(12, 8),
-                         textcoords='offset points', color=color)
-    axes[1].set(xlim=(min(xo[best], xe[best]) - 32, max(xo[best], xe[best]) + 32),
-                ylim=(min(yo[best], ye[best]) - 30, max(yo[best], ye[best]) + 30),
-                title='Hilt 781: apertures and sky annuli')
-    for ax in axes:
-        ax.set(xlabel='x (pixel)', ylabel='y (pixel)')
+    Classified Savart-plate pairs on the reference ``L2`` frame (left) and zoomed cutout of Hilt 781 showing the 10 px apertures (solid) and 16–22 px sky annuli (dashed) for ordinary (cyan) and extraordinary (orange) beams (right).
 
 
 Inspect the two beam profiles
@@ -218,73 +186,11 @@ Comparing the two beams helps reveal different wings, neighbors or sky levels
 that can bias ``F_o / F_e``. Similar-looking profiles alone do not establish
 that the apertures contain the same fraction of each beam's total light.
 
-.. plot::
-    :include-source: false
+.. figure:: ../../_static/real_data/sparc4_beam_profiles.png
     :alt: Ordinary and extraordinary beam cutouts for Hilt 781, each beside measured pixel intensities and a radial Moffat fit on a linear scale, with its aperture and sky annulus marked.
-    :caption: The same r = 10 px aperture and r_ann = (16, 22) px sky annulus in detector and radius coordinates for both beams. Gray points are measured pixels. Black Moffat curves are fitted inside the aperture (solid) and extrapolated outside it (dashed). Red horizontal lines show the measured annulus backgrounds, held fixed during fitting.
+    :align: center
 
-    import matplotlib.pyplot as plt
-    import numpy as np
-    from astropy.modeling.fitting import TRFLSQFitter
-    from astropy.visualization import simple_norm
-    from astropop.math.models import PSFMoffatRadial
-    from matplotlib.patches import Circle
-    from workflow_figures import load_real_data
-
-    values = load_real_data('sparc4')
-    pixels = values['reference_adu']
-    best = int(values['best'])
-    fig, axes = plt.subplots(2, 2, figsize=(10, 8), layout='constrained')
-
-    for row, (beam, name, color) in enumerate([
-            ('o', 'Ordinary', 'cyan'), ('e', 'Extraordinary', 'orange')]):
-        x, y = values['x' + beam][best], values['y' + beam][best]
-        x0, y0 = int(round(x)) - 29, int(round(y)) - 29
-        cutout = pixels[y0:y0 + 59, x0:x0 + 59]
-        ax = axes[row, 0]
-        shown = ax.imshow(cutout, origin='lower', cmap='gray',
-                          extent=(x0 - 0.5, x0 + 58.5, y0 - 0.5, y0 + 58.5),
-                          norm=simple_norm(cutout, 'asinh', percent=99.5))
-        fig.colorbar(shown, ax=ax, label='Signal (ADU)', shrink=0.8)
-
-        # Keep detector coordinates to overlay the measured fractional centroid.
-        ax.plot(x, y, '+', color='white')
-        for radius in (10, 16, 22):
-            ax.add_patch(Circle((x, y), radius, fill=False, color=color,
-                                ls='-' if radius == 10 else '--', lw=1.5))
-        ax.set(title=f'Hilt 781: {name.lower()} beam',
-               xlabel='x (pixel)', ylabel='y (pixel)')
-
-        yy, xx = np.indices(cutout.shape)
-        radius = np.hypot(xx + x0 - x, yy + y0 - y)
-        selected = (radius < 28) & np.isfinite(cutout)
-        fit_pixels = selected & (radius <= 10)
-
-        # Photometry used electrons; the model and displayed pixels use ADU.
-        sky_level = values['bkg_' + beam][best] / values['gain']
-        peak = np.max(cutout[fit_pixels]) - sky_level
-        initial = PSFMoffatRadial(flux=3 * peak, width=3, power=2.5, sky=sky_level,
-                                  fixed={'sky': True},
-                                  bounds={'width': (0.2, None), 'power': (1.05, None)})
-        profile = TRFLSQFitter()(initial, radius[fit_pixels], cutout[fit_pixels], maxiter=1000)
-
-        ax = axes[row, 1]
-        ax.axvspan(0, 10, color=color, alpha=0.18, label='Source aperture')
-        ax.axvspan(16, 22, color='C2', alpha=0.15, label='Sky annulus')
-        ax.scatter(radius[selected], cutout[selected], s=5, color='0.6', alpha=0.35,
-                    label='Individual pixels', rasterized=True)
-        inner_radius, outer_radius = np.linspace(0, 10, 160), np.linspace(10, 28, 240)
-        ax.plot(inner_radius, profile(inner_radius), 'k-',
-                label=f'Moffat fit: FWHM = {profile.fwhm:.2f} px')
-        ax.plot(outer_radius, profile(outer_radius), 'k--', label='Extrapolated model')
-        ax.axhline(sky_level, color='C3', ls='--', label='Measured annulus sky')
-        ax.axvline(10, color=color)
-        for boundary in (16, 22):
-            ax.axvline(boundary, color='C2', ls='--', lw=1)
-        ax.set(xlim=(0, 28), ylim=(0, max(np.max(cutout[selected]), profile(0)) * 1.15),
-               yscale='linear', title=f'{name} beam: radial Moffat profile',
-               xlabel='Radius from measured centroid (pixel)', ylabel='Pixel signal (ADU)')
-        ax.legend(fontsize='x-small')
+    The same r = 10 px aperture and r_ann = (16, 22) px sky annulus in detector and radius coordinates for both beams. Gray points are measured pixels. Black Moffat curves are fitted inside the aperture (solid) and extrapolated outside it (dashed). Red horizontal lines show the measured annulus backgrounds, held fixed during fitting.
 
 3. Solve the WCS from the ordinary beam only
 --------------------------------------------
@@ -376,97 +282,11 @@ independent optical-distortion measurement or a map of astrometric residuals.
 Its behavior between the sparse fitted stars and near the edges needs separate
 validation before using it for precision astrometry.
 
-.. plot::
-    :context: reset
-    :include-source: false
+.. figure:: ../../_static/real_data/sparc4_wcs_sip.png
     :alt: North-up, east-right SPARC4 reference exposure with WCSAxes sky coordinates and ordinary-beam sources circled, beside a detector-grid map of the fitted SIP correction.
-    :caption: North-up, east-right sky coordinates apply to the ordinary beam (cyan); the source markers follow the reprojection. The second panel remains in the original detector frame and shows the fitted nonlinear SIP displacement relative to the linear TAN model; arrow lengths are enlarged 10 times.
+    :align: center
 
-    import matplotlib.pyplot as plt
-    import numpy as np
-    from astropy.wcs import WCS
-    from astropy.visualization import simple_norm
-    from workflow_figures import load_real_data, north_up_east_right
-
-    # This FITS WCS belongs to the first L2 exposure and the ordinary beam only.
-    recorded_wcs = WCS({
-        'WCSAXES': 2,
-        'CRPIX1': 512.5,
-        'CRPIX2': 512.5,
-        'PC1_1': -9.35454931222e-05,
-        'PC1_2': 2.27045024952e-06,
-        'PC2_1': 2.58854529579e-06,
-        'PC2_2': 9.38404349727e-05,
-        'CDELT1': 1.0,
-        'CDELT2': 1.0,
-        'CUNIT1': 'deg',
-        'CUNIT2': 'deg',
-        'CTYPE1': 'RA---TAN-SIP',
-        'CTYPE2': 'DEC--TAN-SIP',
-        'CRVAL1': 280.003083599,
-        'CRVAL2': -12.4048461548,
-        'LONPOLE': 180.0,
-        'LATPOLE': -12.4048461548,
-        'MJDREF': 0.0,
-        'RADESYS': 'FK5',
-        'EQUINOX': 2000.0,
-        'A_ORDER': 2,
-        'A_0_2': 4.68950760991e-06,
-        'A_1_1': 1.51867553469e-05,
-        'A_2_0': 4.5652730458e-06,
-        'B_ORDER': 2,
-        'B_0_2': 1.3079832408e-05,
-        'B_1_1': 1.36821077764e-05,
-        'B_2_0': 2.78308586875e-06,
-        'AP_ORDER': 2,
-        'AP_0_0': -0.000371081213067,
-        'AP_0_1': 7.38125908654e-05,
-        'AP_0_2': -4.68819926014e-06,
-        'AP_1_0': 7.01671998008e-05,
-        'AP_1_1': -1.5186449534e-05,
-        'AP_2_0': -4.56360528877e-06,
-        'BP_ORDER': 2,
-        'BP_0_0': -0.000447991992325,
-        'BP_0_1': 0.000106215416341,
-        'BP_0_2': -1.30781652208e-05,
-        'BP_1_0': 8.26422346664e-05,
-        'BP_1_1': -1.36817710647e-05,
-        'BP_2_0': -2.78135928521e-06,
-    })
-    values = load_real_data('sparc4')
-    pixels = values['reference_adu']
-    fig = plt.figure(figsize=(10.6, 4.8), layout='constrained')
-    sky_pixels, sky_wcs = north_up_east_right(pixels, recorded_wcs)
-    ax = fig.add_subplot(1, 2, 1, projection=sky_wcs)
-    ax.imshow(sky_pixels, origin='lower', cmap='gray',
-              norm=simple_norm(pixels, 'asinh', percent=99.5))
-    # Transform detector centroids through their own WCS onto the display grid.
-    ax.scatter(values['xo'], values['yo'], transform=ax.get_transform(recorded_wcs),
-                s=45, facecolors='none',
-                edgecolors='cyan', linewidths=0.8)
-    ax.coords[0].set_major_formatter('hh:mm:ss')
-    ax.coords[1].set_major_formatter('dd:mm')
-    ax.coords[0].set_axislabel('Right ascension (FK5, J2000)')
-    ax.coords[1].set_axislabel('Declination (FK5, J2000)')
-    ax.coords.grid(color='cyan', alpha=0.35, ls=':')
-    ax.set_title('Ordinary-beam sky: N up, E right')
-
-    # Removing SIP preserves the tangent point, scale and orientation.
-    linear = recorded_wcs.deepcopy()
-    linear.sip = None
-    linear.wcs.ctype = ['RA---TAN', 'DEC--TAN']
-    yy, xx = np.mgrid[0:1023:9j, 0:1023:9j]
-    lx, ly = linear.world_to_pixel(recorded_wcs.pixel_to_world(xx, yy))
-    dx, dy = lx - xx, ly - yy
-    amplitude = np.hypot(dx, dy)
-    ax = fig.add_subplot(1, 2, 2)
-    arrows = ax.quiver(xx, yy, dx, dy, amplitude, cmap='viridis',
-                       angles='xy', scale_units='xy', scale=0.1, width=0.005)
-    ax.quiverkey(arrows, 0.08, 0.06, 2, '2 pixels (arrows ×10)',
-                  labelpos='E', coordinates='axes')
-    fig.colorbar(arrows, ax=ax, label='Fitted SIP displacement (pixel)', shrink=0.8)
-    ax.set(xlim=(-120, 1143), ylim=(-120, 1143), aspect='equal',
-           xlabel='x (pixel)', ylabel='y (pixel)', title='Fitted nonlinear correction')
+    North-up, east-right sky coordinates apply to the ordinary beam (cyan); the source markers follow the reprojection. The second panel remains in the original detector frame and shows the fitted nonlinear SIP displacement relative to the linear TAN model; arrow lengths are enlarged 10 times.
 
 4. Calibrate total-intensity photometry of all field stars
 ----------------------------------------------------------
@@ -593,89 +413,11 @@ residuals are for the same stars, not independent checks. This expanded field
 comparison is still provisional: inspect blending, aperture losses, effective
 gain and color terms before accepting the calibration.
 
-.. plot::
-    :context: close-figs
-    :include-source: false
+.. figure:: ../../_static/real_data/sparc4_zero_point.png
     :alt: Complete classified-pair field with catalog-matched stars marked, all measurable PS1 g zero-point offsets, and calibrated-minus-catalog residuals. Fit stars and excluded matches have different symbols.
-    :caption: Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. The reference query uses 0 < PS1 g < 19; no isolation or residual-clipping cut is used.
+    :align: center
 
-    from pathlib import Path
-    from astropy import units as u
-    from astropy.coordinates import SkyCoord
-    from astropy.table import Table
-    from astropy.visualization import simple_norm
-    import workflow_figures
-
-    # Reuse the preceding plot's recorded WCS and the local catalog snapshot.
-    snapshot_path = (Path(workflow_figures.__file__).resolve().parents[1]
-                     / '_static' / 'hilt781_ps1_g.ecsv')
-    reference = Table.read(snapshot_path)
-    ref_coords = SkyCoord(reference['raMean'], reference['decMean'], unit='deg', frame='icrs')
-    ref_mag = np.asarray(np.ma.filled(reference['gMeanPSFMag'], np.nan))
-    ref_error = np.asarray(np.ma.filled(reference['gMeanPSFMagErr'], np.nan))
-    x, y = values['xo'], values['yo']
-    sky = recorded_wcs.pixel_to_world(x, y)
-
-    # Reciprocal matching prevents a reference source being reused for two stars.
-    reference_index, separation, _ = sky.match_to_catalog_sky(ref_coords)
-    reverse_index, _, _ = ref_coords.match_to_catalog_sky(sky)
-    matched = ((separation < 1 * u.arcsec)
-               & (reverse_index[reference_index] == np.arange(len(sky))))
-    magnitude, magnitude_error = ref_mag[reference_index], ref_error[reference_index]
-    flux, flux_error = values['total_flux'], values['total_err']
-    target = np.arange(len(sky)) == int(values['best'])
-    plottable = (matched & np.isfinite(magnitude) & np.isfinite(flux) & (flux > 0))
-    usable = (plottable & values['pair_good'] & ~target
-              & np.isfinite(flux_error) & (flux_error > 0)
-              & np.isfinite(magnitude_error) & (magnitude_error > 0))
-    excluded = plottable & ~usable
-
-    # Keep every measurable match in the diagnostic, including excluded points.
-    offsets = np.full(len(sky), np.nan)
-    offsets[plottable] = magnitude[plottable] + 2.5 * np.log10(flux[plottable] / values['exptime'])
-    instrumental_error = np.full(len(sky), np.nan)
-    instrumental_error[plottable] = (2.5 / np.log(10)
-                                    * flux_error[plottable] / flux[plottable])
-    offset_error = np.hypot(magnitude_error, instrumental_error)
-    weights = 1 / offset_error[usable]**2
-    zero_point = np.sum(weights * offsets[usable]) / np.sum(weights)
-    formal_error = 1 / np.sqrt(np.sum(weights))
-    residual = zero_point - offsets
-    rms = np.sqrt(np.mean(residual[usable]**2))
-
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.5), layout='constrained')
-    pixels = values['reference_adu']
-    axes[0].imshow(pixels, origin='lower', cmap='gray',
-                    norm=simple_norm(pixels, 'asinh', percent=99.5))
-    axes[0].scatter(x, y, s=14, facecolors='none', edgecolors='0.65',
-                    linewidths=0.5, label=f'{len(sky)} detected')
-    axes[0].scatter(x[usable], y[usable], s=46, facecolors='none', edgecolors='C0',
-                    label=f'{usable.sum()} fit stars')
-    axes[0].scatter(x[excluded], y[excluded], s=36, marker='x', color='C1',
-                    label=f'{excluded.sum()} excluded matches')
-    axes[0].scatter(x[target], y[target], marker='*', s=90, color='C3', label='Target')
-    axes[0].set(title=f"Full field: {plottable.sum()} PS1 g matches",
-                xlabel='x (pixel)', ylabel='y (pixel)')
-    axes[0].legend(fontsize='x-small', loc='lower left')
-
-    # Excluded stars have no error bars: some lack a usable catalog error.
-    for ax, ordinate in zip(axes[1:], [offsets, residual]):
-        ax.errorbar(magnitude[usable], ordinate[usable], yerr=offset_error[usable],
-                     fmt='o', ms=4, capsize=2, label=f'{usable.sum()} fit stars')
-        ax.scatter(magnitude[excluded], ordinate[excluded], marker='x', color='C1',
-                    label=f'{excluded.sum()} excluded matches')
-        ax.set_xlabel("Catalog PS1 g magnitude")
-        ax.grid(alpha=0.2)
-    axes[1].axhline(zero_point, color='C3',
-                    label=f'ZP = {zero_point:.3f} ± {formal_error:.3f} mag')
-    axes[1].axhspan(zero_point - formal_error, zero_point + formal_error,
-                    color='C3', alpha=0.2)
-    axes[1].set(title='All measurable catalog matches',
-                ylabel="PS1 g catalog − m instrumental (mag)")
-    axes[1].legend(fontsize='x-small')
-    axes[2].axhline(0, color='C3', ls='--')
-    axes[2].set(title=f'Fit residual RMS = {rms:.3f} mag',
-                ylabel="PS1 g calibrated − PS1 g catalog (mag)")
+    Every detected star or classified pair appears in the field map. Every reciprocal match with a reference magnitude and positive finite flux appears in both magnitude panels. Blue circles enter the fit; orange crosses are excluded by quality flags, missing or zero catalog errors, or the target reservation. The reference query uses 0 < PS1 g < 19; no isolation or residual-clipping cut is used.
 
 5. Fit Hilt 781 half-wave (``L2``) and quarter-wave (``L4``) polarimetry
 ------------------------------------------------------------------------
@@ -782,47 +524,17 @@ Verified target ``L2`` beam photometry at
     L4: k=0.9803, q=-0.02836+/-0.00042, u=+0.03564+/-0.00073, v=+0.00009+/-0.00037,
         P=4.554+/-0.063%, theta=64.25+/-0.40 deg (instrumental), RMS resid=0.00094
 
-.. plot::
-    :include-source: false
+.. figure:: ../../_static/real_data/sparc4_halfwave_fit.png
     :alt: Hilt 781 half-wave modulation curve and residuals across 16 retarder angles from 0 to 337.5 degrees.
-    :caption: Half-wave (``L2``) normalized beam modulation and SLS fit for Hilt 781. The 90°-period curve fits tightly with an RMS residual of ``0.00065``.
+    :align: center
 
-    import numpy as np
-    from astropy import units as u
-    from astropop.polarimetry import SLSDualBeamPolarimetry
-    from workflow_figures import draw_polarimetry, load_real_data
+    Half-wave (``L2``) normalized beam modulation and SLS fit for Hilt 781. The 90°-period curve fits tightly with an RMS residual of ``0.00065``.
 
-    # Use the freshly measured beam fluxes and the tutorial's SLS settings.
-    values = load_real_data('sparc4')
-    psi = values['psi2']
-    result = SLSDualBeamPolarimetry('halfwave', compute_k=True, zero=0.0).compute(
-        psi, values['fo2'], values['fe2'], values['eo2'], values['ee2'])
-    residual = result.zi.nominal - result.model(psi * u.deg).nominal
-    fig = draw_polarimetry(psi, result)
-    fig.axes[0].set_title(
-        f'Hilt 781: halfwave fit (k={result.k:.4f}, '
-        f'RMS={np.sqrt(np.mean(residual**2)):.5f})')
-
-.. plot::
-    :include-source: false
+.. figure:: ../../_static/real_data/sparc4_quarterwave_fit.png
     :alt: Hilt 781 quarter-wave modulation curve and residuals across 16 retarder angles with iterative beam-normalization fitting.
-    :caption: Quarter-wave (``L4``) modulation fit using iterative ``k`` estimation (``compute_k=True``, fitted ``k = 0.9803``). The RMS residual is ``0.00094``, with ``P = 4.554 ± 0.063%`` and ``v = +0.00009 ± 0.00037``. The fitted circular component is compatible with zero under this measurement model; it is not an independent calibration of the instrument's circular-polarization response.
+    :align: center
 
-    import numpy as np
-    from astropy import units as u
-    from astropop.polarimetry import SLSDualBeamPolarimetry
-    from workflow_figures import draw_polarimetry, load_real_data
-
-    # Use the freshly measured beam fluxes and the tutorial's SLS settings.
-    values = load_real_data('sparc4')
-    psi = values['psi4']
-    result = SLSDualBeamPolarimetry('quarterwave', compute_k=True, zero=0.0).compute(
-        psi, values['fo4'], values['fe4'], values['eo4'], values['ee4'])
-    residual = result.zi.nominal - result.model(psi * u.deg).nominal
-    fig = draw_polarimetry(psi, result)
-    fig.axes[0].set_title(
-        f'Hilt 781: quarterwave fit (k={result.k:.4f}, '
-        f'RMS={np.sqrt(np.mean(residual**2)):.5f})')
+    Quarter-wave (``L4``) modulation fit using iterative ``k`` estimation (``compute_k=True``, fitted ``k = 0.9803``). The RMS residual is ``0.00094``, with ``P = 4.554 ± 0.063%`` and ``v = +0.00009 ± 0.00037``. The fitted circular component is compatible with zero under this measurement model; it is not an independent calibration of the instrument's circular-polarization response.
 
 .. note:: **Uncertainties and background variance**
 

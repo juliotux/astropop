@@ -139,7 +139,7 @@ def example_inventory():
 
 
 def check_notebooks():
-    """Validate generated notebook schemas and Python syntax without execution."""
+    """Validate generated and real-data notebook schemas and Python syntax without execution."""
     import nbformat
 
     docs = Path(__file__).resolve().parents[1]
@@ -155,7 +155,20 @@ def check_notebooks():
                 continue
             compile(cell.source, f'{name}.ipynb:cell {index}', 'exec')
             cells += 1
-    print(f'Validated {len(WORKFLOWS)} generated notebook schemas and {cells} code cells; '
+
+    real_data_notebooks = sorted((docs / 'tutorials' / 'real_data_notebooks').glob('*.ipynb'))
+    real_cells = 0
+    for path in real_data_notebooks:
+        notebook = nbformat.read(path, as_version=4)
+        nbformat.validate(notebook)
+        for index, cell in enumerate(notebook.cells):
+            if cell.cell_type != 'code':
+                continue
+            compile(cell.source, f'{path.name}:cell {index}', 'exec')
+            real_cells += 1
+
+    print(f'Validated {len(WORKFLOWS)} generated notebooks ({cells} code cells) and '
+          f'{len(real_data_notebooks)} real-data notebooks ({real_cells} code cells); '
           'not executed')
 
 
