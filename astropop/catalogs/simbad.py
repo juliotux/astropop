@@ -12,9 +12,7 @@ from astroquery.simbad.core import SimbadClass as _SimbadClass
 
 import numpy as np
 import warnings
-from astropy.table import Table
 from astroquery.simbad import Simbad
-from astropy import units as u
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ._online_tools import _column_quantity, _create_astroquery_client, \
@@ -132,17 +130,15 @@ def _simbad_query_id(
 
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', UserWarning)
-        q = _timeout_retry(s.query_region, SkyCoord(ra, dec,
-                                                    unit=(u.degree, u.degree)),
+        q = _timeout_retry(s.query_region,
+                           SkyCoord(ra, dec, unit=(_u.degree, _u.degree)),
                            radius=limit_angle)
 
     if q is not None and len(q):
-        if 'ra' in q.colnames:
-            coords = SkyCoord(q['ra'], q['dec'], unit='deg')
-            center = SkyCoord(ra, dec, unit='deg')
-            q = q[np.argsort(coords.separation(center))]
-        key = 'main_id' if 'main_id' in q.colnames else 'MAIN_ID'
-        name = string_fix(q[key][0])
+        coords = SkyCoord(q['ra'], q['dec'], unit='deg')
+        center = SkyCoord(ra, dec, unit='deg')
+        q = q[np.argsort(coords.separation(center))]
+        name = string_fix(q['main_id'][0])
         ids: list[str] | None = None
         for i in name_order:
             if i == 'MAIN_ID' or name.startswith(i + ' '):
@@ -152,8 +148,7 @@ def _simbad_query_id(
                 if identifiers is None or len(identifiers) == 0:
                     ids = []
                 else:
-                    id_key = 'id' if 'id' in identifiers.colnames else 'ID'
-                    ids = [string_fix(val) for val in identifiers[id_key]]
+                    ids = [string_fix(val) for val in identifiers['id']]
             for k in ids:
                 if k.startswith(i + ' '):
                     return _strip_spaces(k)
@@ -272,7 +267,9 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
     ) -> SkyCoord:
         """Resolve search coordinates, reusing this catalog's SIMBAD client."""
-        if isinstance(center, (str, bytes)):
+        if isinstance(center, bytes):
+            center = string_fix(center)
+        if isinstance(center, str):
             try:
                 return SkyCoord(center)
             except ValueError:
@@ -299,17 +296,10 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         if self._s is None:
             self._s = _create_astroquery_client(
                 Simbad, find_mirror=self._find_mirror)
-        self._tap = hasattr(type(self._s), 'tap')
-        if self._tap:
-            self._s.ROW_LIMIT = -1
-            self._s.add_votable_fields('pmra', 'pmdec', 'coo_bibcode')
-            if self.filters:
-                self._s.add_votable_fields('flux')
-        else:
-            self._s.add_votable_fields('pm')
-            self._s.ROW_LIMIT = 0
-            for filt in self.filters:
-                self._s.add_votable_fields(f'fluxdata({filt})')
+        self._s.ROW_LIMIT = -1
+        self._s.add_votable_fields('pmra', 'pmdec', 'coo_bibcode')
+        if self.filters:
+            self._s.add_votable_fields('flux')
 
     def _do_query(self) -> None:
         """Query SIMBAD and populate identifiers, coordinates and photometry.
@@ -317,32 +307,28 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         Normalize TAP columns to the shared catalog schema and sort TAP results by
         angular distance. Coordinates use ICRS at J2000 with proper motions.
         """
-        # We query everything in J2000 and query propermotion too
-        kwargs = {} if self._tap else {'epoch': 'J2000'}
         self._query = astroquery_query(self._s.query_region,
                                        self._center,
-                                       radius=self._radius, **kwargs)
+                                       radius=self._radius)
         if len(self._query) == 0:
             raise RuntimeError('No online catalog result found.')
-        if self._tap:
-            self._query = _normalize_tap_result(self._query, self.filters)
-            coords = SkyCoord(self._query['RA'], self._query['DEC'], unit='deg')
-            order = np.argsort(coords.separation(self._center))
-            self._query = self._query[order]
+        self._query = _normalize_tap_result(self._query, self.filters)
+        coords = SkyCoord(self._query['RA'], self._query['DEC'], unit='deg')
+        order = np.argsort(coords.separation(self._center))
+        self._query = self._query[order]
         ids = np.array([string_fix(i) for i in self._query['MAIN_ID']])
         for band in self.filters:
             if self._mags_table is None:
-                self._mags_table = Table()
-                self._mags_bib = {}
+                self._mags_table = _Table()
             m = np.array(self._query[f'FLUX_{band}'])
             mags_error = np.array(self._query[f'FLUX_ERROR_{band}'])
             self._mags_table[f'{band}'] = m
             self._mags_table[f'{band}_error'] = mags_error
 
-        pmra = _column_quantity(self._query['PMRA'], u.mas / u.yr)
-        pmdec = _column_quantity(self._query['PMDEC'], u.mas / u.yr)
+        pmra = _column_quantity(self._query['PMRA'], _u.mas / _u.yr)
+        pmdec = _column_quantity(self._query['PMDEC'], _u.mas / _u.yr)
         sk = SkyCoord(self._query['RA'], self._query['DEC'],
-                      unit=('degree' if self._tap else 'hourangle', 'degree'),
+                      unit=('degree', 'degree'),
                       pm_ra_cosdec=pmra,
                       pm_dec=pmdec,
                       obstime='J2000.0', frame='icrs')

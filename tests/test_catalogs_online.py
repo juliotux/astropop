@@ -1965,25 +1965,37 @@ def test_simbad_query_id_no_match(monkeypatch):
     assert_equal(simbad_mod._simbad_query_id(10.0, 20.0, '1 arcsec'), '')
 
 
-def test_simbad_setup_catalog_legacy(monkeypatch):
+def test_simbad_resolve_bytes_center(monkeypatch):
     from astropop.catalogs import simbad as simbad_mod
 
-    class LegacySimbad:
-        ROW_LIMIT = -1
-
-        def __init__(self):
+    class FakeSimbad:
+        def __init__(self, **kwargs):
             self.fields = []
 
-        def add_votable_fields(self, *args):
-            self.fields.extend(args)
+        def add_votable_fields(self, *fields):
+            self.fields.extend(fields)
 
-    monkeypatch.setattr(simbad_mod, 'Simbad', LegacySimbad)
-    cat = simbad_mod.SimbadSourcesCatalog.__new__(simbad_mod.SimbadSourcesCatalog)
-    cat._filters = ['V']
-    cat._setup_catalog()
-    assert_false(cat._tap)
-    assert_equal(cat._s.ROW_LIMIT, 0)
-    assert_equal(cat._s.fields, ['pm', 'fluxdata(V)'])
+        def query_object(self, name):
+            assert_equal(name, 'Sirius')
+            return Table({'ra': [101.25], 'dec': [-16.5]})
+
+        def query_region(self, center, radius):
+            return Table({
+                'main_id': ['* alf CMa'],
+                'ra': [center.ra.deg],
+                'dec': [center.dec.deg],
+                'pmra': [0.0],
+                'pmdec': [0.0],
+                'coo_bibcode': ['bib'],
+            })
+
+    monkeypatch.setattr(simbad_mod, 'Simbad', FakeSimbad)
+    cat = simbad_mod.SimbadSourcesCatalog(b'Sirius', '10 arcsec')
+    assert_equal(cat.sources_id(), ['* alf CMa'])
+    cat_coord = simbad_mod.SimbadSourcesCatalog(
+        b'06h45m09s -16d42m58s', '10 arcsec'
+    )
+    assert_almost_equal(cat_coord.center.ra.deg, 101.2875, decimal=3)
 
 
 class Test_FindMirror:
