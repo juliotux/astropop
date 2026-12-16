@@ -1637,13 +1637,10 @@ def test_vizier_missing_module_attribute():
         getattr(vizier, 'not_a_catalog')
 
 
-@pytest.mark.parametrize('modern', [False, True])
-def test_simbad_name_resolution_column_formats(modern):
+def test_simbad_name_resolution_column_formats():
     class Resolver:
         def query_object(self, name):
-            if modern:
-                return Table({'ra': [101.25], 'dec': [-16.5]})
-            return Table({'RA': ['06 45 00'], 'DEC': ['-16 30 00']})
+            return Table({'ra': [101.25], 'dec': [-16.5]})
 
     result = astroquery_skycoord('Sirius', simbad=Resolver())
     assert_almost_equal(result.ra.degree, 101.25)

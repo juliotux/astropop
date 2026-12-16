@@ -24,7 +24,6 @@ from ..py_utils import check_number, string_fix
 
 _R = _t.TypeVar('_R')
 
-MAX_PARALLEL_QUERY = 30
 MAX_RETRIES_TIMEOUT = 10
 
 
@@ -195,11 +194,7 @@ def astroquery_skycoord(
             if t is None or len(t) == 0:
                 raise ValueError(f'Coordinates {center} could not be'
                                  ' resolved.')
-            # The TAP interface (Astroquery >= 0.4.8) returns degrees
-            # under lowercase names; the legacy interface used sexagesimal.
-            if 'ra' in t.colnames and 'dec' in t.colnames:
-                return SkyCoord(t['ra'][0], t['dec'][0], unit='deg')
-            return guess_coordinates(t['RA'][0], t['DEC'][0], skycoord=True)
+            return SkyCoord(t['ra'][0], t['dec'][0], unit='deg')
     if isinstance(center, (tuple, list, np.ndarray)):
         coords_arr = np.asarray(center)
         if coords_arr.ndim == 1 and len(coords_arr) == 2:
