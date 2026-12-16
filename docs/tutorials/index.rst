@@ -17,3 +17,4 @@ Module usage and technical contracts are in :doc:`../modules/index`.
     astrometry_catalogs/index
     polarimetry/index
     diagnostics/index
+    real_data/index

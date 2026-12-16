@@ -7,10 +7,10 @@ a solved WCS and local standards from :doc:`../astrometry_catalogs/index`.
 The light curve uses a separate individual-exposure sequence with the same
 calibration masters, not the stacked image. Each workflow saves measurements
 and quality information. The three synthetic workflows run offline with
-:doc:`../../getting_started/examples`; :doc:`real_data_hd5980` (OPD stacked
-photometry) and :doc:`real_data_toi1853` (SPARC4 channel 1 light curve) are
-pre-executed notebooks rendered directly in the documentation (and downloadable
-to re-execute locally).
+:doc:`../../getting_started/examples`; for end-to-end observing datasets, see
+:doc:`../real_data/real_data_hd5980` (OPD stacked photometry) and
+:doc:`../real_data/real_data_toi1853` (SPARC4 channel 1 light curve) under
+:doc:`../real_data/index`.
 
 .. toctree::
     :maxdepth: 1
@@ -18,5 +18,3 @@ to re-execute locally).
     photometry
     photometric_calibration
     light_curve
-    real_data_hd5980
-    real_data_toi1853

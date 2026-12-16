@@ -109,10 +109,12 @@ and expected results and use local temporary data.
   lines retained. Output-only text blocks copy
   their transcript. Do not copy a transcript into a Python interpreter.
 * These static blocks are not normally executed during the build. The three
-  real-data tutorials are pre-executed Jupyter notebooks
-  (``docs/tutorials/photometry/real_data_*.ipynb`` and
-  ``docs/tutorials/polarimetry/real_data_sparc4.ipynb``) rendered directly by
-  ``myst-nb`` with ``nb_execution_mode = 'off'``. Documentation builds stay
+  real-data tutorials are pre-executed Jupyter notebooks under
+  ``docs/tutorials/real_data/`` rendered directly by
+  ``myst-nb`` with ``nb_execution_mode = 'off'``. Write their Markdown cells
+  using standard CommonMark / GitHub-Flavored Markdown links and blockquotes
+  (avoiding MyST-only ``{...}`` roles or ``:::{...}`` fences) so downloaded
+  notebooks render cleanly outside Sphinx too. Documentation builds stay
   completely offline; re-run those notebooks in place with ``nbclient`` or
   Jupyter when updating real-data outputs. Run synthetic ``.. plot::``
   directives by building Sphinx, using seeded random generators.
