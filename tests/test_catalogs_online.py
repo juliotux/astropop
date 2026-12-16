@@ -173,6 +173,8 @@ class Test_OnlineTools:
         tab['a'] = ['A3#Â'.encode('utf-8') for i in range(10)]
         tab['b'] = ['B3#Ê' for i in range(10)]
         tab['c'] = [StrObj__(i) for i in range(10)]
+        tab['i8'] = np.arange(-5, 5, dtype=np.int8)
+        tab['u8'] = np.arange(10, dtype=np.uint8)
 
         _fix_query_table(tab)
 
@@ -181,8 +183,12 @@ class Test_OnlineTools:
         assert_equal(tab['b'], ['B3#Ê' for i in range(10)])
         assert_equal(tab['c'], [f'{i}' for i in range(10)])
         assert_equal(tab['a'].dtype.char, 'U')
-        assert_equal(tab['a'].dtype.char, 'U')
-        assert_equal(tab['a'].dtype.char, 'U')
+        assert_equal(tab['b'].dtype.char, 'U')
+        assert_equal(tab['c'].dtype.char, 'U')
+        assert_equal(tab['i8'].dtype, np.dtype(np.int8))
+        assert_equal(tab['u8'].dtype, np.dtype(np.uint8))
+        assert_equal(tab['i8'], np.arange(-5, 5, dtype=np.int8))
+        assert_equal(tab['u8'], np.arange(10, dtype=np.uint8))
 
     def test_get_center_radius(self):
         ra = np.arange(11)

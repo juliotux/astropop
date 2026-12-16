@@ -60,7 +60,7 @@ def _fix_query_table(table: _Table) -> _Table:
     """Fix bytes and objects columns to strings."""
     for i in table.columns:
         tdtype = table[i].dtype.char
-        if tdtype in ('b', 'B', 'S', 'a', 'O'):
+        if tdtype in ('S', 'O'):
             row = [string_fix(r) for r in table[i]]
             table[i] = np.array(row, dtype=str)
     return table
