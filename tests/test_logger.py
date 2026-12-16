@@ -120,11 +120,19 @@ def test_resolve_string(val, res):
 def test_invalid_levels_invalid_string():
     with pytest.raises(AttributeError):
         resolve_level_string('NOT_A_LOGLEVEL')
+    with pytest.raises(AttributeError):
+        resolve_level_string('getLogger')
+    with pytest.raises(AttributeError):
+        resolve_level_string('info')
 
 
-def test_invalid_levels_none():
+def test_invalid_levels_none_and_bool():
     with pytest.raises(TypeError):
         resolve_level_string(None)
+    with pytest.raises(TypeError):
+        resolve_level_string(True)
+    with pytest.raises(TypeError):
+        resolve_level_string(False)
 
 
 def test_import_does_not_configure_root_logger():

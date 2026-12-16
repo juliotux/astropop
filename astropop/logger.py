@@ -127,8 +127,10 @@ def resolve_level_string(value: str | int) -> int:
     Raises
     ------
     AttributeError
-        If ``value`` is a string that is not a valid attribute of `logging`
+        If ``value`` is a string that is not a valid logging level name
         (for example, lowercase level names).
+    TypeError
+        If ``value`` is a boolean or not convertible to an integer level.
 
     Examples
     --------
@@ -136,9 +138,16 @@ def resolve_level_string(value: str | int) -> int:
     >>> print(resolve_level_string('INFO'), resolve_level_string('WARNING'))
     20 30
     """
+    if isinstance(value, bool):
+        raise TypeError('Boolean value is not a valid logging level.')
     try:
-        # Handle already int values
-        value = int(value)
-        return value
+        # Handle integer values and integer strings
+        return int(value)
     except ValueError:
-        return getattr(logging, value)
+        levels = logging.getLevelNamesMapping()
+        try:
+            return levels[value]
+        except KeyError as exc:
+            raise AttributeError(
+                f'Invalid logging level name: {value!r}'
+            ) from exc
