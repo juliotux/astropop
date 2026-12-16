@@ -65,3 +65,42 @@ class TestMaskFromFlag:
         # masked = 1, 2, 3, 5, 6, 7, 9
         assert_equal(mask, [[False, True, True, True, False],
                             [True, True, True, False, True]])
+
+    def test_mask_signed_and_narrow_unsigned_dtypes(self):
+        class SignBitFlags(Flag):
+            HIGH = 128
+            WIDE = 512
+            NEG = -128
+
+        signed_vals = np.array([-128, 0, 1, -1], dtype=np.int8)
+        assert_equal(mask_from_flags(signed_vals, SignBitFlags.HIGH),
+                     [True, False, False, True])
+        assert_equal(mask_from_flags(signed_vals, SignBitFlags.NEG),
+                     [True, False, False, True])
+
+        unsigned_vals = np.array([0, 1, 128], dtype=np.uint8)
+        assert_equal(mask_from_flags(unsigned_vals, SignBitFlags.WIDE),
+                     [False, False, False])
+
+    def test_mask_general_sequence_and_iterable_flags(self):
+        from collections.abc import Sequence
+
+        class FlagSeq(Sequence):
+            def __init__(self, items):
+                self._items = items
+
+            def __getitem__(self, index):
+                return self._items[index]
+
+            def __len__(self):
+                return len(self._items)
+
+        data = np.array([0, 1, 2, 4])
+        assert_equal(mask_from_flags(data, FlagSeq([CustomFlags.A, CustomFlags.C])),
+                     [False, True, False, True])
+        assert_equal(mask_from_flags(data, (f for f in (CustomFlags.B, CustomFlags.C))),
+                     [False, False, True, True])
+        assert_equal(mask_from_flags(data, {CustomFlags.A, CustomFlags.B}),
+                     [False, True, True, False])
+        assert_equal(mask_from_flags(data, CustomFlags.A | CustomFlags.B),
+                     [False, True, True, False])
