@@ -301,6 +301,109 @@ class Test_OnlineTools:
         with pytest.raises(RuntimeError, match='No online catalog result'):
             astroquery_query(return_none, 1, b=1)
 
+    def test_patch_safe_remove_cache_file(self):
+        from astropop.catalogs._online_tools import _patch_safe_remove_cache_file
+
+        class Client:
+            def remove_cache_file(self, path):
+                if path == 'missing':
+                    raise FileNotFoundError(path)
+                raise PermissionError(path)
+
+        client = _patch_safe_remove_cache_file(Client())
+        # Idempotent wrapping.
+        _patch_safe_remove_cache_file(client)
+        assert_is_none(client.remove_cache_file('missing'))
+        with pytest.raises(PermissionError, match='blocked'):
+            client.remove_cache_file('blocked')
+
+    @pytest.mark.parametrize('failure_mode', ['timeout', 'parse_error', 'none'])
+    def test_vizier_query_region_mirror_fallback(
+        self, monkeypatch, caplog, failure_mode
+    ):
+        import time
+        import requests
+        from astroquery.exceptions import TableParseError
+        from astropop.catalogs._online_tools import _vizier_query_region
+
+        monkeypatch.setattr(time, 'sleep', lambda _: None)
+        expected = TableList([('example', Table({'x': [1]}))])
+        tried_servers = []
+
+        class FlakyVizier:
+            VIZIER_SERVER = 'vizier.cfa.harvard.edu'
+
+            def query_region(self, center, radius):
+                tried_servers.append(self.VIZIER_SERVER)
+                if self.VIZIER_SERVER == 'vizier.cfa.harvard.edu':
+                    if failure_mode == 'timeout':
+                        raise requests.exceptions.ReadTimeout('mirror slow')
+                    if failure_mode == 'parse_error':
+                        raise TableParseError('invalid HTML')
+                    return None
+                return expected
+
+        caplog.set_level('WARNING', logger='astropop')
+        result = _vizier_query_region(
+            FlakyVizier(), SkyCoord(10.0, -20.0, unit='deg'), Angle('0.1 deg')
+        )
+        assert_true(result is expected)
+        assert_equal(tried_servers[0], 'vizier.cfa.harvard.edu')
+        assert_equal(tried_servers[-1], 'vizier.cds.unistra.fr')
+        assert_in('temporarily falling back', caplog.text)
+
+    def test_vizier_query_region_empty_and_exhausted(self, monkeypatch):
+        import time
+        from astroquery.exceptions import TableParseError
+        from astropop.catalogs._online_tools import _vizier_query_region
+
+        monkeypatch.setattr(time, 'sleep', lambda _: None)
+        center = SkyCoord(10.0, -20.0, unit='deg')
+        radius = Angle('0.1 deg')
+
+        class EmptyVizier:
+            VIZIER_SERVER = 'vizier.cfa.harvard.edu'
+            calls = []
+
+            def query_region(self, c, radius):
+                self.calls.append(self.VIZIER_SERVER)
+                return TableList([])
+
+        empty_client = EmptyVizier()
+        res = _vizier_query_region(empty_client, center, radius)
+        assert_equal(len(res), 0)
+        assert_equal(empty_client.calls, ['vizier.cfa.harvard.edu'])
+
+        class AllFailVizier:
+            VIZIER_SERVER = 'vizier.cfa.harvard.edu'
+
+            def query_region(self, c, radius):
+                raise TableParseError('html error')
+
+        with pytest.raises(TableParseError, match='html error'):
+            _vizier_query_region(AllFailVizier(), center, radius)
+
+        class AllNoneVizier:
+            VIZIER_SERVER = 'vizier.cfa.harvard.edu'
+
+            def query_region(self, c, radius):
+                return None
+
+        assert_is_none(_vizier_query_region(AllNoneVizier(), center, radius))
+
+        class NoServerAttrError:
+            def query_region(self, c, radius):
+                raise TableParseError('no attr')
+
+        with pytest.raises(TableParseError, match='no attr'):
+            _vizier_query_region(NoServerAttrError(), center, radius)
+
+        class NoServerAttrNone:
+            def query_region(self, c, radius):
+                return None
+
+        assert_is_none(_vizier_query_region(NoServerAttrNone(), center, radius))
+
 
 class Test_DummySourcesCatalog:
     # Test things handled by the base catalog

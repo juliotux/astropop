@@ -19,7 +19,7 @@ from astroquery.vizier import Vizier
 from astropy.time import Time
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import _create_astroquery_client, astroquery_query
+from ._online_tools import _create_astroquery_client, _vizier_query_region
 from ..py_utils import string_fix
 from ..math import qfloat
 
@@ -219,10 +219,8 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         Rename configured column aliases before extracting identifiers, photometry,
         coordinates and epoch. An empty table list raises RuntimeError.
         """
-        q = astroquery_query(self._v.query_region,
-                             self._center,
-                             radius=self._radius)
-        if len(q) == 0:
+        q = _vizier_query_region(self._v, self._center, self._radius)
+        if q is None or len(q) == 0:
             raise RuntimeError('An error occured during online query.')
         self._query = q[0]
         # Recent Astroquery keeps the original VizieR column names instead

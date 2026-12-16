@@ -14,7 +14,7 @@ from astropy import units as u
 from astropy.time import Time
 from astroquery.vizier import Vizier
 
-from ._online_tools import _create_astroquery_client, astroquery_query
+from ._online_tools import _create_astroquery_client, _vizier_query_region
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ..math import QFloat
 from ..py_utils import string_fix
@@ -210,10 +210,8 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
 
     def _do_query(self) -> None:
         """Query VizieR I/355/gaiadr3 and populate coordinates, IDs and photometry."""
-        q = astroquery_query(self._v.query_region,
-                             self._center,
-                             radius=self._radius)
-        if len(q) == 0:
+        q = _vizier_query_region(self._v, self._center, self._radius)
+        if q is None or len(q) == 0:
             raise RuntimeError('No online catalog result found.')
         self._query = q[0]
 

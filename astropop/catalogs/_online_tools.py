@@ -15,10 +15,11 @@ from astroquery.simbad.core import SimbadClass as _SimbadClass
 
 import numpy as np
 from astroquery.simbad import Simbad
-from astroquery.exceptions import TableParseError, TimeoutError as AstroqueryTimeoutError
+from astroquery.exceptions import RemoteServiceError, TableParseError, TimeoutError as AstroqueryTimeoutError
 from astropy.coordinates import SkyCoord, Angle, CartesianRepresentation
 from astropy.units import UnitTypeError
 from ..astrometry.coords_utils import guess_coordinates
+from ..logger import logger
 from ..py_utils import check_number, string_fix
 
 
@@ -128,6 +129,30 @@ def _supports_find_mirror(client_factory: _t.Callable[..., _t.Any]) -> bool:
     )
 
 
+_VIZIER_FALLBACK_MIRRORS: tuple[str, ...] = (
+    'vizier.cds.unistra.fr',
+    'vizier.nao.ac.jp',
+    'vizier.cfa.harvard.edu',
+)
+
+
+def _patch_safe_remove_cache_file(client: _R) -> _R:
+    """Wrap ``client.remove_cache_file`` to ignore missing-cache errors."""
+    # Temporary workaround: astroquery 0.4.11/0.4.12 checks
+    # ``if request_file.exists:`` (missing ``()``), raising FileNotFoundError.
+    remove_fn = getattr(client, 'remove_cache_file', None)
+    if callable(remove_fn) and not getattr(remove_fn, '_astropop_safe', False):
+        def _safe_remove_cache_file(request_file: _t.Any) -> None:
+            try:
+                remove_fn(request_file)
+            except FileNotFoundError:
+                return
+
+        _safe_remove_cache_file._astropop_safe = True  # type: ignore[attr-defined]
+        client.remove_cache_file = _safe_remove_cache_file
+    return client
+
+
 def _create_astroquery_client(
     client_factory: _t.Callable[..., _R],
     *args: _t.Any,
@@ -136,7 +161,7 @@ def _create_astroquery_client(
 ) -> _R:
     """Instantiate an Astroquery client, enabling ``find_mirror`` when supported."""
     if not find_mirror:
-        return client_factory(*args, **kwargs)
+        return _patch_safe_remove_cache_file(client_factory(*args, **kwargs))
 
     if not _supports_find_mirror(client_factory):
         name = getattr(client_factory, '__name__', type(client_factory).__name__)
@@ -146,9 +171,11 @@ def _create_astroquery_client(
             UserWarning,
             stacklevel=3,
         )
-        return client_factory(*args, **kwargs)
+        return _patch_safe_remove_cache_file(client_factory(*args, **kwargs))
 
-    return client_factory(*args, find_mirror=True, **kwargs)
+    return _patch_safe_remove_cache_file(
+        client_factory(*args, find_mirror=True, **kwargs)
+    )
 
 
 def astroquery_skycoord(
@@ -226,6 +253,68 @@ def astroquery_radius(radius: float | str | bytes | Angle | _u.Quantity) -> Angl
         return Angle(radius)
     except UnitTypeError as exc:
         raise TypeError(f'{radius.__class__} not supported.') from exc
+
+
+def _vizier_query_region(
+    client: _t.Any,
+    center: SkyCoord,
+    radius: Angle,
+) -> _t.Any:
+    """Query VizieR ``query_region`` with retry and fallback to alternate mirrors.
+
+    Temporary workaround for unstable VizieR mirrors (for example
+    ``vizier.cfa.harvard.edu`` timing out or returning non-XML HTML error
+    pages that make ``VizierClass._parse_result`` return ``None`` or raise
+    ``TableParseError``).
+    """
+    _patch_safe_remove_cache_file(client)
+    transient_errors = (
+        TimeoutError,
+        AstroqueryTimeoutError,
+        requests.exceptions.RequestException,
+        TableParseError,
+        RemoteServiceError,
+    )
+
+    last_exc: Exception | None = None
+    try:
+        result = _timeout_retry(client.query_region, center, radius=radius)
+        if result is not None:
+            return result
+    except transient_errors as exc:
+        last_exc = exc
+        result = None
+
+    if not hasattr(client, 'VIZIER_SERVER'):
+        if last_exc is not None:
+            raise last_exc
+        return result
+
+    current_server = getattr(client, 'VIZIER_SERVER', None)
+    tried = {current_server} if current_server else set()
+    for server in _VIZIER_FALLBACK_MIRRORS:
+        if server in tried:
+            continue
+        tried.add(server)
+        logger.warning(
+            'VizieR query failed on mirror %r; temporarily falling back to %r.',
+            current_server,
+            server,
+        )
+        client.VIZIER_SERVER = server
+        current_server = server
+        try:
+            result = _timeout_retry(client.query_region, center, radius=radius)
+            if result is not None:
+                return result
+            last_exc = None
+        except transient_errors as exc:
+            last_exc = exc
+            result = None
+
+    if last_exc is not None:
+        raise last_exc
+    return result
 
 
 def astroquery_query(
