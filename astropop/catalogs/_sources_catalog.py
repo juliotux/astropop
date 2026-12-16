@@ -7,19 +7,84 @@ import typing as _t
 import numpy.typing as _npt
 from astropy import units as _u
 from astropy.time import Time as _Time
-from astropy.table import Column as _Column
+from astropy.table import Column as _Column, MaskedColumn as _MaskedColumn, Table
 from .._typing import QuantityInput as _QuantityInput
 
 import copy
 import abc
 import numpy as np
-from astropy.table import Table
 from astropy.coordinates import SkyCoord, Angle
 
 from ..math.physical import QFloat
 from ..logger import logger
 from ._online_tools import astroquery_radius, \
                            astroquery_skycoord
+
+
+def _mask_skycoord(skycoord: SkyCoord, nulls: _t.Sequence[int]) -> SkyCoord:
+    """Return a copy of ``skycoord`` with NaN components at ``nulls`` indices."""
+    if not nulls:
+        return skycoord.copy()
+
+    null_idx = np.asarray(nulls, dtype=int)
+    data_kw: dict[str, _t.Any] = {}
+    for comp in skycoord.data.components:
+        arr = getattr(skycoord.data, comp).copy()
+        arr[null_idx] = np.nan * arr.unit
+        data_kw[comp] = arr
+
+    if 's' in skycoord.data.differentials:
+        diff = skycoord.data.differentials['s']
+        diff_kw: dict[str, _t.Any] = {}
+        for comp in diff.components:
+            arr = getattr(diff, comp).copy()
+            arr[null_idx] = np.nan * arr.unit
+            diff_kw[comp] = arr
+        data_kw['differentials'] = type(diff)(**diff_kw, copy=False)
+
+    rep = type(skycoord.data)(**data_kw, copy=False)
+    frame_attrs = {k: getattr(skycoord.frame, k)
+                   for k in skycoord.frame.frame_attributes}
+    extra = {k: getattr(skycoord, k) for k in skycoord._extra_frameattr_names}
+    return SkyCoord(rep, frame=skycoord.frame.name,
+                    representation_type=skycoord.representation_type,
+                    **frame_attrs, **extra)
+
+
+def _null_query_rows(table: Table, nulls: _t.Sequence[int]) -> None:
+    """Mask or zero out unmatched rows in an auxiliary query table."""
+    if not nulls:
+        return
+    null_idx = np.asarray(nulls, dtype=int)
+    for name in table.colnames:
+        col = table[name]
+        if isinstance(col, _MaskedColumn):
+            col.mask[null_idx] = True
+        elif isinstance(col, _u.Quantity):
+            arr = col.astype(float, copy=True)
+            arr[null_idx] = np.nan * col.unit
+            table[name] = arr
+        elif isinstance(col, SkyCoord):
+            table[name] = _mask_skycoord(col, nulls)
+        elif isinstance(col, _Time):
+            mask = np.zeros(len(col), dtype=bool)
+            mask[null_idx] = True
+            table[name] = _Time(np.ma.array(col.value, mask=mask),
+                                format=col.format, scale=col.scale)
+        else:
+            kind = col.dtype.kind
+            if kind == 'f':
+                col[null_idx] = np.nan
+            elif kind == 'U':
+                col[null_idx] = ''
+            elif kind == 'S':
+                col[null_idx] = b''
+            elif kind in ('i', 'u'):
+                col[null_idx] = 0
+            elif kind == 'b':
+                col[null_idx] = False
+            else:
+                col[null_idx] = None
 
 
 class SourcesCatalog:
@@ -248,39 +313,6 @@ class SourcesCatalog:
         except ValueError:
             return copy.copy(sk)
 
-    def _extract_coords(
-        self,
-        ncat: SourcesCatalog,
-        nulls: _t.Sequence[int] | None=None,
-    ) -> dict[str, _u.Quantity]:
-        """Extract coordinates in the form of a table.
-
-        Nulls is a list of indexes to be set to a nan value.
-        """
-        base = ncat._base_table['coords']
-        t = {}
-        t['ra'] = base.ra
-        t['dec'] = base.dec
-        if nulls is not None and nulls != []:
-            # nan coords for unmatched stars
-            null_ra = np.nan*base.ra.unit
-            null_dec = np.nan*base.dec.unit
-            for i in nulls:
-                t['ra'][i] = null_ra
-                t['dec'][i] = null_dec
-        try:
-            t['pm_ra_cosdec'] = base.pm_ra_cosdec
-            t['pm_dec'] = base.pm_dec
-            if nulls is not None and nulls != []:
-                for i in nulls:
-                    # null pm for unmatched stards
-                    t['pm_ra_cosdec'][i] = np.nan
-                    t['pm_dec'][i] = np.nan
-        except TypeError:
-            pass
-
-        return t
-
     def match_objects(
         self,
         ra: _npt.ArrayLike,
@@ -336,24 +368,24 @@ class SourcesCatalog:
         ['A', '']
         """
         # Match catalog to the objects using standard SkyCoord algorithm.
-        obj_sk = SkyCoord(ra, dec, unit=['deg', 'deg'])
+        obj_sk = SkyCoord(np.atleast_1d(ra), np.atleast_1d(dec),
+                          unit=['deg', 'deg'])
         cat_sk = self.get_coordinates(obstime)
         indx, dist, _ = obj_sk.match_to_catalog_sky(cat_sk)
         ncat = self.__getitem__(indx)
 
-        # filtering
-        nulls = [i for i, d in enumerate(dist) if d > Angle(limit_angle)]
-        extra = {i: cat_sk.__getattribute__('_'+i)
-                 for i in cat_sk._extra_frameattr_names}
-        coords = self._extract_coords(ncat, nulls)
-        for i in nulls:
-            # null values for non-matched stars
-            ncat._base_table['id'][i] = ''
+        # Keep propagated coordinates, frame, distance, radial_velocity and obstime.
+        matched_sk = cat_sk[indx]
+        limit = Angle(limit_angle)
+        nulls = [i for i, d in enumerate(dist) if d > limit]
+        ncat._base_table['coords'] = _mask_skycoord(matched_sk, nulls)
+        if nulls:
+            ncat._base_table['id'][nulls] = ''
             if ncat._mags_table is not None:
-                ncat._mags_table[i] = [np.nan]*len(self._mags_table.colnames)
+                for colname in ncat._mags_table.colnames:
+                    ncat._mags_table[colname][nulls] = np.nan
             if ncat._query is not None:
-                ncat._query[i] = list(*np.zeros(1, dtype=ncat._query.dtype))
-        ncat._base_table['coords'] = SkyCoord(**coords, **extra)
+                _null_query_rows(ncat._query, nulls)
         return ncat
 
     def __getitem__(

@@ -364,3 +364,91 @@ class Test_SourcesCatalog_Conformance:
         s2 = s.copy()
         assert_equal(s2.sources_id(), s.sources_id())
         assert_almost_equal(s2.ra_dec_list(), s.ra_dec_list())
+
+    def test_match_objects_obstime_propagation_and_per_row_epoch(self):
+        from astropy.time import Time
+
+        moving = SourcesCatalog(
+            ids=['A', 'B'],
+            ra=[10.0, 20.0] * u.deg,
+            dec=[0.0, 5.0] * u.deg,
+            pm_ra_cosdec=[1000.0, 0.0] * u.mas / u.yr,
+            pm_dec=[0.0, 0.0] * u.mas / u.yr,
+            distance=[100.0, 200.0] * u.pc,
+            radial_velocity=[15.0, -10.0] * u.km / u.s,
+            frame='fk5',
+            obstime=Time('J2000.0'),
+        )
+        target_epoch = Time('J2010.0')
+        propagated = moving.get_coordinates(target_epoch)
+        matched = moving.match_objects(
+            [propagated.ra.deg[0], 180.0],
+            [propagated.dec.deg[0], -50.0],
+            '1 arcsec',
+            obstime=target_epoch,
+        )
+        assert_equal(matched.sources_id(), ['A', ''])
+        assert_almost_equal(matched.ra()[0], propagated.ra.deg[0], decimal=6)
+        assert_true(np.isnan(matched.ra()[1]))
+        sk = matched.skycoord()
+        assert_equal(sk.frame.name, 'fk5')
+        assert_equal(sk.obstime, target_epoch)
+        assert_almost_equal(
+            sk.distance[0].to_value(u.pc),
+            propagated.distance[0].to_value(u.pc),
+            decimal=6,
+        )
+        assert_almost_equal(
+            sk.radial_velocity[0].to_value(u.km / u.s),
+            propagated.radial_velocity[0].to_value(u.km / u.s),
+            decimal=6,
+        )
+
+        # Per-row obstime array (as produced by UCAC4/APASS9/2MASS/SkyMapper)
+        per_row = SourcesCatalog(
+            ids=['S1', 'S2'],
+            ra=[10.0, 20.0] * u.deg,
+            dec=[0.0, 5.0] * u.deg,
+            obstime=Time([2000.0, 2015.0], format='jyear'),
+        )
+        matched_row = per_row.match_objects([20.0, 359.0], [5.0, 0.0], '1 arcsec')
+        assert_equal(matched_row.sources_id(), ['S2', ''])
+        assert_almost_equal(matched_row.skycoord().obstime.jyear, [2015.0, 2000.0])
+
+    def test_match_objects_query_table_column_types(self):
+        from astropy.table import Column, MaskedColumn, QTable
+        from astropy.time import Time
+
+        qtab = QTable()
+        qtab['f'] = [1.5, 2.5]
+        qtab['i'] = [9, 10]
+        qtab['flag'] = [True, True]
+        qtab['lbl'] = ['A', 'B']
+        qtab['raw'] = Column([b'A', b'B'], dtype='S1')
+        qtab['qint'] = [1, 2] * u.pix
+        qtab['mc'] = MaskedColumn([10, 20], mask=[False, False])
+        qtab['sk'] = SkyCoord([1.0, 2.0] * u.deg, [3.0, 4.0] * u.deg)
+        qtab['tm'] = Time([2000.0, 2010.0], format='jyear')
+        qtab['obj'] = np.array([{'k': 1}, {'k': 2}], dtype=object)
+
+        cat = SourcesCatalog(
+            ids=['A', 'B'],
+            ra=[10.0, 20.0] * u.deg,
+            dec=[0.0, 0.0] * u.deg,
+            mag={'V': QFloat([12.0, 13.0], [0.05, 0.05], unit='mag')},
+            query_table=qtab,
+        )
+        matched = cat.match_objects([10.0, 90.0], [0.0, 45.0], '1 arcsec')
+        qt = matched.query_table
+        assert_true(np.isnan(qt['f'][1]))
+        assert_equal(qt['i'].tolist(), [9, 0])
+        assert_equal(qt['flag'].tolist(), [True, False])
+        assert_equal(qt['lbl'].tolist(), ['A', ''])
+        assert_equal(np.asarray(qt['raw']).tolist(), [b'A', b''])
+        assert_equal(qt['qint'].unit, u.pix)
+        assert_true(np.isnan(qt['qint'][1]))
+        assert_true(bool(qt['mc'].mask[1]))
+        assert_true(np.isnan(qt['sk'][1].ra.deg))
+        assert_true(bool(qt['tm'].mask[1]))
+        assert_is_none(qt['obj'][1])
+        assert_true(np.isnan(matched.magnitude('V').nominal[1]))
