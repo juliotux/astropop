@@ -19,7 +19,7 @@ from astroquery.exceptions import TableParseError, TimeoutError as AstroqueryTim
 from astropy.coordinates import SkyCoord, Angle, CartesianRepresentation
 from astropy.units import UnitTypeError
 from ..astrometry.coords_utils import guess_coordinates
-from ..py_utils import string_fix
+from ..py_utils import check_number, string_fix
 
 
 _R = _t.TypeVar('_R')
@@ -212,18 +212,21 @@ def astroquery_radius(radius: float | str | bytes | Angle | _u.Quantity) -> Angl
     Notes
     -----
     - Current supported types are:
-      - Numbers (float or int) are interpreted as decimal degree
+      - Real scalar numbers (float, int, NumPy numeric scalars) are interpreted
+        as decimal degrees.
       - `str` or `bytes` that can be converted to `astropy.coordinates.Angle`.
+      - `~astropy.coordinates.Angle` or angular `~astropy.units.Quantity`.
     """
+    if isinstance(radius, (bool, np.bool_, complex, np.complexfloating)):
+        raise ValueError(f'{radius.__class__} not supported for radius.')
+    if isinstance(radius, bytes):
+        radius = string_fix(radius)
+    if check_number(radius):
+        return Angle(float(radius), unit='deg')
     try:
-        radius = Angle(radius)
-    except UnitTypeError:
-        if isinstance(radius, (int, float)):
-            radius = Angle(radius, unit='deg')
-        else:
-            raise TypeError(f'{radius.__class__} not supported.')
-
-    return radius
+        return Angle(radius)
+    except UnitTypeError as exc:
+        raise TypeError(f'{radius.__class__} not supported.') from exc
 
 
 def astroquery_query(

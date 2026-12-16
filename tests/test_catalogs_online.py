@@ -253,11 +253,17 @@ class Test_OnlineTools:
         assert_equal(astroquery_radius(stra), Angle("1.0d"))
         assert_equal(astroquery_radius(strb), Angle("1.0d"))
         assert_equal(astroquery_radius(inta), Angle("1.0d"))
+        assert_equal(astroquery_radius(b'1d'), Angle("1.0d"))
+        assert_equal(astroquery_radius(np.int64(1)), Angle("1.0d"))
+        assert_equal(astroquery_radius(np.float32(1.5)), Angle("1.5d"))
 
     def test_astroquery_radius_error(self):
         not_angle = '10 not angle'
         with pytest.raises(ValueError, match='Invalid character at col'):
             astroquery_radius(not_angle)
+        for bad in (True, False, np.bool_(True), 1 + 2j, np.complex128(1 + 0j)):
+            with pytest.raises(ValueError, match='not supported for radius'):
+                astroquery_radius(bad)
         with pytest.raises(TypeError, match='not supported.'):
             astroquery_radius([])
 
