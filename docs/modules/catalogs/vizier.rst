@@ -55,6 +55,10 @@ Currently available catalogs are:
 
   .. catalog-help:: apass9
 
+- ``vizier.denis``
+
+  .. catalog-help:: denis
+
 - ``vizier.gsc242``
 
   .. catalog-help:: gsc242

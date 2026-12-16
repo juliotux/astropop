@@ -984,7 +984,7 @@ class Test_VizierGeneral:
         root = os.path.join(os.path.dirname(os.path.dirname(__file__)),
                             'astropop', 'catalogs', 'vizier_catalogs')
         yml_files = sorted(f for f in os.listdir(root) if f.endswith('.yml'))
-        assert_not_in('denis.yml', yml_files)
+        assert_in('denis.yml', yml_files)
         assert_not_in('hip.yml', yml_files)
         for fname in yml_files:
             with open(os.path.join(root, fname), 'r', encoding='utf-8') as f:
@@ -1544,6 +1544,92 @@ class Test_2MASSVizierSourcesCatalog:
         assert_is_instance(s.center, SkyCoord)
         assert_is_instance(s.radius, Angle)
         assert_equal(s.filters, ['J', 'H', 'K'])
+
+
+class Test_Vizier_DENIS:
+    @staticmethod
+    def _make_denis_table():
+        table = Table()
+        table['_r'] = [0.0411, 0.0496]
+        table['DENIS'] = ['J001035.3-541751', 'J001032.0-541650']
+        table['RAJ2000'] = [2.647356, 2.633519] * u.deg
+        table['DEJ2000'] = [-54.297653, -54.280745] * u.deg
+        table['ObsJD'] = [2451422.710949, 2451422.711000] * u.d
+        table['Iflg'] = np.array([0, 0], dtype=np.int16)
+        table['Jflg'] = ['0000', '0000']
+        table['Kflg'] = ['', '0000']
+        table['q_Imag'] = np.array([100, 100], dtype=np.int16)
+        table['q_Jmag'] = np.array([100, 100], dtype=np.int16)
+        table['q_Kmag'] = MaskedColumn([0, 100], mask=[True, False],
+                                       dtype=np.int16)
+        table['Imag'] = [18.158, 14.0] * u.mag
+        table['e_Imag'] = [0.18, 0.05] * u.mag
+        table['Jmag'] = [16.474, 12.853] * u.mag
+        table['e_Jmag'] = [0.25, 0.07] * u.mag
+        table['Kmag'] = MaskedColumn([1e20, 12.450], mask=[True, False],
+                                     unit=u.mag, fill_value=1e20)
+        table['e_Kmag'] = MaskedColumn([1e20, 0.11], mask=[True, False],
+                                       unit=u.mag, fill_value=1e20)
+        return table
+
+    def test_denis_catalog_loading_and_photometry(self, monkeypatch):
+        table = self._make_denis_table()
+        vizier_calls = []
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                vizier_calls.append(kwargs)
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+
+        cat = vizier.denis((2.647, -54.297), '0.05 deg')
+        assert_equal(cat.name, 'denis')
+        assert_true(isinstance(cat, vizier.denis))
+        assert_equal(cat.available_filters, ['I', 'J', 'K'])
+        assert_equal(cat.filters, ['I', 'J', 'K'])
+        assert_equal(
+            cat.sources_id(),
+            ['DENIS J001035.3-541751', 'DENIS J001032.0-541650'],
+        )
+        assert_almost_equal(
+            cat.ra_dec_list(),
+            [[2.647356, -54.297653], [2.633519, -54.280745]],
+            decimal=6,
+        )
+        assert_almost_equal(cat.skycoord().obstime.jd, [2451422.710949, 2451422.711])
+        assert_almost_equal(cat.mag_list('I')[0], [18.158, 0.18], decimal=3)
+        assert_almost_equal(cat.mag_list('J')[1], [12.853, 0.07], decimal=3)
+        assert_true(np.isnan(cat.magnitude('K').nominal[0]))
+        assert_true(np.isnan(cat.magnitude('K').std_dev[0]))
+        assert_almost_equal(cat.mag_list('K')[1], [12.450, 0.11], decimal=3)
+
+        help_txt = vizier.denis.help()
+        assert_in('B/denis/denis', cat._table)
+        assert_in('denis: The DENIS database', help_txt)
+        for band in ('I', 'J', 'K'):
+            assert_in(f'  - {band}:', help_txt)
+
+        vizier_calls.clear()
+        vizier.denis((2.647, -54.297), '0.05 deg', band=['I', 'J'])
+        assert_equal(vizier_calls[0]['catalog'], 'B/denis/denis')
+        assert_equal(
+            vizier_calls[0]['columns'][-4:],
+            ['Imag', 'Jmag', 'e_Imag', 'e_Jmag'],
+        )
+        assert_not_in('Kmag', vizier_calls[0]['columns'])
+
+        vizier_calls.clear()
+        cat_nomag = vizier.denis((2.647, -54.297), '0.05 deg', band=None)
+        assert_equal(cat_nomag.filters, [])
+        assert_is_none(cat_nomag._mags_table)
+        assert_not_in('Imag', vizier_calls[0]['columns'])
+
+        with pytest.raises(ValueError, match='Filter Z not available'):
+            vizier.denis((2.647, -54.297), '0.05 deg', band='Z')
 
 
 class Test_WISEVizierSourcesCatalog:

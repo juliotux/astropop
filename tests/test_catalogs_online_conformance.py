@@ -179,12 +179,17 @@ class Test_GaiaDR3Conformance(_SchemaChecks):
 class Test_VizierConformance(_SchemaChecks):
     # One small search per working packaged adapter. VSX needs a variable-star field.
     catalogs = ('ucac4', 'ucac5', 'apass9', 'gsc242', 'vsx', 'twomass',
-                'wise', 'allwise', 'tycho2', 'skymapper')
+                'wise', 'allwise', 'tycho2', 'skymapper', 'denis')
 
     @pytest.mark.parametrize('name', catalogs)
     def test_catalog_schema(self, name, monkeypatch):
         monkeypatch.setattr(vizier.VizierSourcesCatalog, '_do_query', lambda self: None)
-        center = (16.82589675, -72.46768171) if name == 'vsx' else (2.716748, -54.290647)
+        if name == 'vsx':
+            center = (16.82589675, -72.46768171)
+        elif name == 'denis':
+            center = (2.633519, -54.280745)
+        else:
+            center = (2.716748, -54.290647)
         with self._skip_on_connection_error(f'VizieR ({name})'):
             cat = getattr(vizier, name)(center, '1 arcmin', band='all')
             table = self.query(cat, cat._v)
