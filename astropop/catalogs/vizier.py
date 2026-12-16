@@ -180,22 +180,33 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
 
     def _filter_ids(self, query: _Table) -> list[str]:
         """Get the id names for the objects."""
-        ids = self._conf['ids']
-        if ids is None:
+        ids_conf = self._conf.get('ids', None)
+        if not ids_conf:
             return ['']*len(query)
 
-        prepend = self._conf['ids'].get('prepend', None)
-        id_key = self._conf['ids'].get('column', None)
+        prepend = ids_conf.get('prepend', None)
+        id_key = ids_conf.get('column', None)
+        if id_key is None:
+            return ['']*len(query)
+
+        def _clean_id(value: _t.Any) -> str:
+            if value is None or np.ma.is_masked(value):
+                return ''
+            return string_fix(value)
 
         if not np.isscalar(id_key):
-            sep = self._conf['ids'].get('separator', '-')
-            ids = [(string_fix(j) for j in i) for i in query[id_key]]
-            ids = [sep.join(list(i)) for i in ids]
+            sep = ids_conf.get('separator', '-')
+            cols = list(id_key)
+            ids = [
+                '' if any(p == '' for p in parts) else sep.join(parts)
+                for parts in ([_clean_id(row[col]) for col in cols]
+                              for row in query[cols])
+            ]
         else:
-            ids = [f'{string_fix(i)}' for i in query[id_key]]
+            ids = [_clean_id(i) for i in query[id_key]]
 
         if prepend:
-            ids = [f'{prepend} {string_fix(i)}' for i in ids]
+            ids = [f'{prepend} {i}' if i else '' for i in ids]
         return ids
 
     def _filter_epoch(self, query: _Table) -> Time | None:
@@ -212,7 +223,18 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
             column = np.atleast_1d(ep['column'])
             for i in column:
                 if i in query.colnames:
-                    return Time(query[i], format=ep['format'])
+                    col = query[i]
+                    if col.dtype.kind in ('i', 'u', 'f'):
+                        vals = _masked_to_float(col)
+                        invalid = ~np.isfinite(vals)
+                        if np.any(invalid):
+                            if np.all(invalid):
+                                return None
+                            safe = np.where(invalid, 0.0, vals)
+                            return Time(np.ma.array(safe, mask=invalid),
+                                        format=ep['format'])
+                        return Time(vals, format=ep['format'])
+                    return Time(col, format=ep['format'])
 
     def _setup_catalog(self) -> None:
         """Configure the VizieR table and columns without a client-side row limit."""

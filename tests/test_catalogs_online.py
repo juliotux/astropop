@@ -1096,6 +1096,71 @@ class Test_VizierGeneral:
         cat = vizier.ucac4((20.0, -2.0), '1 arcmin', band=None)
         assert_true(isinstance(cat, vizier.ucac4))
 
+    def test_vizier_masked_epochs_and_ids_edge_cases(self, tmp_path, monkeypatch):
+        config = {
+            'table': 'example',
+            'columns': ['+_r', 'ID', 'RA', 'DE', 'EP'],
+            'coordinates': {'ra_column': 'RA', 'dec_column': 'DE'},
+            'epoch': {'column': 'EP', 'format': 'jyear'},
+            'ids': {'prepend': 'EX', 'column': 'ID'},
+        }
+        path = tmp_path / 'masked_ep_id.yml'
+        path.write_text(yaml.safe_dump(config), encoding='utf-8')
+
+        table = Table()
+        table['ID'] = MaskedColumn(['A1', 'masked'], mask=[False, True])
+        table['RA'] = [10.0, 10.1] * u.deg
+        table['DE'] = [-5.0, -5.1] * u.deg
+        table['EP'] = MaskedColumn([2005.0, 1e20], mask=[False, True],
+                                   fill_value=1e20)
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.VizierSourcesCatalog(path, (10.0, -5.0), '1 arcmin',
+                                          band=None)
+        assert_equal(cat.sources_id(), ['EX A1', ''])
+        obstime = cat.skycoord().obstime
+        assert_almost_equal(obstime.jyear[0], 2005.0)
+        assert_true(bool(obstime.mask[1]))
+
+        # All-masked numeric epoch and missing ids key both degrade gracefully.
+        table['EP'] = MaskedColumn([1e20, 1e20], mask=[True, True], fill_value=1e20)
+        config_no_ids = {
+            'table': 'example',
+            'columns': ['+_r', 'RA', 'DE', 'EP'],
+            'coordinates': {'ra_column': 'RA', 'dec_column': 'DE'},
+            'epoch': {'column': 'EP', 'format': 'jyear'},
+        }
+        no_ids_path = tmp_path / 'noids.yml'
+        no_ids_path.write_text(yaml.safe_dump(config_no_ids), encoding='utf-8')
+        cat_no_ids = vizier.VizierSourcesCatalog(
+            no_ids_path, (10.0, -5.0), '1 arcmin', band=None
+        )
+        assert_equal(cat_no_ids.sources_id(), ['', ''])
+        assert_is_none(cat_no_ids.skycoord().obstime)
+
+        # Multi-column ID with a masked component yields empty string cleanly.
+        config_multi = {
+            'table': 'example',
+            'columns': ['+_r', 'P1', 'P2', 'RA', 'DE'],
+            'coordinates': {'ra_column': 'RA', 'dec_column': 'DE'},
+            'ids': {'prepend': 'MC', 'column': ['P1', 'P2'], 'separator': '-'},
+        }
+        multi_path = tmp_path / 'multi_id.yml'
+        multi_path.write_text(yaml.safe_dump(config_multi), encoding='utf-8')
+        table['P1'] = MaskedColumn([1, 2], mask=[False, True])
+        table['P2'] = MaskedColumn([3, 4], mask=[False, False])
+        cat_multi = vizier.VizierSourcesCatalog(
+            multi_path, (10.0, -5.0), '1 arcmin', band=None
+        )
+        assert_equal(cat_multi.sources_id(), ['MC 1-3', ''])
+
 
 class Test_Vizier_UCAC4:
     hd674_mags = {
