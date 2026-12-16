@@ -259,6 +259,39 @@ class Test_SourcesCatalog_Conformance:
         with pytest.raises(KeyError):
             s[2, 3]  # tuple not accepted
 
+        for bad_bool in (True, False, np.bool_(True)):
+            with pytest.raises(TypeError, match='Boolean scalars'):
+                s[bad_bool]
+
+    def test_sourcescatalog_getitem_numpy_int_subclass_and_copy(self):
+        class CustomCatalog(SourcesCatalog):
+            pass
+
+        qtab = Table({'id': sources['id'],
+                      'meta_obj': np.array([{'k': 1}, {'k': 2}, {'k': 3}, {'k': 4}],
+                                           dtype=object)})
+        cat = CustomCatalog(
+            ids=sources['id'],
+            ra=sources['ra'],
+            dec=sources['dec'],
+            unit=u.degree,
+            mag={'V': sources['V']},
+            query_table=qtab,
+        )
+
+        single = cat[np.int64(1)]
+        assert_is_instance(single, CustomCatalog)
+        assert_equal(single.sources_id(), [sources['id'][1]])
+
+        sliced = cat[1:3]
+        assert_is_instance(sliced, CustomCatalog)
+        sliced._query['id'][0] = 'mut'
+        assert_equal(cat['id'][1], sources['id'][1])
+
+        col_copy = cat['meta_obj']
+        col_copy[0]['k'] = 999
+        assert_equal(cat['meta_obj'][0]['k'], 1)
+
     def test_sourcescatalog_filters(self):
         s = SourcesCatalog(ids=sources['id'],
                            ra=sources['ra'],

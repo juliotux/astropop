@@ -390,30 +390,37 @@ class SourcesCatalog:
 
     def __getitem__(
         self,
-        item: str | int | slice | _npt.ArrayLike,
+        item: str | int | np.integer | slice | _npt.ArrayLike,
     ) -> SourcesCatalog | _Column:
         """Get items from the catalog.
 
         A new catalog with only the selected sources is returned.
-        If item is a string, a column from the result query will be returned.
+        If item is a string, a deep-copied column from the query table is
+        returned.
         """
         if isinstance(item, str):
             if self._query is None:
                 raise KeyError('Empty query.')
-            return copy.copy(self._query[item])
+            return copy.deepcopy(self._query[item])
 
-        if not isinstance(item, (int, list, np.ndarray, slice)):
+        if isinstance(item, (bool, np.bool_)):
+            raise TypeError('Boolean scalars cannot index a SourcesCatalog.')
+
+        if not isinstance(item, (int, np.integer, list, np.ndarray, slice)):
             raise KeyError(f"{item}")
 
-        if isinstance(item, int):
-            item = [item]
+        if isinstance(item, (int, np.integer)):
+            item = [int(item)]
 
-        nc = super(SourcesCatalog, self).__new__(SourcesCatalog)
-        nc._base_table = Table(self._base_table[item])
+        nc = type(self).__new__(type(self))
+        for attr, val in self.__dict__.items():
+            if attr not in ('_base_table', '_mags_table', '_query'):
+                setattr(nc, attr, copy.copy(val))
+        nc._base_table = Table(self._base_table[item], copy=True)
         if self._mags_table is not None:
-            nc._mags_table = Table(self._mags_table[item])
+            nc._mags_table = Table(self._mags_table[item], copy=True)
         if self._query is not None:
-            nc._query = Table(self._query[item])
+            nc._query = Table(self._query[item], copy=True)
         return nc
 
     def __len__(self) -> int:
