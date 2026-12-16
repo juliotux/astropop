@@ -24,6 +24,10 @@ from ..py_utils import string_fix
 
 __all__ = ['simbad_query_id', 'SimbadSourcesCatalog', 'simbad']
 
+_DEFAULT_NAME_ORDER: tuple[str, ...] = (
+    'MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO'
+)
+
 
 def _normalize_tap_result(query: _Table, filters: _t.Sequence[str]) -> _Table:
     """Pivot TAP flux rows into one legacy-shaped row per source.
@@ -86,7 +90,7 @@ def _simbad_query_id(
         it will be interpreted as a decimal degree radius.
     name_order
         Order of priority of name prefixes to query. None will use the default
-        order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HYP', 'TYC', 'AAVSO'].
+        order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO'].
         Default: None
     find_mirror
         If `True`, ask Astroquery to select the fastest available SIMBAD mirror
@@ -104,7 +108,7 @@ def _simbad_query_id(
         of strings is returned.
     """
     if name_order is None:
-        name_order = ['MAIN_ID', 'NAME', 'HD', 'HR', 'HYP', 'TYC', 'AAVSO']
+        name_order = _DEFAULT_NAME_ORDER
 
     name_order = np.atleast_1d(name_order)
 
@@ -124,16 +128,19 @@ def _simbad_query_id(
             q = q[np.argsort(coords.separation(center))]
         key = 'main_id' if 'main_id' in q.colnames else 'MAIN_ID'
         name = string_fix(q[key][0])
-        identifiers = _timeout_retry(s.query_objectids, name)
-        key = 'id' if 'id' in identifiers.colnames else 'ID'
-        ids = identifiers[key]
+        ids: list[str] | None = None
         for i in name_order:
-            if i == 'MAIN_ID':
+            if i == 'MAIN_ID' or name.startswith(i + ' '):
                 return _strip_spaces(name)
-            if name.startswith(i+' '):
-                return _strip_spaces(name)
+            if ids is None:
+                identifiers = _timeout_retry(s.query_objectids, name)
+                if identifiers is None or len(identifiers) == 0:
+                    ids = []
+                else:
+                    id_key = 'id' if 'id' in identifiers.colnames else 'ID'
+                    ids = [string_fix(val) for val in identifiers[id_key]]
             for k in ids:
-                if k.startswith(i+' '):
+                if k.startswith(i + ' '):
                     return _strip_spaces(k)
     # If nothing is found, return empty string
     return ''
@@ -158,7 +165,7 @@ def simbad_query_id(
         Maximum radius for search.
     name_order
         Order of priority of name prefixes to query. None will use the default
-        order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HYP', 'TYC', 'AAVSO'].
+        order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO'].
         Default: None
     find_mirror
         If `True`, ask Astroquery to select the fastest available SIMBAD mirror

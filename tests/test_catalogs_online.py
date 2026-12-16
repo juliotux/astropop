@@ -765,6 +765,54 @@ class Test_SimbadQueryID:
 
         assert_equal(_strip_spaces(raw), expected)
 
+    def test_simbad_query_id_lazy_objectids_and_hip(self, monkeypatch):
+        from astropop.catalogs import simbad as simbad_mod
+
+        objectids_calls = []
+
+        class MockSimbad:
+            def query_region(self, center, radius):
+                return Table({'main_id': ['HD 1234'], 'ra': [10.0], 'dec': [20.0]})
+
+            def query_objectids(self, name):
+                objectids_calls.append(name)
+                return Table({'id': [b'HD 1234', b'HIP 9999']})
+
+        assert_equal(_DEFAULT_NAME_ORDER := simbad_mod._DEFAULT_NAME_ORDER,
+                     ('MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO'))
+        assert_not_in('HYP', _DEFAULT_NAME_ORDER)
+
+        monkeypatch.setattr(simbad_mod, 'Simbad', MockSimbad)
+
+        # Default name_order returns MAIN_ID without calling query_objectids.
+        assert_equal(simbad_mod.simbad_query_id(10.0, 20.0, '5s'), 'HD 1234')
+        assert_equal(objectids_calls, [])
+
+        # Matching main_id prefix directly avoids query_objectids too.
+        assert_equal(
+            simbad_mod.simbad_query_id(10.0, 20.0, '5s', name_order=['HD', 'HIP']),
+            'HD 1234',
+        )
+        assert_equal(objectids_calls, [])
+
+        # Bytes identifiers and HIP prefix work when query_objectids is needed.
+        assert_equal(
+            simbad_mod._simbad_query_id(10.0, 20.0, '5s', name_order=['HIP']),
+            'HIP 9999',
+        )
+        assert_equal(objectids_calls, ['HD 1234'])
+
+        # Missing or None query_objectids response returns empty string cleanly.
+        class EmptyObjectIds(MockSimbad):
+            def query_objectids(self, name):
+                return None
+
+        monkeypatch.setattr(simbad_mod, 'Simbad', EmptyObjectIds)
+        assert_equal(
+            simbad_mod._simbad_query_id(10.0, 20.0, '5s', name_order=['HIP']),
+            '',
+        )
+
 
 class Test_VizierAliases:
     @pytest.mark.parametrize('legacy_names', [False, True])
