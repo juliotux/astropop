@@ -69,15 +69,12 @@ def assert_false(a: object, msg: str | None=None) -> None:
 
 @func_wrapper
 def assert_equal(a: object, b: object, msg: str | None=None) -> None:
-    """Check if two objects are equal. Arrays supported."""
-    if not np.isscalar(a) or not np.isscalar(b):
-        if msg is None:
-            msg = ''
-        npt.assert_array_equal(a, b, err_msg=msg, verbose=True)
-    else:
-        if not a == b:
-            msg = msg or f"{a} is not equal to {b}."
-            raise AssertionError(msg)
+    """Check if two objects are equal. Arrays, scalars, and ragged sequences supported."""
+    err_msg = '' if msg is None else msg
+    try:
+        npt.assert_array_equal(a, b, err_msg=err_msg, verbose=True)
+    except ValueError:
+        npt.assert_equal(a, b, err_msg=err_msg, verbose=True)
 
 
 @func_wrapper
@@ -87,17 +84,10 @@ def assert_almost_equal(
     decimal: int=6,
     msg: str | None=None,
 ) -> None:
-    """Check if two objects are almost equal. Arrays supported."""
-    if not np.isscalar(a) or not np.isscalar(b):
-        if msg is None:
-            msg = ''
-        npt.assert_array_almost_equal(a, b, decimal=decimal,
-                                      err_msg=msg, verbose=True)
-    else:
-        limit = 1.5 * 10**(-decimal)
-        if not abs(a-b) < limit:
-            msg = msg or f"{a} is not almost equal {b} within {limit}."
-            raise AssertionError(msg)
+    """Check if two objects are almost equal. Arrays and non-finite scalars supported."""
+    npt.assert_array_almost_equal(
+        a, b, decimal=decimal, err_msg='' if msg is None else msg, verbose=True
+    )
 
 
 @func_wrapper

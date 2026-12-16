@@ -34,9 +34,15 @@ class TestTestingHelpers():
         assert_equal(1, 1)
         assert_equal(np.arange(4), [0, 1, 2, 3])
         assert_equal([np.nan, np.inf, 0, 1], [np.nan, np.inf, 0, 1])
+        assert_equal(np.nan, np.nan)
+        assert_equal(np.inf, np.inf)
+        assert_equal(-np.inf, -np.inf)
+        assert_equal([[1, 2], [3]], [[1, 2], [3]])
 
         with pytest.raises(AssertionError):
             assert_equal(1, 2)
+        with pytest.raises(AssertionError):
+            assert_equal(np.inf, -np.inf)
         with pytest.raises(AssertionError):
             assert_equal(np.arange(5), [0, 1, 2, 3])
         with pytest.raises(AssertionError):
@@ -56,8 +62,15 @@ class TestTestingHelpers():
 
     def test_assert_almost_equal(self):
         assert_almost_equal(1.0578602, 1.0578603)
+        assert_almost_equal(np.nan, np.nan)
+        assert_almost_equal(np.inf, np.inf)
+        assert_almost_equal(-np.inf, -np.inf)
         with pytest.raises(AssertionError):
             assert_almost_equal(1, 2)
+        with pytest.raises(AssertionError):
+            assert_almost_equal(np.inf, -np.inf)
+        with pytest.raises(AssertionError):
+            assert_almost_equal(np.nan, 1.0)
 
     def test_assert_true(self):
         assert_true(True)
