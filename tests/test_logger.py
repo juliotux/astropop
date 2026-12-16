@@ -125,3 +125,18 @@ def test_invalid_levels_invalid_string():
 def test_invalid_levels_none():
     with pytest.raises(TypeError):
         resolve_level_string(None)
+
+
+def test_import_does_not_configure_root_logger():
+    import subprocess
+    import sys
+
+    code = (
+        "import logging; "
+        "import astropop.logger as l; "
+        "root = logging.getLogger(); "
+        "assert root.handlers == [], root.handlers; "
+        "assert any(isinstance(h, logging.NullHandler) for h in l.logger.handlers); "
+        "assert l.logger.level == logging.INFO"
+    )
+    subprocess.run([sys.executable, '-c', code], check=True)

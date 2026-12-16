@@ -11,10 +11,10 @@ import logging
 __all__ = ['logger', 'ListHandler', 'log_to_list', 'resolve_level_string']
 
 
-logging.basicConfig(format='%(asctime)-15s %(name)s - %(levelname)s -'
-                           ' %(message)s  [%(module)s]')
 logger = logging.getLogger('astropop')
 logger.setLevel('INFO')
+if not logger.handlers:
+    logger.addHandler(logging.NullHandler())
 
 
 class ListHandler(logging.Handler):
