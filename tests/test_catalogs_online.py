@@ -1072,6 +1072,30 @@ class Test_VizierGeneral:
         assert_true(np.isnan(mag.nominal[1]))
         assert_almost_equal(mag.std_dev, [0.0, 0.0])
 
+    def test_vizier_getattr_caches_classes_and_names(self, monkeypatch):
+        cls_first = vizier.ucac4
+        cls_second = vizier.ucac4
+        assert_true(cls_first is cls_second)
+        assert_equal(cls_first.__name__, 'ucac4')
+        assert_equal(cls_first.__qualname__, 'ucac4')
+        assert_equal(cls_first.__module__, vizier.__name__)
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                table = Table({'UCAC4': ['001-000001'], 'EpRA': [2000.0]})
+                table['RAJ2000'] = [20.0] * u.deg
+                table['DEJ2000'] = [-2.0] * u.deg
+                table['pmRA'] = [0.0] * u.mas / u.yr
+                table['pmDE'] = [0.0] * u.mas / u.yr
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.ucac4((20.0, -2.0), '1 arcmin', band=None)
+        assert_true(isinstance(cat, vizier.ucac4))
+
 
 class Test_Vizier_UCAC4:
     hd674_mags = {

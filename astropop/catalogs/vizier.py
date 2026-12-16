@@ -27,6 +27,8 @@ from ..math import qfloat
 
 __all__ = ['VizierSourcesCatalog', 'list_vizier_catalogs']
 
+_VIZIER_CATALOG_CLASSES: dict[str, type[VizierSourcesCatalog]] = {}
+
 
 def _print_help(
     name: str,
@@ -301,6 +303,10 @@ def __getattr__(name: str) -> type[VizierSourcesCatalog]:
     The returned class binds the corresponding YAML file and exposes catalog
     help without querying a field. Unknown names raise AttributeError.
     """
+    cached = _VIZIER_CATALOG_CLASSES.get(name)
+    if cached is not None:
+        return cached
+
     filename = path.join(path.dirname(__file__), f'vizier_catalogs/{name}.yml')
     if path.exists(filename):
         class NewViz(VizierSourcesCatalog):
@@ -320,8 +326,12 @@ def __getattr__(name: str) -> type[VizierSourcesCatalog]:
             """Format the bound catalog description and available photometric bands."""
             return _print_help(name, conf, available_filters)
 
+        NewViz.__name__ = name
+        NewViz.__qualname__ = name
+        NewViz.__module__ = __name__
         NewViz.__doc__ = f"``{name}`` Vizier catalog."
         NewViz.help = staticmethod(help)
         NewViz.__doc__ += VizierSourcesCatalog.__doc__
+        _VIZIER_CATALOG_CLASSES[name] = NewViz
         return NewViz
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
