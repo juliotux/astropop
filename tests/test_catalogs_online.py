@@ -78,8 +78,16 @@ search_radius = ['0.1d', 0.1, Angle('0.1d')]
 
 
 class Test_OnlineTools:
-    def test_timeout_retry_error(self):
+    def test_timeout_retry_error(self, monkeypatch):
+        import time
+
+        delays = []
+        calls = 0
+        monkeypatch.setattr(time, 'sleep', delays.append)
+
         def _only_fail(*args, **kwargs):
+            nonlocal calls
+            calls += 1
             assert_equal(len(args), 1)
             assert_equal(args[0], 1)
             assert_equal(len(kwargs), 1)
@@ -88,8 +96,16 @@ class Test_OnlineTools:
 
         with pytest.raises(TimeoutError, match='TimeOut obtained in'):
             _timeout_retry(_only_fail, 1, test=2)
+        assert_equal(calls, 11)
+        assert_equal(len(delays), 10)
+        with pytest.raises(ValueError, match='max_retries'):
+            _timeout_retry(_only_fail, max_retries=-1)
 
-    def test_timeout_retry_pass(self):
+    def test_timeout_retry_pass(self, monkeypatch):
+        import time
+
+        delays = []
+        monkeypatch.setattr(time, 'sleep', delays.append)
         i = 0
 
         def _only_fail(*args, **kwargs):
@@ -105,6 +121,45 @@ class Test_OnlineTools:
 
         res = _timeout_retry(_only_fail, 1, test=2)
         assert_equal(res, 5)
+        assert_equal(delays, [0.05, 0.1, 0.2, 0.4, 0.8])
+
+    @pytest.mark.parametrize('exc_factory', [
+        lambda: __import__('requests').exceptions.ReadTimeout('read timed out'),
+        lambda: __import__('requests').exceptions.ConnectionError('conn reset'),
+        lambda: __import__('astroquery.exceptions').exceptions.TimeoutError('aq timeout'),
+    ])
+    def test_timeout_retry_transient_exceptions_and_exact_count(
+        self, monkeypatch, exc_factory
+    ):
+        import time
+
+        delays = []
+        monkeypatch.setattr(time, 'sleep', delays.append)
+        attempts = 0
+
+        def flaky():
+            nonlocal attempts
+            attempts += 1
+            if attempts <= 2:
+                raise exc_factory()
+            return 'ok'
+
+        assert_equal(_timeout_retry(flaky, max_retries=2, backoff=0.1), 'ok')
+        assert_equal(attempts, 3)
+        assert_equal(delays, [0.1, 0.2])
+
+        attempts = 0
+        delays.clear()
+
+        def always_fail():
+            nonlocal attempts
+            attempts += 1
+            raise exc_factory()
+
+        with pytest.raises(TimeoutError, match='TimeOut obtained in 2 retries'):
+            _timeout_retry(always_fail, max_retries=2, backoff=0.1)
+        assert_equal(attempts, 3)
+        assert_equal(delays, [0.1, 0.2])
 
     def test_wrap_table(self):
         class StrObj__:

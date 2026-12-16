@@ -4,16 +4,18 @@
 from __future__ import annotations
 
 import inspect
+import time
 import typing as _t
 import warnings
 import numpy.typing as _npt
+import requests
 from astropy import units as _u
 from astropy.table import Table as _Table
 from astroquery.simbad.core import SimbadClass as _SimbadClass
 
 import numpy as np
 from astroquery.simbad import Simbad
-from astroquery.exceptions import TableParseError
+from astroquery.exceptions import TableParseError, TimeoutError as AstroqueryTimeoutError
 from astropy.coordinates import SkyCoord, Angle
 from astropy.units import UnitTypeError
 from ..astrometry.coords_utils import guess_coordinates
@@ -26,17 +28,32 @@ MAX_PARALLEL_QUERY = 30
 MAX_RETRIES_TIMEOUT = 10
 
 
-def _timeout_retry(func: _t.Callable[..., _R], *args: _t.Any, **kwargs: _t.Any) -> _R:
-    """Retry a function until MAX_RETRIES_TIMEOUT is reached."""
-    tried = kwargs.pop('_____retires', 0)
-    try:
-        q = func(*args, **kwargs)
-    except (TimeoutError, TableParseError) as exc:
-        if tried >= MAX_RETRIES_TIMEOUT:
-            raise TimeoutError(f'TimeOut obtained in {MAX_RETRIES_TIMEOUT}'
-                               ' tries, aborting.') from exc
-        return _timeout_retry(func, *args, **kwargs, _____retires=tried+1)
-    return q
+def _timeout_retry(
+    func: _t.Callable[..., _R],
+    *args: _t.Any,
+    max_retries: int=MAX_RETRIES_TIMEOUT,
+    backoff: float=0.05,
+    **kwargs: _t.Any,
+) -> _R:
+    """Retry a callable on transient timeout or connection errors with backoff."""
+    if max_retries < 0:
+        raise ValueError('max_retries must be non-negative.')
+    retry_exceptions = (
+        TimeoutError,
+        AstroqueryTimeoutError,
+        requests.exceptions.Timeout,
+        requests.exceptions.ConnectionError,
+    )
+    for attempt in range(max_retries + 1):
+        try:
+            return func(*args, **kwargs)
+        except retry_exceptions as exc:
+            if attempt >= max_retries:
+                raise TimeoutError(
+                    f'TimeOut obtained in {max_retries} retries, aborting.'
+                ) from exc
+            if backoff > 0:
+                time.sleep(min(backoff * (2 ** attempt), 2.0))
 
 
 def _fix_query_table(table: _Table) -> _Table:
