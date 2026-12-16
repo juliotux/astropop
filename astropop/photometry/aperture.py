@@ -180,11 +180,16 @@ def _recenter_sources(
     else:
         raise ValueError(f'Invalid recenter_method: {method}')
 
+    # photutils circular_footprint requires a strict positive integer radius
+    # (dev releases reject whole-number floats such as 6.0, and fractional
+    # radii such as r='auto' must also be converted).
+    footprint_r = int(round(r)) if r >= 1 else (1 if r > 0 else int(r))
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', category=AstropyUserWarning)
-        new_x, new_y = centroid_sources(data, x, y, box_size=r*2+1, mask=mask,
-                                        centroid_func=func,
-                                        footprint=circular_footprint(r))
+        new_x, new_y = centroid_sources(
+            data, x, y, box_size=footprint_r*2+1, mask=mask,
+            centroid_func=func, footprint=circular_footprint(footprint_r)
+        )
 
     # Compute the distance between the old and new positions
     diff_x = np.abs(new_x - x)
