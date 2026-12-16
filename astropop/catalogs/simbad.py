@@ -180,13 +180,23 @@ def simbad_query_id(
         of strings is returned.
     """
     s = _create_astroquery_client(Simbad, find_mirror=find_mirror)
-    f = np.vectorize(_simbad_query_id,
-                     excluded=['limit_angle', 'name_order', 'find_mirror', 'simbad'])
-    query = f(ra, dec, limit_angle, name_order=name_order,
-              find_mirror=find_mirror, simbad=s)
-    if query.size == 1:
-        return str(query)
-    return list(query)
+    if np.ndim(ra) == 0 and np.ndim(dec) == 0:
+        return _simbad_query_id(float(ra), float(dec), limit_angle,
+                                name_order=name_order,
+                                find_mirror=find_mirror, simbad=s)
+
+    ra_arr = np.asarray(ra, dtype=float)
+    dec_arr = np.asarray(dec, dtype=float)
+    if ra_arr.ndim != 1 or dec_arr.ndim != 1 or len(ra_arr) != len(dec_arr):
+        raise ValueError('ra and dec must be 1-D sequences of equal length.')
+    if len(ra_arr) == 0:
+        return []
+    return [
+        _simbad_query_id(float(r), float(d), limit_angle,
+                         name_order=name_order,
+                         find_mirror=find_mirror, simbad=s)
+        for r, d in zip(ra_arr, dec_arr)
+    ]
 
 
 class SimbadSourcesCatalog(_OnlineSourcesCatalog):

@@ -813,6 +813,40 @@ class Test_SimbadQueryID:
             '',
         )
 
+    def test_simbad_query_id_sequences_and_errors(self, monkeypatch):
+        from astropop.catalogs import simbad as simbad_mod
+
+        region_calls = []
+
+        class CountingSimbad:
+            def query_region(self, center, radius):
+                region_calls.append(center.ra.deg)
+                return Table({
+                    'main_id': [f'OBJ {len(region_calls)}'],
+                    'ra': [center.ra.deg],
+                    'dec': [center.dec.deg],
+                })
+
+        monkeypatch.setattr(simbad_mod, 'Simbad', CountingSimbad)
+
+        assert_equal(simbad_mod.simbad_query_id([], [], '2s'), [])
+        assert_equal(region_calls, [])
+
+        single_list = simbad_mod.simbad_query_id([10.0], [-5.0], '2s')
+        assert_is_instance(single_list, list)
+        assert_equal(single_list, ['OBJ 1'])
+        assert_equal(len(region_calls), 1)
+
+        region_calls.clear()
+        many = simbad_mod.simbad_query_id([10.0, 20.0, 30.0], [-5.0, 0.0, 5.0], '2s')
+        assert_equal(many, ['OBJ 1', 'OBJ 2', 'OBJ 3'])
+        assert_equal(len(region_calls), 3)
+
+        with pytest.raises(ValueError, match='equal length'):
+            simbad_mod.simbad_query_id([10.0, 20.0], [-5.0], '2s')
+        with pytest.raises(ValueError, match='equal length'):
+            simbad_mod.simbad_query_id(np.zeros((2, 2)), np.zeros((2, 2)), '2s')
+
 
 class Test_VizierAliases:
     @pytest.mark.parametrize('legacy_names', [False, True])

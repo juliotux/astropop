@@ -125,10 +125,10 @@ TYC, returning the first available match in that order:
 
 .. warning::
 
-    Array input is handled with ``numpy.vectorize``. Each position triggers a
-    region query, followed by an identifier query when a source is found; this
-    is not a single batched service request. For a large source list, query the
-    field once and use local matching instead.
+    For sequence inputs, each position triggers a separate region query
+    followed by an identifier lookup when needed; this is not a single
+    batched service request. For a large source list, query the field once and
+    use local matching instead.
 
 
 
