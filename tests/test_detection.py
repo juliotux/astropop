@@ -814,3 +814,20 @@ class Test_StarFind():
         im_o = im.copy()
         _sources = starfind(im, 5, 800, 10)
         assert_equal(im_o, im)
+
+    def test_median_fwhm_invalid_model_and_fit_failure_and_calc_fwhm(self, monkeypatch):
+        from astropop.photometry import detection
+
+        im = np.ones((16, 16))
+        with pytest.raises(ValueError, match='Model invalid not available.'):
+            median_fwhm(im, [8.0], [8.0], model='invalid')
+
+        class FailingFitter:
+            def __call__(self, *args, **kwargs):
+                raise RuntimeError('fit failed')
+
+        monkeypatch.setattr(detection, 'LevMarLSQFitter', FailingFitter)
+        assert_equal(median_fwhm(im, [8.0], [8.0], model='gaussian', min_fwhm=4.0), 4.0)
+
+        with pytest.warns(DeprecationWarning, match='Use median_fwhm'):
+            assert_equal(detection.calc_fwhm(im, [8.0], [8.0], min_fwhm=4.0), 4.0)

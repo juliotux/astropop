@@ -178,6 +178,20 @@ class TestFrameDataGetSetUncertainty:
         assert_equal(frame.uncertainty, fake_uncertainty)
         assert_equal(frame.unit, u.adu)
 
+    def test_setting_uncertainty_converts_and_rejects_quantity_units(self):
+        frame = FrameData(np.ones((2, 2)), unit='m', dtype='float32')
+        frame.uncertainty = 10 * u.cm
+        assert_almost_equal(frame.uncertainty, np.full((2, 2), 0.1, dtype='float32'))
+        assert_equal(frame.uncertainty.dtype, np.dtype('float32'))
+
+        frame.uncertainty = np.full((2, 2), 20.0) * u.cm
+        assert_almost_equal(frame.uncertainty, np.full((2, 2), 0.2, dtype='float32'))
+
+        with pytest.raises(u.UnitConversionError):
+            frame.uncertainty = 1.0 * u.s
+        with pytest.raises(u.UnitConversionError):
+            frame.uncertainty = np.ones((2, 2)) * u.s
+
     def test_setting_uncertainty_wrong_shape_raises_error(self):
         frame = create_framedata()
         with pytest.raises(ValueError):

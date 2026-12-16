@@ -3,118 +3,92 @@ AstroPoP
 
 |GHAction Status| |Codecov Status| |RTD Status| |CODACY|
 
-The ASTROnomical POlarimetry and Photometry pipeline. Developed for work with IAGPOL and SPARC4 polarimeters at Observatório Pico dos Dias (Brazil), but suitable to be used in other image polarimeters around the world.
+Astropop provides Python tools for astronomical image reduction, photometry
+and dual-beam polarimetry. It was developed for IAGPOL and SPARC4 at
+Observatório Pico dos Dias, Brazil, and can be used in other observing workflows.
 
 Features
 ^^^^^^^^
 
-This software is intended to provide a full pipeline to reduce raw polarimetry and photometry data taken with common CCD telescope cameras. It can do:
+Combine these tools into a reduction sequence suited to your instrument:
 
-- Create calibrate frames;
+- FITS image storage with units, optional uncertainties, pixel flags and metadata.
+- Bias, dark, flat-field and gain corrections, trimming and cosmic-ray removal.
+- Image registration and chunked mean, median and sum combination with rejection.
+- Background estimation, source detection and circular-aperture photometry.
+- Dual-beam pair matching and half-wave/quarter-wave Stokes-parameter fitting.
+- SIMBAD, VizieR and Gaia queries and local source matching.
+- FITS file grouping by headers and wrappers for the external Astrometry.net solver.
 
-- Calibrate images using bias/flat/dark frames;
-
-- Gain correction and in-processing image binnig;
-
-- Cosmic ray extraction (astroscrappy);
-
-- Align image sets;
-
-- Aperture and (planned) PSF photometry;
-
-- Calcite polarimeters;
-
-  - Automatic pairs of stars identification;
-
-- Automatic photometry calibration using online catalogs.
+The `tutorials <https://astropop.readthedocs.io/en/latest/tutorials/index.html>`_
+include offline synthetic workflows and examples using real observations.
+They show how to connect these steps and inspect their results. Catalog matching
+supplies candidate references; selecting standards and fitting a photometric
+calibration remain explicit workflow steps. Astropop does not currently provide
+PSF photometry or an automatic end-to-end reduction for every instrument.
 
 Support and Community
 ^^^^^^^^^^^^^^^^^^^^^
 
-We have a community of people using astropop to perform data reduction. Also, we use this community to offer support for astropop users. Join the community at `astropop-users Google-Groups <https://groups.google.com/g/astropop-users>`_
+Questions, discussions, and user support are hosted on the
+`astropop-users Google Group <https://groups.google.com/g/astropop-users>`_.
 
 Dependencies
 ^^^^^^^^^^^^
 
-Some of astropop dependencies (numpy, astropy, scipy, astroscrappy) need gcc to get build. Make sure gcc is installed properly in your system.
+Astropop requires Python 3.11 or newer. Required Python packages are declared
+in ``pyproject.toml`` and installed automatically by pip. The current checkout
+requires NumPy >= 2.0, Astropy >= 7.0, SciPy >= 1.13, and Photutils >= 3.0,
+along with the other dependencies listed in that metadata. Matplotlib is an
+optional plotting dependency, available through ``astropop[all]``.
 
-There is nothing that prevent astropop itself to run on Windows. However, due to problems that comes from dependencies, mainly numpy and astrometry.net, astropop is currently supported only on Linux and Mac.
-
-Astropop requires Python 3.11 or newer.
-
-Bellow we list all the necessary dependencies for the good working of the code. Note that this can be changed with the time.
-
-- astroalign;
-
-- astropy >= 6.1.4;
-
-- astroquery;
-
-- astroscrappy;
-
-- numpy >= 2.0;
-
-- photutils >= 3.0;
-
-- scikit-image;
-
-- scikit-learn;
-
-- scipy >= 1.13;
-
-- sep.
+Some dependencies contain compiled extensions; binary wheels or conda packages
+can avoid building them locally. The Astrometry.net solver wrappers additionally
+require a separately installed ``solve-field`` executable and local index files.
+The other image-reduction tools do not require Astrometry.net.
 
 Installation
 ^^^^^^^^^^^^
 
-Astropop can be downloaded from `gh/sparc4-dev/astropop <https://github.com/sparc4-dev/astropop>`_. It follows the stadard python package install procedure. All requirements can be installed with `pip` or `conda`.
+Install a release in an activated Python environment:
 
-Anaconda Environment
+.. code-block:: console
+
+    $ python -m pip install astropop
+
+For optional plotting support, use ``python -m pip install 'astropop[all]'``.
+
+Conda environment
+-----------------
+
+To create an isolated environment with conda, then install Astropop and its
+Python dependencies:
+
+.. code-block:: console
+
+    $ conda create -n astropop -c conda-forge python=3.14 pip
+
+    $ conda activate astropop
+
+    $ python -m pip install 'astropop[all]'
+
+Development checkout
 --------------------
 
-We recomend to use a `anaconda <https://www.anaconda.com/>`_ environment to use astropop. Having the anaconda installed, use the following command to install a new `<environment name>` with conda dependencies:
+To work on the source and install the test and documentation dependencies:
 
-.. code-block::
+.. code-block:: console
 
-    conda create -n <environment name> -c conda-forge python=3.14 astroalign astropy astroquery astroscrappy matplotlib numpy photutils pyyaml reproject scikit-image scikit-learn scipy sep
+    $ git clone https://github.com/sparc4-dev/astropop.git
 
-Once the environment is created, you can `activate the environment <https://conda.io/projects/conda/en/latest/user-guide/tasks/manage-environments.html#activating-an-environment>`_ and install the astropop with `pip`.
+    $ cd astropop
 
-.. code-block::
+    $ python -m pip install -e '.[all,test,docs]'
 
-   conda activate <environment name>
-
-Stable Version
---------------
-
-The stable version of astropop is available in `PyPi <https://pypi.org/>`_ and can be installed directly with `pip` command.
-
-.. code-block::
-
-   pip install astropop
-
-Development Version
--------------------
-
-The development (unstable) version can be installed from the github code. With `pip`, can be done in any of the 3 ways:
-
-.. code-block::
-
-    pip install -U git+https://github.com/sparc4-dev/astropop
-
-or
-
-.. code-block::
-
-   pip install -U https://github.com/sparc4-dev/astropop/archive/refs/heads/main.zip
-
-or
-
-.. code-block::
-
-   git clone https://github.com/sparc4-dev/astropop
-   cd astropop
-   pip install -U .
+See `installation and first steps
+<https://astropop.readthedocs.io/en/latest/getting_started/installation.html>`_ for optional
+external software, notebook environments and a first calculation. The package
+metadata for the selected release determines its dependency requirements.
 
 Citing
 ^^^^^^^^
@@ -124,28 +98,28 @@ Citing
 An article was published in `Publications of the Astronomical Society of the Pacific, vol.131, n.996, pp.024501 <https://iopscience.iop.org/article/10.1088/1538-3873/aaecc2>`_,
 which is the main reference to this work. If you do not have access to PASP, the preprint was uploaded to `arXiv:1811.01408 <https://arxiv.org/abs/1811.01408>`_.
 
-Also, for latex citation, you can use the following BibTex:
+Also, for LaTeX citations, you can use the following BibTeX entry:
 
-.. code-block::
+.. code-block:: bibtex
 
-    @article{Campagnolo_2018,
-    	doi = {10.1088/1538-3873/aaecc2},
-	    url = {https://doi.org/10.1088%2F1538-3873%2Faaecc2},
-	    year = 2018,
-	    month = {dec},
-	    publisher = {{IOP} Publishing},
-	    volume = {131},
-	    number = {996},
-	    pages = {024501},
-	    author = {Julio Cesar Neves Campagnolo},
-	    title = {{ASTROPOP}: the {ASTROnomical} {POlarimetry} and Photometry Pipeline},
-	    journal = {Publications of the Astronomical Society of the Pacific},
+    @article{Campagnolo_2019,
+        doi = {10.1088/1538-3873/aaecc2},
+        url = {https://doi.org/10.1088/1538-3873/aaecc2},
+        year = 2019,
+        month = {feb},
+        publisher = {{IOP} Publishing},
+        volume = {131},
+        number = {996},
+        pages = {024501},
+        author = {Julio Cesar Neves Campagnolo},
+        title = {{ASTROPOP}: the {ASTROnomical} {POlarimetry} and Photometry Pipeline},
+        journal = {Publications of the Astronomical Society of the Pacific},
     }
 
 Documentation
 ^^^^^^^^^^^^^
 
-Documentation (not complete yet) can be found at `astropop.readthedocs.io <https://astropop.readthedocs.io>`_
+The user guides and API reference can be found at `astropop.readthedocs.io <https://astropop.readthedocs.io>`_
 
 .. |GHAction Status| image:: https://github.com/sparc4-dev/astropop/actions/workflows/ci_workflows.yml/badge.svg
     :target: https://github.com/sparc4-dev/astropop/actions
@@ -159,12 +133,8 @@ Documentation (not complete yet) can be found at `astropop.readthedocs.io <https
     :target: https://astropop.readthedocs.io/en/latest/?badge=latest
     :alt: Astropop's Documentation Status
 
-.. |Powered by Astropy|  image:: http://img.shields.io/badge/powered%20by-AstroPy-orange.svg?style=flat
-    :target: http://www.astropy.org/
-    :alt: Powered by AstroPy
-
-.. |ADS|  image:: http://img.shields.io/badge/ADS-2019PASP..131b4501N-blue.svg?style=flat
-    :target: https://ui.adsabs.harvard.edu/abs/2019PASP..131b4501N/abstract
+.. |ADS|  image:: http://img.shields.io/badge/ADS-2019PASP..131b4501C-blue.svg?style=flat
+    :target: https://ui.adsabs.harvard.edu/abs/2019PASP..131b4501C/abstract
     :alt: ADS Reference
 
 .. |PASP| image:: http://img.shields.io/badge/PASP-pp.024501-blue.svg?style=flat

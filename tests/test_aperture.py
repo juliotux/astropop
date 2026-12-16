@@ -200,6 +200,37 @@ class TestApertureRecentering:
                                 recenter_limit=5,
                                 recenter_method='unknown')
 
+    @pytest.mark.parametrize('r', [6.0, 5.5, 0.4, 'auto'])
+    def test_recentering_float_and_auto_radius_passes_int(self, r, monkeypatch):
+        import astropop.photometry.aperture as ap_mod
+
+        seen = []
+        orig_footprint = ap_mod.circular_footprint
+
+        def strict_footprint(radius, *args, **kwargs):
+            seen.append(radius)
+            if type(radius) is not int:
+                raise TypeError(f'radius must be an integer, got {radius!r}')
+            return orig_footprint(radius, *args, **kwargs)
+
+        monkeypatch.setattr(ap_mod, 'circular_footprint', strict_footprint)
+        sigma = 1 if r == 0.4 else 2
+        im = gen_image((100, 100), [50.], [50.], flux=1000, sigma=sigma,
+                       model='gaussian', rdnoise=0, sky=0, skip_poisson=True)
+        phot = aperture_photometry(im, [51.], [51.], r=r, r_ann=None,
+                                   recenter_limit=5.0,
+                                   recenter_method='com')
+        assert_equal(len(seen), 1)
+        assert_true(type(seen[0]) is int)
+        assert_equal(phot['flags'][0], 0)
+        if r in (0.4, 'auto'):
+            assert_true(seen[0] >= 1)
+            assert_true(50.0 <= phot['x'][0] < 51.0)
+            assert_true(50.0 <= phot['y'][0] < 51.0)
+        else:
+            assert_almost_equal(phot['x'][0], 50.0, decimal=1)
+            assert_almost_equal(phot['y'][0], 50.0, decimal=1)
+
 
 class TestApertureFlags:
     @pytest.mark.parametrize('pos', [0, 11])

@@ -1,6 +1,14 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 """Handle compatibility between FrameData and other data formats."""
 
+from __future__ import annotations
+
+import typing as _t
+from .._typing import (UnitLike as _UnitLike, PathLike as _PathLike,
+                       HeaderLike as _HeaderLike, ImageHDU as _ImageHDU)
+if _t.TYPE_CHECKING:
+    from .framedata import FrameData
+
 import itertools
 import warnings
 from os import PathLike
@@ -33,7 +41,7 @@ _PROTECTED_N = ["TFORM", "TSCAL", "TZERO", "TNULL", "TTYPE", "TUNIT", "TDISP",
                 "TDIM", "THEAP", "TBCOL"]
 
 
-def _remove_sip_keys(header, wcs):
+def _remove_sip_keys(header: fits.Header, wcs: WCS) -> fits.Header:
     """Remove the SIP keys. (Too complex fixing)."""
     kwd = '{}_{}_{}'
     pol = ['A', 'B', 'AP', 'BP']
@@ -49,21 +57,21 @@ def _remove_sip_keys(header, wcs):
     return header
 
 
-def extract_header_wcs(header):
+def extract_header_wcs(header: _HeaderLike) -> tuple[fits.Header, WCS | None]:
     """Get a header (or dict) and extract a WCS based on the keys.
 
     Parameters
     ----------
-    header: `~astropy.fits.Header` or dict_like
+    header
         Header to extract the WCS.
     logger: `~logging.Logger` (optional)
         Logger instance to log warnings.
 
     Returns
     -------
-    header: `~astropy.fits.Header`
+    header
         Header cleaned from WCS keys.
-    wcs: `~astropy.wcs.WCS` os `None`
+    wcs
         World Coordinate Sistem extracted from the header.
     """
     header = header.copy()
@@ -101,7 +109,9 @@ def extract_header_wcs(header):
     return (header, wcs)
 
 
-def _normalize_and_strip_dict(meta):
+def _normalize_and_strip_dict(
+    meta: _HeaderLike | None,
+) -> tuple[fits.Header, list[str], list[str]]:
     """Normalize meta keys and remove the protected ones."""
     if meta is None:
         return fits.Header(), [], []
@@ -117,16 +127,10 @@ def _normalize_and_strip_dict(meta):
         k = string_to_header_key(k)
         # pop history and comment
         if k == 'HISTORY':
-            if np.isscalar(v):
-                history.append(v)
-            else:
-                history.extend(v)
+            history.append(v)
             continue
         if k == 'COMMENT':
-            if np.isscalar(v):
-                comment.append(v)
-            else:
-                comment.extend(v)
+            comment.append(v)
             continue
 
         if k in nmeta:
@@ -137,22 +141,28 @@ def _normalize_and_strip_dict(meta):
             nmeta.append((k, meta[k], meta.comments[k]))
 
     # remove protected keys with number
-    naxis = nmeta.get('NAXIS', 0)
-    tfields = nmeta.get('TFIELDS', 0)
+    naxis = meta.get('NAXIS', 0)
+    tfields = meta.get('TFIELDS', 0)
     for i in range(1, naxis+1):
-        if f'NAXIS{i}' in meta:
-            meta.pop(f'NAXIS{i}')
+        if f'NAXIS{i}' in nmeta:
+            nmeta.remove(f'NAXIS{i}')
     for i in range(1, tfields+1):
         for k in _PROTECTED_N:
-            if f'{k}{i}' in meta:
-                meta.pop(f'{k}{i}')
+            if f'{k}{i}' in nmeta:
+                nmeta.remove(f'{k}{i}')
 
     return nmeta, history, comment
 
 
-def _extract_fits(obj, hdu=0, unit=None, hdu_uncertainty=_HDU_UNCERT,
-                  hdu_flags=_HDU_FLAGS, hdu_mask=_HDU_MASK,
-                  unit_key=_UNIT_KEY):
+def _extract_fits(
+    obj: _PathLike | fits.HDUList | _ImageHDU,
+    hdu: int | str | tuple[str, int]=0,
+    unit: _UnitLike=None,
+    hdu_uncertainty: str | int | None=_HDU_UNCERT,
+    hdu_flags: str | int | None=_HDU_FLAGS,
+    hdu_mask: str | int | None=_HDU_MASK,
+    unit_key: str=_UNIT_KEY,
+) -> dict[str, _t.Any]:
     """Extract data and meta from FITS files and HDUs."""
     if isinstance(obj, (str, bytes, PathLike)):
         hdul = fits.open(obj)
@@ -217,7 +227,7 @@ def _extract_fits(obj, hdu=0, unit=None, hdu_uncertainty=_HDU_UNCERT,
     return res
 
 
-def _extract_ccddata(ccd):
+def _extract_ccddata(ccd: CCDData) -> dict[str, _t.Any]:
     """Extract data and meta from CCDData objects."""
     res = {}
     for i in ('data', 'unit', 'meta'):
@@ -251,7 +261,7 @@ def _extract_ccddata(ccd):
     return res
 
 
-def _to_ccddata(frame):
+def _to_ccddata(frame: FrameData) -> CCDData:
     """Translate a FrameData to a CCDData."""
     data = np.array(frame.data)
     unit = frame.unit
@@ -268,8 +278,15 @@ def _to_ccddata(frame):
                    uncertainty=uncertainty, mask=mask)
 
 
-def _to_hdu(frame, hdu_uncertainty=_HDU_UNCERT, hdu_flags=_HDU_FLAGS,
-            hdu_mask=_HDU_MASK, unit_key=_UNIT_KEY, wcs_relax=True, **kwargs):
+def _to_hdu(
+    frame: FrameData,
+    hdu_uncertainty: str | None=_HDU_UNCERT,
+    hdu_flags: str | None=_HDU_FLAGS,
+    hdu_mask: str | None=_HDU_MASK,
+    unit_key: str=_UNIT_KEY,
+    wcs_relax: bool | int=True,
+    **kwargs: _t.Any,
+) -> fits.HDUList:
     """Translate a FrameData to an HDUList."""
     data = frame.data.copy()
 
@@ -290,10 +307,14 @@ def _to_hdu(frame, hdu_uncertainty=_HDU_UNCERT, hdu_flags=_HDU_FLAGS,
 
     if frame.history is not None:
         for i in frame.history:
-            header['history'] = i
+            # Debug records can include multiline array representations.
+            # FITS commentary cards cannot contain newline characters.
+            for line in i.splitlines() or ['']:
+                header['history'] = line
     if frame.comment is not None:
         for i in frame.comment:
-            header['comment'] = i
+            for line in i.splitlines() or ['']:
+                header['comment'] = line
     hdul = fits.HDUList(fits.PrimaryHDU(data, header=header))
 
     uncert = frame.uncertainty if hdu_uncertainty else None
@@ -315,7 +336,12 @@ def _to_hdu(frame, hdu_uncertainty=_HDU_UNCERT, hdu_flags=_HDU_FLAGS,
     return hdul
 
 
-def _write_fits(frame, filename, overwrite=True, **kwargs):
+def _write_fits(
+    frame: FrameData,
+    filename: _PathLike,
+    overwrite: bool=True,
+    **kwargs: _t.Any,
+) -> None:
     """Write a framedata to a fits file."""
     with warnings.catch_warnings():
         # silent hierarch warnings

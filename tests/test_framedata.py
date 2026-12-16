@@ -71,7 +71,7 @@ class TestFrameDataCreationMetas:
         hist = ['test1', 'test2']
         meta['history'] = hist
         with pytest.raises(ValueError,
-                           match='meta or header must be compilant with FITS'):
+                           match='meta or header must be compliant with FITS'):
             _f = FrameData(a, meta=meta)
 
     def test_framedata_creation_dict_meta_no_compilant_comment(self):
@@ -80,7 +80,7 @@ class TestFrameDataCreationMetas:
         comment = ['test1', 'test2']
         meta['comment'] = comment
         with pytest.raises(ValueError,
-                           match='meta or header must be compilant with FITS'):
+                           match='meta or header must be compliant with FITS'):
             _f = FrameData(a, meta=meta)
 
     def test_framedata_creation_array_meta_with_wcs(self):

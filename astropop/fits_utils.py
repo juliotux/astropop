@@ -13,7 +13,7 @@ _fits_extensions_with_compress = _fits_extensions.copy()
 
 for k in _fits_compression:
     _fits_extensions_with_compress.extend(
-        [i+k for i in _fits_extensions_with_compress]
+        [i+k for i in _fits_extensions]
     )
 
 
@@ -24,10 +24,28 @@ imhdus = (fits.ImageHDU, fits.PrimaryHDU, fits.CompImageHDU,
 def string_to_header_key(string: str) -> str:
     """Convert a string to a header key following FITS standard.
 
+    Standard FITS keywords (up to eight characters matching the FITS keyword
+    character set) are uppercased. Leading ``'HIERARCH '`` prefixes are
+    stripped case-insensitively; other strings are returned unchanged so
+    Astropy can format them as HIERARCH cards when needed.
+
     Parameters
     ----------
-    string : str
+    string
         String to convert to header key.
+
+    Returns
+    -------
+    key
+        Normalized FITS keyword string.
+
+    Examples
+    --------
+    >>> from astropop.fits_utils import string_to_header_key
+    >>> print(string_to_header_key('exptime'))
+    EXPTIME
+    >>> print(string_to_header_key('HIERARCH astropop example'))
+    astropop example
     """
     # for non hierarch keys, we will use normalized keywords (uppercase)
     if fits.Card._keywd_FSC_RE.match(string.upper()) and len(string) <= 8:

@@ -4,6 +4,7 @@
 from astropop.math.hasher import hasher
 from astropop.math.array import xy2r, iraf_indices, trim_array,  \
                                 all_equal
+import pytest
 import numpy as np
 
 from astropop.testing import *
@@ -174,3 +175,38 @@ class Test_TrimArray():
         assert_equal(ta, a[85:, 40:61])
         assert_equal(tx, 10)
         assert_equal(ty, 10)
+
+
+class Test_Deriv():
+    def test_deriv_pow_and_copysign_edge_cases(self):
+        from astropop.math._deriv import _deriv_pow_0, _deriv_copysign
+
+        # Symmetric finite difference evaluates negative base at 0 - eps -> nan for fractional power
+        with pytest.warns(RuntimeWarning, match='invalid value encountered in power'):
+            assert_true(np.isnan(_deriv_pow_0(0.0, 1.5)))
+        assert_equal(_deriv_copysign(-2.0, 1.0), -1.0)
+        assert_equal(_deriv_copysign(-2.0, -1.0), 1.0)
+
+    def test_numerical_derivative_zero_point(self):
+        from astropop.math._deriv import numerical_derivative
+
+        df = numerical_derivative(lambda x: x**2 + 3*x, 0)
+        assert_almost_equal(df(0.0), 3.0)
+
+    def test_propagate_error_fallback_returns_nan(self, monkeypatch):
+        from astropop.math import _deriv
+
+        def raise_zero_div(*args):
+            raise ZeroDivisionError('boom')
+
+        monkeypatch.setitem(_deriv.derivatives, '_bad1', raise_zero_div)
+        monkeypatch.setitem(_deriv.derivatives, '_bad2', (raise_zero_div, raise_zero_div))
+
+        assert_true(np.isnan(_deriv.propagate_1('_bad1', 1.0, 1.0, 0.1)))
+        res1 = _deriv.propagate_1('_bad1', np.ones((2, 2)), np.ones((2, 2)), 0.1)
+        assert_equal(res1.shape, (2, 2))
+        assert_true(np.all(np.isnan(res1)))
+
+        res2 = _deriv.propagate_2('_bad2', np.ones((2, 3)), np.ones((2, 3)), np.ones((2, 3)), 0.1, 0.1)
+        assert_equal(res2.shape, (2, 3))
+        assert_true(np.all(np.isnan(res2)))

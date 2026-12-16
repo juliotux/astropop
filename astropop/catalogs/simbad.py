@@ -1,22 +1,31 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 """Query and match objects in Simbad database."""
 
+from __future__ import annotations
+
+import typing as _t
+import numpy.typing as _npt
+from astropy import units as _u
+from astropy.coordinates import Angle, SkyCoord
+from astropy.table import Table as _Table
+from astroquery.simbad.core import SimbadClass as _SimbadClass
+
 import numpy as np
 import warnings
-from astropy.coordinates import SkyCoord
 from astropy.table import Table
 from astroquery.simbad import Simbad
 from astropy import units as u
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import _timeout_retry, astroquery_query
+from ._online_tools import _create_astroquery_client, _timeout_retry, \
+                           astroquery_query, astroquery_skycoord
 from ..py_utils import string_fix
 
 
 __all__ = ['simbad_query_id', 'SimbadSourcesCatalog', 'simbad']
 
 
-def _normalize_tap_result(query, filters):
+def _normalize_tap_result(query: _Table, filters: _t.Sequence[str]) -> _Table:
     """Pivot TAP flux rows into one legacy-shaped row per source.
 
     Keep filter names case-sensitive and preserve masked photometry as NaN.
@@ -50,25 +59,40 @@ def _normalize_tap_result(query, filters):
     return result
 
 
-def _simbad_query_id(ra, dec, limit_angle, name_order=None):
+def _simbad_query_id(
+    ra: float,
+    dec: float,
+    limit_angle: float | str | bytes | Angle | _u.Quantity,
+    name_order: _t.Sequence[str] | None=None,
+    *,
+    find_mirror: bool=False,
+    simbad: _SimbadClass | None=None,
+) -> str:
     """Query name ids for a star in Simbad. See simbad_query_id.
 
     Parameters
     ----------
-    ra, dec : `float`
+    ra, dec
         RA and DEC decimal degrees coordinates to query.
-    limit_angle : string, float, `~astropy.coordinates.Angle`
+    limit_angle
         Maximum radius for search. If a string value is passed, it must be
         readable by astropy.coordinates.Angle. If a float value is passed,
         it will be interpreted as a decimal degree radius.
-    name_order : `list`, optional
+    name_order
         Order of priority of name prefixes to query. None will use the default
         order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HYP', 'TYC', 'AAVSO'].
         Default: None
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available SIMBAD mirror
+        when creating a client. Ignored when ``simbad`` is provided. Default is
+        `False`.
+    simbad
+        Pre-configured Astroquery SIMBAD client to reuse across queries. If
+        `None`, a new client is created.
 
     Returns
     -------
-    `str` or list(`str`)
+    result
         The ID of each object queried. If a single object is queried,
         a string is returned. If a list of objects is queried, a list
         of strings is returned.
@@ -78,9 +102,11 @@ def _simbad_query_id(ra, dec, limit_angle, name_order=None):
 
     name_order = np.atleast_1d(name_order)
 
-    s = Simbad()
+    s = (simbad if simbad is not None
+         else _create_astroquery_client(Simbad, find_mirror=find_mirror))
 
-    def _strip_spaces(name):
+    def _strip_spaces(name: str) -> str:
+        """Collapse repeated whitespace in a catalog identifier."""
         name = name.strip('NAME')
         name = name.strip('* ')
         # remove excessive spaces
@@ -116,79 +142,134 @@ def _simbad_query_id(ra, dec, limit_angle, name_order=None):
     return ''
 
 
-def simbad_query_id(ra, dec, limit_angle, name_order=None):
+def simbad_query_id(
+    ra: _npt.ArrayLike,
+    dec: _npt.ArrayLike,
+    limit_angle: float | str | bytes | Angle | _u.Quantity,
+    name_order: _t.Sequence[str] | None=None,
+    *,
+    find_mirror: bool=False,
+) -> str | list[str]:
     """Query name ids for a star in Simbad.
 
     Parameters
     ----------
-    ra, dec : `float` or list(`float`)
+    ra, dec
         RA and DEC decimal degrees coordinates to query. If more than one
         object is queried, ra and dec must be lists of the same length.
-    limit_angle : string, float, `~astropy.coordinates.Angle`
+    limit_angle
         Maximum radius for search.
-    name_order : `list`, optional
+    name_order
         Order of priority of name prefixes to query. None will use the default
         order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HYP', 'TYC', 'AAVSO'].
         Default: None
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available SIMBAD mirror
+        before querying identifiers. Requires ``astroquery>=0.4.12``; older
+        versions emit a warning and use the default server. Default is `False`.
 
     Returns
     -------
-    `str` or list(`str`)
+    result
         The ID of each object queried. If a single object is queried,
         a string is returned. If a list of objects is queried, a list
         of strings is returned.
     """
-    f = np.vectorize(_simbad_query_id, excluded=['limit_angle', 'name_order'])
-    query = f(ra, dec, limit_angle, name_order=name_order)
+    s = _create_astroquery_client(Simbad, find_mirror=find_mirror)
+    f = np.vectorize(_simbad_query_id,
+                     excluded=['limit_angle', 'name_order', 'find_mirror', 'simbad'])
+    query = f(ra, dec, limit_angle, name_order=name_order,
+              find_mirror=find_mirror, simbad=s)
     if query.size == 1:
         return str(query)
     return list(query)
 
 
 class SimbadSourcesCatalog(_OnlineSourcesCatalog):
-    """Sources catalog from Simbad plataform.
+    """Sources catalog from the SIMBAD astronomical database [1]_.
 
     Parameters
     ----------
-    center: string, tuple or `~astropy.coordinates.SkyCoord`
+    center
         The center of the search field.
-        If center is a string, can be an object name or the string
-        containing the object coordinates. If it is a tuple, have to be
-        (ra, dec) coordinates, in hexa or decimal degrees format.
-    radius: string, float, `~astropy.coordinates.Angle` (optional)
-        The radius to search. If None, the query will be performed as
-        single object query mode. Else, the query will be performed as
-        field mode. If a string value is passed, it must be readable by
-        astropy.coordinates.Angle. If a float value is passed, it will
-        be interpreted as a decimal degree radius.
-    band: string or list(string) (optional)
-        Filters to query photometric informations. If `None`, photometric
-        informations will be disabled. If ``'all'`` (default), all
-        available filters will be queried. If a list, all filters in that
-        list will be queried. By default, `None`.
+        If ``center`` is a string, it can be an object name or a string
+        containing the object coordinates. If it is a tuple, it must be
+        ``(ra, dec)`` coordinates, in sexagesimal or decimal degrees format.
+    radius
+        Required cone-search radius; `None` is not supported. Numeric values
+        are degrees. Strings must include angular units understood by
+        `~astropy.coordinates.Angle`; angular Quantities are also accepted.
+    band
+        Filters to query photometric information. If `None` (default),
+        photometric information is disabled. If ``'all'``, all available
+        filters are queried. If a list, all listed filters are queried.
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available SIMBAD
+        mirror. Requires ``astroquery>=0.4.12``; older versions emit a warning
+        and use the default server. Default is `False`.
 
     Raises
     ------
-    ValueError:
+    ValueError
         If a ``band`` not available in the filters is passed.
+
+    References
+    ----------
+    .. [1] Wenger, M., Ochsenbein, F., Egret, D., et al. (2000), "The SIMBAD
+       astronomical database. The CDS reference database for astronomical
+       objects", Astronomy and Astrophysics Supplement Series, 143, 9-22,
+       :doi:`10.1051/aas:2000332`, :bibcode:`2000A&AS..143....9W`.
     """
 
     _available_filters = ['B', 'V', 'R', 'I', 'J', 'H', 'K',
                           'u', 'g', 'r', 'i', 'z']
+    _s: _SimbadClass | None = None
 
-    def __init__(self, center, radius, band=None):
+    def __init__(
+        self,
+        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+        radius: float | str | bytes | Angle | _u.Quantity,
+        band: str | _t.Sequence[str] | None=None,
+        *,
+        find_mirror: bool=False,
+    ) -> None:
+        """Query the requested field, leaving photometry disabled by default."""
         # Just change the default behavior of band to None
-        super(SimbadSourcesCatalog, self).__init__(center, radius, band)
+        super(SimbadSourcesCatalog, self).__init__(
+            center, radius, band, find_mirror=find_mirror)
 
-    def coordinates_bibcode(self):
+    def _resolve_center(
+        self,
+        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+    ) -> SkyCoord:
+        """Resolve search coordinates, reusing this catalog's SIMBAD client."""
+        if isinstance(center, (str, bytes)):
+            try:
+                return SkyCoord(center)
+            except ValueError:
+                self._s = _create_astroquery_client(
+                    Simbad, find_mirror=self._find_mirror)
+                return astroquery_skycoord(center, simbad=self._s)
+        return astroquery_skycoord(center, find_mirror=self._find_mirror)
+
+    def coordinates_bibcode(self) -> _npt.NDArray:
+        """Return coordinate-reference bibcodes in the catalog's source order."""
         return np.array(self._query['COO_BIBCODE'])
 
-    def magnitudes_bibcode(self, band):
+    def magnitudes_bibcode(self, band: str) -> _npt.NDArray:
+        """Return photometry-reference bibcodes for a queried, case-sensitive band.
+
+        The band must be available in this catalog. Returned strings follow
+        the source order; missing references may be empty strings.
+        """
         self._ensure_band(band)
         return np.array(self._query[f'FLUX_BIBCODE_{band}'])
 
-    def _setup_catalog(self):
-        self._s = Simbad()
+    def _setup_catalog(self) -> None:
+        """Configure unlimited SIMBAD results and the requested query fields."""
+        if self._s is None:
+            self._s = _create_astroquery_client(
+                Simbad, find_mirror=self._find_mirror)
         self._tap = hasattr(type(self._s), 'tap')
         if self._tap:
             self._s.ROW_LIMIT = -1
@@ -201,7 +282,12 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
             for filt in self.filters:
                 self._s.add_votable_fields(f'fluxdata({filt})')
 
-    def _do_query(self):
+    def _do_query(self) -> None:
+        """Query SIMBAD and populate identifiers, coordinates and photometry.
+
+        Normalize TAP columns to the shared catalog schema and sort TAP results by
+        angular distance. Coordinates use ICRS at J2000 with proper motions.
+        """
         # We query everything in J2000 and query propermotion too
         kwargs = {} if self._tap else {'epoch': 'J2000'}
         self._query = astroquery_query(self._s.query_region,

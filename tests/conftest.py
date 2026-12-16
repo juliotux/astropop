@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import re
-from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from unittest.mock import patch
 
@@ -32,8 +31,6 @@ class CatalogResponses:
         host = urlsplit(request.uri).hostname
         if host == 'simbad.cds.unistra.fr':
             return 'simbad'
-        if host == 'gea.esac.esa.int':
-            return 'gaia'
         if host == 'vizier.cds.unistra.fr':
             body = request.body or ''
             if isinstance(body, bytes):
@@ -46,10 +43,12 @@ class CatalogResponses:
     @staticmethod
     def save_cassette(cassette_path, cassette_dict, serializer):
         from vcr.serialize import serialize
+        from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
 
         configs = Path(__file__).parents[1] / 'astropop/catalogs/vizier_catalogs'
         tables = {yaml.safe_load(path.read_text(encoding='utf-8'))['table']:
                   path.stem for path in configs.glob('*.yml')}
+        tables[GaiaDR3SourcesCatalog._table] = 'gaia'
         catalogs = {}
         for request, response in zip(cassette_dict['requests'],
                                      cassette_dict['responses']):
@@ -72,6 +71,14 @@ class CatalogResponses:
             kwargs['cache'] = False
             return original(client, *args, **kwargs)
         return request
+
+    @staticmethod
+    def safe_remove_cache_file(query, cache_location):
+        # Astroquery checks ``request_file.exists`` without ``()``, raising
+        # FileNotFoundError when ``cache=False`` prevents writing the pickle.
+        request_file = query.request_file(cache_location)
+        if request_file.exists():
+            request_file.unlink()
 
     @staticmethod
     def simbad_body(body):
@@ -143,13 +150,52 @@ class CatalogResponses:
                                if k.lower() != 'set-cookie'}
         return response
 
+
+class CatalogConformance:
     @staticmethod
-    def suppress_gaia_notification(original):
-        def get(handler, subcontext, *args, **kwargs):
-            if subcontext == 'notification?action=GetNotifications':
-                return SimpleNamespace(status=204)
-            return original(handler, subcontext, *args, **kwargs)
-        return get
+    def client_factory(factory, server_attribute):
+        """Discover a service mirror on first use and reuse it for this module."""
+        from astropop.catalogs._online_tools import _supports_find_mirror
+
+        server = None
+        supports_mirror = _supports_find_mirror(factory)
+
+        def create(*args, **kwargs):
+            nonlocal server
+            if supports_mirror:
+                kwargs['find_mirror'] = server is None
+            else:
+                kwargs.pop('find_mirror', None)
+            client = factory(*args, **kwargs)
+            if server is None:
+                server = getattr(client, server_attribute)
+            else:
+                setattr(client, server_attribute, server)
+            return client
+
+        return create
+
+
+@pytest.fixture(scope='module', autouse=True)
+def catalog_conformance_mirrors(request):
+    if request.node.path.name != 'test_catalogs_online_conformance.py':
+        yield
+        return
+
+    from astroquery.simbad import Simbad
+    from astroquery.vizier import Vizier
+    from astropop.catalogs import gaia as gaia_mod
+    from astropop.catalogs import simbad as simbad_mod
+    from astropop.catalogs import vizier as vizier_mod
+
+    simbad = CatalogConformance.client_factory(Simbad, 'server')
+    vizier = CatalogConformance.client_factory(Vizier, 'VIZIER_SERVER')
+    # Share the VizieR choice between Gaia and the generic catalog adapters.
+    # patch restores factories even if discovery, metadata or schema checks fail.
+    with (patch.object(simbad_mod, 'Simbad', simbad),
+          patch.object(gaia_mod, 'Vizier', vizier),
+          patch.object(vizier_mod, 'Vizier', vizier)):
+        yield
 
 
 def pytest_addoption(parser):
@@ -163,18 +209,10 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     config.addinivalue_line(
-        'markers', 'gaia_query: catalog tests that query Gaia in online mode')
+        'markers', 'gaia_query: Gaia conformance or fixture-recording tests')
     if (config.getoption('--record-catalogs') and
             config.getoption('--remote-data') != 'any'):
         raise pytest.UsageError('--record-catalogs requires --remote-data=any')
-
-    # Astroquery creates its Gaia singleton during import and fetches a status
-    # announcement before pytest fixtures can run. Suppress only that unrelated
-    # announcement; every catalog request still uses the selected test mode.
-    from astroquery.utils.tap.conn.tapconn import TapConn
-    get = CatalogResponses.suppress_gaia_notification(TapConn.execute_tapget)
-    with patch.object(TapConn, 'execute_tapget', get):
-        import astroquery.gaia  # noqa: F401
 
 
 def pytest_collection_modifyitems(config, items):
@@ -183,7 +221,9 @@ def pytest_collection_modifyitems(config, items):
         skip = pytest.mark.skip(reason='Live Gaia queries disabled by '
                                        '--skip-gaia-online')
         for item in items:
-            if item.get_closest_marker('gaia_query'):
+            if (item.get_closest_marker('gaia_query') and
+                    (item.path.name == 'test_catalogs_online_conformance.py' or
+                     config.getoption('--record-catalogs'))):
                 item.add_marker(skip)
 
 
@@ -193,12 +233,7 @@ def catalog_responses(request):
         yield
         return
 
-    online = request.config.getoption('--remote-data') == 'any'
     recording = request.config.getoption('--record-catalogs')
-    if online and not recording:
-        yield
-        return
-
     import vcr
 
     recorder = vcr.VCR()
@@ -218,18 +253,19 @@ def catalog_responses(request):
 
 @pytest.fixture(autouse=True)
 def catalog_cache(request, catalog_responses):
-    if request.node.path.name != 'test_catalogs_online.py':
+    if request.node.path.name not in {
+            'test_catalogs_online.py', 'test_catalogs_online_conformance.py'}:
         yield
         return
 
     from astroquery import cache_conf
-    from astroquery.query import BaseQuery
-    from astroquery.simbad import Simbad
+    from astroquery.query import AstroQuery, BaseQuery
 
     # A warm developer cache must not hide requests from the recordings or
     # turn a live test into an offline test.
-    Simbad.clear_cache()
     uncached = CatalogResponses.uncached_request(BaseQuery._request)
     with (cache_conf.set_temp('cache_active', False),
-          patch.object(BaseQuery, '_request', uncached)):
+          patch.object(BaseQuery, '_request', uncached),
+          patch.object(AstroQuery, 'remove_cache_file',
+                       CatalogResponses.safe_remove_cache_file)):
         yield

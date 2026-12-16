@@ -1,6 +1,16 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 """Module to handle online catalog queries."""
 
+from __future__ import annotations
+
+import inspect
+import typing as _t
+import warnings
+import numpy.typing as _npt
+from astropy import units as _u
+from astropy.table import Table as _Table
+from astroquery.simbad.core import SimbadClass as _SimbadClass
+
 import numpy as np
 from astroquery.simbad import Simbad
 from astroquery.exceptions import TableParseError
@@ -10,11 +20,13 @@ from ..astrometry.coords_utils import guess_coordinates
 from ..py_utils import string_fix
 
 
+_R = _t.TypeVar('_R')
+
 MAX_PARALLEL_QUERY = 30
 MAX_RETRIES_TIMEOUT = 10
 
 
-def _timeout_retry(func, *args, **kwargs):
+def _timeout_retry(func: _t.Callable[..., _R], *args: _t.Any, **kwargs: _t.Any) -> _R:
     """Retry a function until MAX_RETRIES_TIMEOUT is reached."""
     tried = kwargs.pop('_____retires', 0)
     try:
@@ -27,7 +39,7 @@ def _timeout_retry(func, *args, **kwargs):
     return q
 
 
-def _fix_query_table(table):
+def _fix_query_table(table: _Table) -> _Table:
     """Fix bytes and objects columns to strings."""
     for i in table.columns:
         tdtype = table[i].dtype.char
@@ -37,18 +49,26 @@ def _fix_query_table(table):
     return table
 
 
-def get_center_radius(ra, dec):
-    """Get the center of a list RA and DEC.
+def get_center_radius(
+    ra: _npt.ArrayLike,
+    dec: _npt.ArrayLike,
+) -> tuple[float, float, float]:
+    """Get the bounding-box center and span of RA and Dec coordinates.
 
     Parameters
     ----------
-    ra, dec: pair of coordinate lists in decimal degrees.
+    ra, dec
+        Right ascension and declination coordinates in decimal degrees.
 
     Returns
     -------
-    center_ra: the RA of the center of the field.
-    center_dec: the DEC of the center of the field.
-    radius: The minimum radius to fit all objects in.
+    center_ra
+        Midpoint between the minimum and maximum right ascension in degrees.
+    center_dec
+        Midpoint between the minimum and maximum declination in degrees.
+    radius
+        Maximum coordinate span ``max(max(ra) - min(ra), max(dec) - min(dec))``
+        in degrees.
     """
     center_ra = (np.max(ra) + np.min(ra))/2
     center_dec = (np.max(dec) + np.min(dec))/2
@@ -57,24 +77,88 @@ def get_center_radius(ra, dec):
     return center_ra, center_dec, radius
 
 
-def astroquery_skycoord(center, simbad=None):
+def _supports_find_mirror(client_factory: _t.Callable[..., _t.Any]) -> bool:
+    """Return True if an Astroquery client factory accepts ``find_mirror``."""
+    try:
+        if isinstance(client_factory, type) or inspect.isroutine(client_factory):
+            signature = inspect.signature(client_factory)
+        else:
+            call_signature = inspect.signature(client_factory)
+            if 'find_mirror' in call_signature.parameters:
+                return True
+            # Astroquery singletons (Simbad, Vizier) inherit BaseQuery.__call__
+            # with (*args, **kwargs) and forward to self.__class__(*args, **kwargs).
+            signature = inspect.signature(type(client_factory))
+    except (TypeError, ValueError):
+        return False
+
+    params = signature.parameters
+    return (
+        'find_mirror' in params
+        or any(param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values())
+    )
+
+
+def _create_astroquery_client(
+    client_factory: _t.Callable[..., _R],
+    *args: _t.Any,
+    find_mirror: bool=False,
+    **kwargs: _t.Any,
+) -> _R:
+    """Instantiate an Astroquery client, enabling ``find_mirror`` when supported."""
+    if not find_mirror:
+        return client_factory(*args, **kwargs)
+
+    if not _supports_find_mirror(client_factory):
+        name = getattr(client_factory, '__name__', type(client_factory).__name__)
+        warnings.warn(
+            f'{name} does not support find_mirror (requires astroquery>=0.4.12); '
+            'using the default server.',
+            UserWarning,
+            stacklevel=3,
+        )
+        return client_factory(*args, **kwargs)
+
+    return client_factory(*args, find_mirror=True, **kwargs)
+
+
+def astroquery_skycoord(
+    center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+    simbad: _SimbadClass | None=None,
+    *,
+    find_mirror: bool=False,
+) -> SkyCoord:
     """Translate center coordinates to SkyCoord object.
+
+    Parameters
+    ----------
+    center
+        Target sky position as a coordinate object, coordinate string,
+        two-element ``(ra, dec)`` sequence, or astronomical object name resolved
+        with SIMBAD.
+    simbad
+        Pre-configured Astroquery SIMBAD client used when ``center`` requires
+        remote name resolution. If `None`, a new client is created.
+    find_mirror
+        If `True`, ask Astroquery to select the fastest available SIMBAD mirror
+        when creating a client for name resolution. Ignored when ``simbad`` is
+        provided explicitly. Default is `False`.
 
     Notes
     -----
     - The supported formats are:
-        - `str` or `bytes`: can be an object  name or
+        - `str` or `bytes`: can be an object name or
           `~astropy.coordinates.SkyCoord` compatible RA/DEC string.
-        - `list`, `tuple` or `~numpy.array`: pair (RA, DEC) coordinates.
+        - `list`, `tuple` or `~numpy.ndarray`: pair (RA, DEC) coordinates.
           Must be `~astropy.coordinates.SkyCoord` compatible.
-        - `~astropy.coordinates.SkyCoord` object it self.
+        - `~astropy.coordinates.SkyCoord` object itself.
     """
     if isinstance(center, (str, bytes)):
         try:
             return SkyCoord(center)
         except (ValueError):
             if simbad is None:
-                simbad = Simbad()
+                simbad = _create_astroquery_client(Simbad, find_mirror=find_mirror)
             t = simbad.query_object(center)
             if t is None or len(t) == 0:
                 raise ValueError(f'Coordinates {center} could not be'
@@ -89,10 +173,10 @@ def astroquery_skycoord(center, simbad=None):
     if isinstance(center, SkyCoord):
         return center
 
-    raise ValueError(f'Center coordinates {center} not undertood.')
+    raise ValueError(f'Center coordinates {center} not understood.')
 
 
-def astroquery_radius(radius):
+def astroquery_radius(radius: float | str | bytes | Angle | _u.Quantity) -> Angle:
     """Convert several types of values to angle radius.
 
     Notes
@@ -112,7 +196,11 @@ def astroquery_radius(radius):
     return radius
 
 
-def astroquery_query(querier, *args, **kwargs):
+def astroquery_query(
+    querier: _t.Callable[..., _R],
+    *args: _t.Any,
+    **kwargs: _t.Any,
+) -> _R:
     """Query an region using astroquery."""
     query = _timeout_retry(querier, *args, **kwargs)
     if query is None:

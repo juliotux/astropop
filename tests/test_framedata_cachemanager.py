@@ -54,6 +54,21 @@ with folder.create_file('owned.txt').open('w') as stream:
             atexit.unregister(callback)
 
 
+    def test_cleanup_deletes_multiple_managed_folders(self, tmp_path):
+        d1 = TempDir(str(tmp_path / 'dir1'))
+        d2 = TempDir(str(tmp_path / 'dir2'))
+        d3 = TempDir(str(tmp_path / 'dir3'))
+        orig = cache_manager.DELETE_ON_EXIT
+        cache_manager.DELETE_ON_EXIT = True
+        try:
+            cache_manager.cleanup()
+        finally:
+            cache_manager.DELETE_ON_EXIT = orig
+        assert_path_not_exists(d1.full_path)
+        assert_path_not_exists(d2.full_path)
+        assert_path_not_exists(d3.full_path)
+
+
 class Test_TempDir_Init:
     def test_init_relative_path(self):
         tmp = TempDir('testing')
@@ -229,6 +244,14 @@ class Test_TempFile_Methods:
         assert_path_not_exists(fpath)
         assert_true(f.closed)
 
+    def test_close_and_exit_without_open(self, tmp_path):
+        with TempDir(str(tmp_path / 'owned')) as parent:
+            tmp = TempFile('unopened.txt', parent=parent)
+            tmp.close()
+            with tmp as entered:
+                assert_is(entered, tmp)
+                assert_is_none(tmp.file)
+
 
 class Test_TempFile_Attributes:
     def test_is_removable(self):
@@ -245,3 +268,22 @@ class Test_TempFile_Attributes:
         tmp = TempFile('testing')
         assert_equal(repr(tmp),
                      f'<TempFile: "{tmp.full_path}" at {hex(id(tmp))}>')
+
+    def test_delete_keep_logs_warning(self, caplog):
+        tmp = TempFile('keep_me', delete_on_remove=False)
+        with tmp.open('w') as fd:
+            fd.write('keep')
+        with caplog.at_level('WARNING', logger='astropop'):
+            tmp.delete()
+        assert_path_exists(tmp.full_path)
+        assert_in('marked to be kept', caplog.text)
+        os.remove(tmp.full_path)
+
+    def test_tempdir_delete_missing_from_parent_managed(self):
+        parent = TempDir('parent_missing_child')
+        child = TempDir('child_missing', parent=parent)
+        fpath = child.full_path
+        del parent.managed[child.dirname]
+        child.delete()
+        assert_path_not_exists(fpath)
+        parent.delete()

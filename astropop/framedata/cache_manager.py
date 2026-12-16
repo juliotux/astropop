@@ -1,6 +1,11 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 """Managing the cache folder for FrameData memmaping."""
 
+from __future__ import annotations
+
+import typing as _t
+import types as _types
+
 import os
 import atexit
 import shutil
@@ -22,11 +27,11 @@ DELETE_ON_EXIT = True
 CACHE_DIR = os.path.join(get_cache_dir(), 'astropop')
 
 
-def cleanup():
+def cleanup() -> None:
     """Remove the cache folder."""
     logger.debug('Cleaning up cache folder: %s', CACHE_DIR)
     if DELETE_ON_EXIT:
-        for i in managed_folders:
+        for i in list(managed_folders):
             i.delete()
 
 
@@ -41,18 +46,49 @@ class TempDir:
 
     Parameters
     ----------
-    dirname : str
-        The directory name to be created.
-    delete_on_remove : bool, optional
+    dirname
+        Directory path or basename to create. Relative basenames are placed
+        under ``parent`` (or `BaseTempDir` when ``parent`` is `None`);
+        absolute paths create top-level managed directories.
+    parent
+        Parent manager for a relative basename. Must be `None` when ``dirname``
+        is an absolute path.
+    delete_on_remove
         If True, the directory will be deleted when removed from the manager.
-    is_full_path : bool, optional
-        If True, the dirname is already a full path. Else, a cache folder will
-        be prepended.
+
+    Raises
+    ------
+    ValueError
+        If ``parent`` is set for an absolute ``dirname``, if a relative
+        ``dirname`` contains path separators, or if ``parent`` is neither
+        `None` nor a `TempDir`.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> from tempfile import TemporaryDirectory
+    >>> from astropop.framedata.cache_manager import TempDir
+    >>> with TemporaryDirectory() as root:
+    ...     # Give the manager its own child directory because it owns cleanup.
+    ...     with TempDir(str(Path(root) / 'owned-cache')) as cache:
+    ...         managed = cache.create_file('message.txt')
+    ...         with managed.open('w') as stream:
+    ...             _ = stream.write('example')
+    ...         print(Path(managed.full_path).read_text())
+    ...     print(Path(cache.full_path).exists())
+    example
+    False
     """
 
     __slots__ = ['dirname', 'parent', 'managed', 'delete_on_remove']
 
-    def __init__(self, dirname, parent=None, delete_on_remove=True):
+    def __init__(
+        self,
+        dirname: str,
+        parent: TempDir | None=None,
+        delete_on_remove: bool=True,
+    ) -> None:
+        """Create the directory and register it with its parent or the global manager."""
         is_absolute = os.path.isabs(dirname)
 
         # only accept relative parents
@@ -86,52 +122,53 @@ class TempDir:
         os.makedirs(self.full_path, exist_ok=True)
 
     @property
-    def full_path(self):
+    def full_path(self) -> str:
+        """Absolute directory path, resolving a relative name through its parent."""
         if self.parent is None:
             return self.dirname
         return os.path.join(self.parent.full_path, self.dirname)
 
-    def create_file(self, basename, delete_on_remove=True):
+    def create_file(self, basename: str, delete_on_remove: bool=True) -> TempFile:
         """Add a TempFile to this folder.
 
         Parameters
         ----------
-        basename: str
+        basename
             Base name of the file to be created.
-        delete_on_remove: bool
-            Keep the file after the program exits.
+        delete_on_remove
+            Allow deletion on removal or shutdown when True. False retains it.
 
         Returns
         -------
-        TempFile:
-            The created TempFile instance.
+        temp_file
+            The created `TempFile` instance.
         """
         f = TempFile(basename, parent=self,
                      delete_on_remove=delete_on_remove)
         self.managed[basename] = f
         return f
 
-    def create_folder(self, basename, delete_on_remove=True):
-        """Add a TempFolder to this folder.
+    def create_folder(self, basename: str, delete_on_remove: bool=True) -> TempDir:
+        """Add a `TempDir` to this folder.
 
         Parameters
         ----------
-        basename: str
-            Base name of the file or folder to be created.
-        delete_on_remove: bool
-            Keep the file after the program exits.
+        basename
+            Base name of the folder to be created.
+        delete_on_remove
+            Allow deletion on removal or shutdown when True. False retains it.
 
         Returns
         -------
-        TempDir:
-            The created TempDir instance.
+        temp_dir
+            The created `TempDir` instance.
         """
         f = TempDir(basename, parent=self,
                     delete_on_remove=delete_on_remove)
         self.managed[basename] = f
         return f
 
-    def delete(self):
+    def delete(self) -> None:
         """Delete this folder and all its contents."""
         if self.is_removable:
             # remove all the children first
@@ -154,23 +191,32 @@ class TempDir:
                 pass
 
     @property
-    def is_removable(self):
+    def is_removable(self) -> bool:
         """This folder can be removed and all its contents."""
         keep = not self.delete_on_remove
         for i in self.managed.values():
             keep = keep or not i.is_removable
         return not keep
 
-    def __enter__(self):
+    def __enter__(self) -> _t.Self:
+        """Return this directory manager for use inside a context."""
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: _types.TracebackType | None,
+    ) -> None:
+        """Apply directory deletion policy on exit without suppressing exceptions."""
         self.delete()
 
-    def __str__(self):
+    def __str__(self) -> str:
+        """Return the configured directory name."""
         return self.dirname
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        """Identify the directory manager by its name and object address."""
         return f'<TempDir: "{self.dirname}" at {hex(id(self))}>'
 
 
@@ -185,24 +231,55 @@ os.makedirs(CACHE_DIR, exist_ok=True)
 
 
 class TempFile:
-    """A temporary file that will be deleted on exit.
+    """A managed temporary file in a `TempDir` cache directory.
 
-    This is a context manager that will create a temporary file in the cache
-    folder. The file will be deleted on exit.
+    Construction registers the basename with its parent without creating or
+    opening the file on disk. Exiting the context closes any stream opened via
+    `open` and deletes the file if ``delete_on_remove`` is `True`.
 
     Parameters
     ----------
-    filename : str
-        The file name to be created. Only the base name will be used.
-    parent : TempDir
-        The parent directory where the file will be created.
-    delete_on_remove : bool, optional
+    filename
+        Base name of the file to register. Must not include directory
+        components.
+    parent
+        Parent `TempDir` where the file is located. Defaults to `BaseTempDir`
+        when `None`.
+    delete_on_remove
         If True, the file will be deleted when removed from the manager.
+
+    Raises
+    ------
+    ValueError
+        If ``filename`` contains directory components or ``parent`` is neither
+        `None` nor a `TempDir`.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> from tempfile import TemporaryDirectory
+    >>> from astropop.framedata.cache_manager import TempDir, TempFile
+    >>> with TemporaryDirectory() as root:
+    ...     with TempDir(str(Path(root) / 'owned-cache')) as cache:
+    ...         managed = TempFile('message.txt', parent=cache)
+    ...         # Registration alone does not create a file; open it to write data.
+    ...         print(Path(managed.full_path).exists())
+    ...         with managed.open('w') as stream:
+    ...             _ = stream.write('example')
+    ...         print(Path(managed.full_path).read_text())
+    False
+    example
     """
 
     __slots__ = ['filename', 'parent', 'delete_on_remove', 'file']
 
-    def __init__(self, filename, parent=None, delete_on_remove=True):
+    def __init__(
+        self,
+        filename: str,
+        parent: TempDir | None=None,
+        delete_on_remove: bool=True,
+    ) -> None:
+        """Register a basename with its parent without opening or creating the file."""
         if os.path.basename(filename) != filename:
             raise ValueError('filename must be a base name, not a full path.')
         # Initialize slots
@@ -217,16 +294,19 @@ class TempFile:
             raise ValueError('parent must be None or a TempDir instance.')
 
         self.delete_on_remove = delete_on_remove
+        self.file = None
 
     @property
-    def full_path(self):
+    def full_path(self) -> str:
+        """File path within the managed parent directory."""
         return os.path.join(self.parent.full_path, self.filename)
 
     @property
-    def is_removable(self):
+    def is_removable(self) -> bool:
+        """Whether the current policy permits deleting this file."""
         return self.delete_on_remove
 
-    def delete(self):
+    def delete(self) -> None:
         """Delete this file."""
         if self.is_removable:
             try:
@@ -238,24 +318,47 @@ class TempFile:
         else:
             logger.warning('File %s marked to be kept.', self.full_path)
 
-    def open(self, mode='w'):
+    def open(self, mode: str='w') -> _t.IO[_t.Any]:
+        """Open the managed path in ``mode`` and retain its file object for closing.
+
+        Parameters
+        ----------
+        mode
+            File open mode passed to the built-in `open`. Default is ``'w'``,
+            which creates or truncates the file.
+
+        Returns
+        -------
+        stream
+            Opened file object. Opening does not change the deletion policy.
+        """
         self.file = open(self.full_path, mode)
         return self.file
 
-    def close(self):
+    def close(self) -> None:
+        """Close the retained file object without deleting its path."""
         if self.file is not None:
             self.file.close()
         self.file = None
 
-    def __enter__(self):
+    def __enter__(self) -> _t.Self:
+        """Return this file manager without opening the managed file."""
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: _types.TracebackType | None,
+    ) -> None:
+        """Close the retained stream and apply deletion policy on context exit."""
         self.close()
         self.delete()
 
-    def __str__(self):
+    def __str__(self) -> str:
+        """Return the managed file path."""
         return self.full_path
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        """Identify the file manager by its full path and object address."""
         return f'<TempFile: "{self.full_path}" at {hex(id(self))}>'

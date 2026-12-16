@@ -189,3 +189,12 @@ class TestMemmapReset:
         assert_equal(b, self.b)
         assert_true(b.dtype.isnative)
         assert_true(os.path.exists(f))
+
+
+def test_setup_filename_invalid_cache_folder():
+    from astropop.framedata import FrameData
+    from astropop.framedata.framedata import setup_filename
+
+    frame = FrameData(np.ones((2, 2)))
+    with pytest.raises(ValueError, match='cache_folder must be a string or a TempDir'):
+        setup_filename(frame, cache_folder=123)

@@ -22,6 +22,9 @@ Read the relevant skill when its workflow applies. Ordinary small edits do not r
 | Skill | Use when |
 | --- | --- |
 | [astropop-ci](skills/astropop-ci/SKILL.md) | Diagnosing test, coverage, dependency, or GitHub Actions failures. |
+| [astropop-dependencies](skills/astropop-dependencies/SKILL.md) | Handling deprecated/evolving dependency APIs (`astropy`, `photutils`, `astroquery`) with tested, coverage-excluded legacy branches. |
 | [astropop-catalogs](skills/astropop-catalogs/SKILL.md) | Changing SIMBAD, VizieR, Gaia, or recorded/live catalog tests. |
 | [astropop-scientific-code](skills/astropop-scientific-code/SKILL.md) | Changing image reduction, FrameData, units, uncertainties, photometry, or polarimetry. |
 | [astropop-docs](skills/astropop-docs/SKILL.md) | Editing API docs, scientific examples, or fixing Sphinx builds. |
+| [astropop-typing](skills/astropop-typing/SKILL.md) | Adding or reviewing package type annotations without changing runtime contracts. |
+| [astropop-bugs](skills/astropop-bugs/SKILL.md) | Filing, updating, or closing open bug reports under `.agents/bugs/` (delete each file when fixed). |

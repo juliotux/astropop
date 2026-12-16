@@ -1,0 +1,232 @@
+# Licensed under a 3-clause BSD style license - see LICENSE.rst
+"""Small live schema checks; catalog behavior is tested with mocks elsewhere.
+
+Use numeric centers and at most five rows per cone search. Adapter setup supplies
+its actual column selection, but normalization is bypassed so dtype coercions
+cannot hide a changed server schema. Mirror discovery runs once per service
+and is shared across tests; no automatic reruns are used. Astroquery may also
+request service metadata during client setup.
+"""
+
+from contextlib import contextmanager
+import socket
+import ssl
+
+import numpy as np
+import pytest
+import requests
+from astropy import units as u
+from astropy.coordinates import SkyCoord
+from astropy.table import Table
+from astroquery.exceptions import RemoteServiceError
+from astroquery.exceptions import TimeoutError as AstroqueryTimeoutError
+
+try:
+    from pyvo.dal.exceptions import DALServiceError
+except ImportError:
+    DALServiceError = ()
+
+try:
+    from urllib3.exceptions import HTTPError as Urllib3HTTPError
+except ImportError:
+    Urllib3HTTPError = ()
+
+from astropop.catalogs import vizier
+from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
+from astropop.catalogs.simbad import SimbadSourcesCatalog
+
+
+pytestmark = pytest.mark.remote_data
+
+
+class _SchemaChecks:
+    _UNAVAILABLE_HTTP_STATUS = frozenset({404, 408, 429})
+
+    @staticmethod
+    def _is_connection_error(exc):
+        """Return True for network, timeout, or remote service availability errors."""
+        seen = set()
+        stack = [exc]
+        while stack:
+            current = stack.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+
+            if isinstance(current, (
+                ConnectionError,
+                TimeoutError,
+                socket.gaierror,
+                socket.herror,
+                ssl.SSLError,
+                requests.exceptions.ConnectionError,
+                requests.exceptions.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.RetryError,
+                Urllib3HTTPError,
+                AstroqueryTimeoutError,
+                RemoteServiceError,
+            )):
+                return True
+
+            if isinstance(current, requests.exceptions.HTTPError):
+                status = current.response.status_code if current.response is not None else None
+                if status is None or status in _SchemaChecks._UNAVAILABLE_HTTP_STATUS or status >= 500:
+                    return True
+
+            if DALServiceError and isinstance(current, DALServiceError):
+                code = getattr(current, 'code', None)
+                if (code in (None, 0) or code in _SchemaChecks._UNAVAILABLE_HTTP_STATUS
+                        or (isinstance(code, int) and code >= 500)):
+                    return True
+
+            stack.append(getattr(current, '__cause__', None))
+            stack.append(getattr(current, '__context__', None))
+            cause = getattr(current, 'cause', None)
+            if isinstance(cause, BaseException):
+                stack.append(cause)
+
+        return False
+
+    @staticmethod
+    @contextmanager
+    def _skip_on_connection_error(service):
+        """Skip live conformance checks when the remote catalog cannot be reached."""
+        try:
+            yield
+        except Exception as exc:
+            if _SchemaChecks._is_connection_error(exc):
+                pytest.skip(f'{service} unavailable: {type(exc).__name__}: {exc}')
+            raise
+
+    @staticmethod
+    def column(table, name, kinds, unit=None):
+        """Validate raw types, allowing missing measurements but not missing fields."""
+        assert name in table.colnames, f'Missing server column: {name}'
+        col = table[name]
+        assert col.dtype.kind in kinds, f'{name}: unexpected dtype {col.dtype}'
+        values = col.compressed() if hasattr(col, 'compressed') else np.asarray(col)
+        if col.dtype.kind == 'O':
+            assert all(isinstance(value, (str, bytes)) for value in values), name
+        if unit is not None:
+            assert col.unit is not None, f'{name}: missing unit'
+            assert u.Unit(col.unit).is_equivalent(unit), f'{name}: unexpected unit {col.unit}'
+        return col
+
+    @staticmethod
+    def query(catalog, client, row_limit=5):
+        """One bounded search without Astropop's retry/normalization path."""
+        client.ROW_LIMIT = row_limit
+        client.TIMEOUT = 30
+        # The cache fixture disables caching; SIMBAD deprecated its cache argument.
+        result = client.query_region(catalog.center, radius=catalog.radius)
+        assert result is not None and len(result), 'Empty server response'
+        table = result if isinstance(result, Table) else result[0]
+        assert len(table) > 0, 'Choose a populated field for schema checks'
+        assert len(table) <= row_limit
+        return table
+
+
+class Test_SimbadConformance(_SchemaChecks):
+    def test_region_schema(self, monkeypatch):
+        # Keep adapter field configuration; query once and inspect the raw response.
+        monkeypatch.setattr(SimbadSourcesCatalog, '_do_query', lambda self: None)
+        center = SkyCoord(101.287155, -16.7161158, unit='deg')
+        with self._skip_on_connection_error('SIMBAD'):
+            cat = SimbadSourcesCatalog(center, '30 arcsec', band=['B', 'V'])
+            table = self.query(cat, cat._s)
+
+        if cat._tap:
+            self.column(table, 'main_id', 'USO')
+            for key in ('ra', 'dec'):
+                self.column(table, key, 'f', u.deg)
+            for key in ('pmra', 'pmdec'):
+                self.column(table, key, 'f', u.mas / u.yr)
+            for key in ('coo_bibcode', 'flux.filter', 'flux.bibcode'):
+                self.column(table, key, 'USO')
+            for key in ('flux', 'flux_err'):
+                self.column(table, key, 'f')
+        else:
+            for key in ('MAIN_ID', 'RA', 'DEC', 'COO_BIBCODE'):
+                self.column(table, key, 'USO')
+            for key in ('PMRA', 'PMDEC'):
+                self.column(table, key, 'f', u.mas / u.yr)
+            for band in ('B', 'V'):
+                self.column(table, f'FLUX_{band}', 'f', u.mag)
+                self.column(table, f'FLUX_ERROR_{band}', 'f')
+                self.column(table, f'FLUX_BIBCODE_{band}', 'USO')
+
+
+class Test_GaiaDR3Conformance(_SchemaChecks):
+    @pytest.mark.gaia_query
+    def test_schema(self, monkeypatch):
+        monkeypatch.setattr(GaiaDR3SourcesCatalog, '_do_query', lambda self: None)
+        with self._skip_on_connection_error('Gaia DR3 (VizieR)'):
+            cat = GaiaDR3SourcesCatalog((2.716748, -54.290647), '30 arcsec', band='all')
+            table = self.query(cat, cat._v)
+
+        for key in GaiaDR3SourcesCatalog._columns:
+            assert key.lstrip('+') in table.colnames
+        self.column(table, 'Source', 'iu')
+        assert table['Source'].dtype.itemsize == 8
+        for key in ('DR3Name', 'VarFlag'):
+            self.column(table, key, 'USO')
+        for key in ('RA_ICRS', 'DE_ICRS'):
+            self.column(table, key, 'f', u.deg)
+        for key in ('pmRA', 'pmDE'):
+            self.column(table, key, 'f', u.mas / u.yr)
+        for key in ('Plx', 'e_Plx'):
+            self.column(table, key, 'f', u.mas)
+        for key in ('RV', 'e_RV'):
+            self.column(table, key, 'f', u.km / u.s)
+        for band in ('G', 'BP', 'RP'):
+            self.column(table, f'{band}mag', 'f', u.mag)
+            self.column(table, f'e_{band}mag', 'f', u.mag)
+        for key in ('NSS', 'Gal', 'QSO', 'Dup'):
+            self.column(table, key, 'iub')
+
+
+class Test_VizierConformance(_SchemaChecks):
+    # One small search per working packaged adapter. VSX needs a variable-star field.
+    catalogs = ('ucac4', 'ucac5', 'apass9', 'gsc242', 'vsx', 'twomass',
+                'wise', 'allwise', 'tycho2', 'skymapper')
+
+    @pytest.mark.parametrize('name', catalogs)
+    def test_catalog_schema(self, name, monkeypatch):
+        monkeypatch.setattr(vizier.VizierSourcesCatalog, '_do_query', lambda self: None)
+        center = (16.82589675, -72.46768171) if name == 'vsx' else (2.716748, -54.290647)
+        with self._skip_on_connection_error(f'VizieR ({name})'):
+            cat = getattr(vizier, name)(center, '1 arcmin', band='all')
+            table = self.query(cat, cat._v)
+        conf = cat._conf
+        aliases = conf.get('column_aliases', {})
+
+        def server_name(key):
+            # Astroquery versions may retain punctuation or expose a parsed alias.
+            original = next((old for old, alias in aliases.items() if alias == key), key)
+            return original if original in table.colnames else key
+
+        for key in ('ra_column', 'dec_column'):
+            self.column(table, server_name(conf['coordinates'][key]), 'f', u.deg)
+        for key in ('pm_ra_column', 'pm_dec_column'):
+            if key in conf['coordinates']:
+                self.column(table, server_name(conf['coordinates'][key]), 'fiu', u.mas / u.yr)
+        ids = (conf.get('ids') or {}).get('column')
+        if ids is not None:
+            for key in np.atleast_1d(ids):
+                kinds = 'iu' if name in {'ucac5', 'vsx', 'tycho2', 'skymapper'} else 'USO'
+                self.column(table, server_name(key), kinds)
+        epoch = conf.get('epoch') or {}
+        # Some catalogs omit optional epoch columns; adapters accept that absence.
+        for key in np.atleast_1d(epoch.get('column', [])):
+            if server_name(key) in table.colnames:
+                self.column(table, server_name(key), 'fiu')
+        for band in cat.filters:
+            mag = conf['magnitudes']['mag_column'].format(band=band)
+            self.column(table, server_name(mag), 'fiu', u.mag)
+            error = conf['magnitudes'].get('err_mag_column')
+            if error is not None:
+                key = server_name(error.format(band=band))
+                # Missing error columns are supported (e.g. UCAC5).
+                if key in table.colnames:
+                    self.column(table, key, 'fiu', u.mag)

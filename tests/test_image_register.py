@@ -469,3 +469,39 @@ class Test_Register_FrameData_List:
         shift_list_expt = np.array(self._shifts)
         shift_list_expt[2][:] = np.nan
         assert_almost_equal(shift_list, shift_list_expt, decimal=1)
+
+    def test_register_framedata_erases_wcs_and_warns(self, caplog):
+        from astropy.wcs import WCS
+
+        wcs = WCS(naxis=2)
+        f1 = FrameData(np.zeros((16, 16)))
+        f2 = FrameData(np.ones((16, 16)), wcs=wcs)
+        reg = CrossCorrelationRegister()
+        with caplog.at_level('WARNING', logger='astropop'):
+            out = reg.register_framedata(f1, f2, cval=0)
+        assert_is_none(out.wcs)
+        assert_in('will be erased', caplog.text)
+
+    def test_cross_correlation_legacy_skimage_return_error(self, monkeypatch):
+        import skimage
+
+        monkeypatch.setattr(skimage, '__version__', '0.20.0')
+        reg = CrossCorrelationRegister()
+        assert_equal(reg._pcc.keywords.get('return_error'), 'always')
+
+    def test_clip_output_nonsquare_nonpositive_shifts(self):
+        rng = np.random.default_rng(7)
+        y, x = np.indices((40, 80))
+        base = rng.normal(0, 0.01, (40, 80))
+        for cx, cy in ((20, 15), (50, 22), (35, 30), (62, 12)):
+            base += 50 * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 4.0)
+        # Moving frame rolled by (-3, -5) gives shifts (-5, -3), leaving xmax=ymax=0.
+        moving = np.roll(base, (-3, -5), axis=(0, 1))
+        reg_list = register_framedata_list(
+            [FrameData(base), FrameData(moving)],
+            clip_output=True,
+            cval=0,
+        )
+        assert_equal(reg_list[0].shape, (37, 75))
+        assert_equal(reg_list[1].shape, (37, 75))
+        assert_equal(reg_list[0].meta['astropop trimmed_section'], '5:80,3:40')

@@ -16,6 +16,7 @@ from astropop.testing import *
 @pytest.mark.parametrize("dunit,unit,expected",
                          [('adu', None, 'adu'),
                           ('adu', 'adu', 'adu'),
+                          ('adu / s', 'adu / s', 'adu / s'),
                           (None, 'adu', 'adu'),
                           ('adu', 'm', 'raise'),
                           (None, None, None)])

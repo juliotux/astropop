@@ -1,0 +1,21 @@
+/* Mermaid emits SVG into a pre element; it is a figure, not a code block. */
+pre.mermaid {
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+
+/* Tall top-down flowcharts scale to the full page width and become huge;
+   cap their width so they stay comparable to surrounding text. */
+.fixed-width-diagram .mermaid svg {
+    max-width: 380px !important;
+    width: 100%;
+    height: auto;
+}
+
+/* Short linear flows should fit on screen rather than grow to column width. */
+.compact-flowchart .mermaid svg {
+    width: auto;
+    height: 480px;
+    max-width: 100% !important;
+}

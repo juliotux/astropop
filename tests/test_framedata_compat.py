@@ -151,17 +151,36 @@ class Test_NormalizeAndStripHeader():
 
     def test_strip_proctected_keys(self):
         h = fits.Header.fromstring(_base_header, sep='\n')
+        h['TFIELDS'] = 1
+        h['TFORM1'] = 'D'
+        h['TTYPE1'] = 'flux'
 
         hdr, hist, comm = _normalize_and_strip_dict(h)
         assert_not_in('SIMPLE', hdr.keys())
         assert_not_in('BITPIX', hdr.keys())
+        assert_not_in('NAXIS', hdr.keys())
+        assert_not_in('NAXIS1', hdr.keys())
+        assert_not_in('NAXIS2', hdr.keys())
+        assert_not_in('TFIELDS', hdr.keys())
+        assert_not_in('TFORM1', hdr.keys())
+        assert_not_in('TTYPE1', hdr.keys())
         assert_equal(hist, [])
         assert_equal(comm, [])
+
+        # Input header must remain untouched
+        assert_in('NAXIS1', h.keys())
+        assert_in('TFORM1', h.keys())
 
         assert_in('DATE-OBS', hdr.keys())
         assert_equal(hdr['DATE-OBS'], '1996-10-14T10:14:36.123')
         assert_equal(hdr.comments['DATE-OBS'],
                      'Date and time of start of obs. in UTC.')
+
+    def test_normalize_none_header(self):
+        hdr, hist, comm = _normalize_and_strip_dict(None)
+        assert_equal(hdr, fits.Header())
+        assert_equal(hist, [])
+        assert_equal(comm, [])
 
     def test_strip_blank_keys(self):
         h = fits.Header.fromstring(_base_header, sep='\n')
@@ -214,6 +233,7 @@ class Test_ExtractHeader():
 
     def test_extract_header_sip(self):
         header = fits.Header.fromstring(_base_header+_wcs_sip, sep='\n')
+        header['A_0_0'] = 0.0
         h, wcs = extract_header_wcs(header)
         assert_is_instance(wcs, WCS)
         assert_equal(wcs.wcs.ctype[0], 'RA---TAN-SIP')
@@ -222,7 +242,7 @@ class Test_ExtractHeader():
         for i in _comon_wcs_keys:
             assert_not_in(f'{i}1', h.keys())
             assert_not_in(f'{i}2', h.keys())
-        for i in ('A_0_2', 'AP_2_0', 'BP_ORDER', 'A_DMAX'):
+        for i in ('A_0_0', 'A_0_2', 'AP_2_0', 'BP_ORDER', 'A_DMAX'):
             assert_not_in(i, h.keys())
         assert_in('DATE-OBS', h.keys())
         assert_false(h is header)
