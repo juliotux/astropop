@@ -242,6 +242,34 @@ class Test_OnlineTools:
 
         with pytest.raises(ValueError, match='Center coordinates 1.0'):
             astroquery_skycoord(1.0)
+        with pytest.raises(ValueError, match='not understood'):
+            astroquery_skycoord([1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match='not understood'):
+            astroquery_skycoord(np.zeros((2, 2)))
+
+    def test_astroquery_skycoord_bytes_and_retry(self, monkeypatch):
+        import time
+
+        monkeypatch.setattr(time, 'sleep', lambda _: None)
+        sk_coord = astroquery_skycoord(b'06h45m09s -16d42m58s')
+        assert_almost_equal(sk_coord.ra.degree, 101.2875, decimal=3)
+        assert_almost_equal(sk_coord.dec.degree, -16.7161, decimal=3)
+
+        attempts = 0
+
+        class RetryingSimbad:
+            def query_object(self, name):
+                nonlocal attempts
+                attempts += 1
+                assert_equal(name, 'Sirius')
+                if attempts == 1:
+                    raise TimeoutError('temporary')
+                return Table({'ra': [101.25], 'dec': [-16.5]})
+
+        resolved = astroquery_skycoord(b'Sirius', simbad=RetryingSimbad())
+        assert_equal(attempts, 2)
+        assert_almost_equal(resolved.ra.degree, 101.25)
+        assert_almost_equal(resolved.dec.degree, -16.5)
 
     def test_astroquery_radius(self):
         ang = Angle(1.0, unit='degree')

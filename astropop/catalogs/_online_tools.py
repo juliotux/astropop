@@ -183,13 +183,15 @@ def astroquery_skycoord(
           Must be `~astropy.coordinates.SkyCoord` compatible.
         - `~astropy.coordinates.SkyCoord` object itself.
     """
-    if isinstance(center, (str, bytes)):
+    if isinstance(center, bytes):
+        center = string_fix(center)
+    if isinstance(center, str):
         try:
             return SkyCoord(center)
         except (ValueError):
             if simbad is None:
                 simbad = _create_astroquery_client(Simbad, find_mirror=find_mirror)
-            t = simbad.query_object(center)
+            t = _timeout_retry(simbad.query_object, center)
             if t is None or len(t) == 0:
                 raise ValueError(f'Coordinates {center} could not be'
                                  ' resolved.')
@@ -198,8 +200,10 @@ def astroquery_skycoord(
             if 'ra' in t.colnames and 'dec' in t.colnames:
                 return SkyCoord(t['ra'][0], t['dec'][0], unit='deg')
             return guess_coordinates(t['RA'][0], t['DEC'][0], skycoord=True)
-    if isinstance(center, (tuple, list, np.ndarray)) and len(center) == 2:
-        return guess_coordinates(center[0], center[1], skycoord=True)
+    if isinstance(center, (tuple, list, np.ndarray)):
+        coords_arr = np.asarray(center)
+        if coords_arr.ndim == 1 and len(coords_arr) == 2:
+            return guess_coordinates(center[0], center[1], skycoord=True)
     if isinstance(center, SkyCoord):
         return center
 
