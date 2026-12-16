@@ -711,3 +711,90 @@ class Test_FitsFileGroup_Regressions:
         assert_equal(fg.files, [str(f2)])
         fg.remove_file(np.int64(0))
         assert_equal(len(fg), 0)
+
+    def test_sqlite_table_edge_cases_and_legacy_b32(self, tmp_path):
+        import base64
+        import sqlite3
+
+        f1 = tmp_path / 'a.fits'
+        f2 = tmp_path / 'b.fits'
+        f3 = tmp_path / 'c.fits'
+        fits.PrimaryHDU(
+            np.ones((2, 2)),
+            header=fits.Header({'OBJECT': 'star1', 'OPTKEY': 'keep'}),
+        ).writeto(f1)
+        fits.PrimaryHDU(
+            np.ones((2, 2)),
+            header=fits.Header({'OBJECT': 'star2'}),
+        ).writeto(f2)
+        fits.PrimaryHDU(
+            np.ones((2, 2)),
+            header=fits.Header({'OBJECT': 'star3', 'OPTKEY': 'keep'}),
+        ).writeto(f3)
+
+        fg = FitsFileGroup(files=[f1, f2, f3])
+
+        # Empty filtered summary retains colnames, 0 rows
+        empty_sub = fg.filtered({'object': 'missing'})
+        assert_equal(len(empty_sub.summary), 0)
+        assert_in('object', empty_sub.summary.colnames)
+
+        # Filtering by None matches NULL entries via IS NULL
+        null_sub = fg.filtered({'optkey': None})
+        assert_equal(null_sub.files, [str(f2)])
+
+        # Remove first row then filter & re-index in non-monotonic order
+        fg.remove_file(0)
+        assert_equal(fg.filtered({'object': 'star3'}).files, [str(f3)])
+        reordered = fg[[1, 0]]
+        assert_equal(reordered.files, [str(f3), str(f2)])
+
+        # Assigning a new column directly creates and populates it; existing errors propagate
+        fg['direct_col'] = [np.bool_(True), np.bool_(False)]
+        assert_equal(fg['direct_col'], [1, 0])
+        with pytest.raises(ValueError, match='already exists'):
+            fg.add_column('direct_col')
+        with pytest.raises(ValueError, match='same length'):
+            fg.add_column('bad_len', values=[1])
+        with pytest.raises(ValueError, match='same length'):
+            fg['direct_col'] = [True]
+        with pytest.raises(KeyError):
+            fg._table[('direct_col', True)] = 1
+        with pytest.raises(KeyError):
+            fg._table[123] = 1
+        with pytest.raises(IndexError):
+            fg.remove_file(99)
+        with pytest.raises(KeyError):
+            fg._db.add_rows('headers', {'no_such_col': 1}, add_columns=False)
+        with pytest.raises(TypeError):
+            fg.filtered({'object': object()})
+
+        # Legacy Base32-encoded column names in existing SQLite DBs remain readable
+        legacy_db = tmp_path / 'legacy.db'
+        b32_name = '__b32__' + base64.b32encode(b'space key').decode('ascii').rstrip('=')
+        con = sqlite3.connect(legacy_db)
+        con.execute(
+            'CREATE TABLE astropop_metadata (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'glob_include, glob_exclude, location, compression, ext, fits_ext);'
+        )
+        con.execute(
+            'INSERT INTO astropop_metadata (glob_include, glob_exclude, location, '
+            'compression, ext, fits_ext) VALUES (?, ?, ?, ?, ?, ?);',
+            (None, None, None, 0, 0, None),
+        )
+        con.execute(
+            f'CREATE TABLE headers (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
+            f'__file, "{b32_name}");'
+        )
+        con.execute(
+            f'INSERT INTO headers (__file, "{b32_name}") VALUES (?, ?);',
+            ('a.fits', 7),
+        )
+        con.commit()
+        con.close()
+
+        reopened_legacy = FitsFileGroup(database=legacy_db)
+        assert_in('space key', reopened_legacy.keys)
+        assert_equal(reopened_legacy['space key'], [7])
+        assert_equal(reopened_legacy.filtered({'SPACE KEY': 7}).files, [str(f1)])
+        del reopened_legacy
