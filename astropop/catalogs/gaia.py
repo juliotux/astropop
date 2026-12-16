@@ -86,11 +86,21 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
     _table: str = 'I/355/gaiadr3'
     _ref_epoch: float = 2016.0
     _available_filters: list[str] = ['G', 'BP', 'RP']
-    _columns: list[str] = [
+    _base_pre_columns: list[str] = [
         '+_r', 'DR3Name', 'Source', 'RA_ICRS', 'DE_ICRS', 'pmRA', 'pmDE',
+    ]
+    _mag_columns: dict[str, tuple[str, str]] = {
+        'G': ('Gmag', 'e_Gmag'),
+        'BP': ('BPmag', 'e_BPmag'),
+        'RP': ('RPmag', 'e_RPmag'),
+    }
+    _base_post_columns: list[str] = [
+        'Plx', 'e_Plx', 'RV', 'e_RV', 'VarFlag', 'NSS', 'Gal', 'QSO', 'Dup',
+    ]
+    _columns: list[str] = [
+        *_base_pre_columns,
         'Gmag', 'e_Gmag', 'BPmag', 'e_BPmag', 'RPmag', 'e_RPmag',
-        'Plx', 'e_Plx', 'RV', 'e_RV',
-        'VarFlag', 'NSS', 'Gal', 'QSO', 'Dup',
+        *_base_post_columns,
     ]
 
     def __init__(
@@ -107,6 +117,13 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         super().__init__(center, radius=radius, band=band,
                          find_mirror=find_mirror)
 
+    def _requested_columns(self) -> list[str]:
+        """Return VizieR columns restricted to requested photometric bands."""
+        mag_cols: list[str] = []
+        for band in self.filters:
+            mag_cols.extend(self._mag_columns[band])
+        return [*self._base_pre_columns, *mag_cols, *self._base_post_columns]
+
     def _setup_catalog(self) -> None:
         """Configure the VizieR Gaia DR3 client without a client-side row limit."""
         column_filters = ({'Gmag': f'<{self._max_g_mag}'}
@@ -114,7 +131,7 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         self._v = _create_astroquery_client(
             Vizier,
             catalog=self._table,
-            columns=self._columns,
+            columns=self._requested_columns(),
             column_filters=column_filters,
             find_mirror=self._find_mirror,
         )

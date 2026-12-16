@@ -7,7 +7,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=DR3Name,Source,RA_ICRS,DE_ICRS,pmRA,pmDE,Gmag,e_Gmag,BPmag,e_BPmag,RPmag,e_RPmag,Plx,e_Plx,RV,e_RV,VarFlag,NSS,Gal,QSO,Dup
+      -out=DR3Name,Source,RA_ICRS,DE_ICRS,pmRA,pmDE,Plx,e_Plx,RV,e_RV,VarFlag,NSS,Gal,QSO,Dup
 
       -out.add=_r
 
@@ -600,7 +600,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=DR3Name,Source,RA_ICRS,DE_ICRS,pmRA,pmDE,Gmag,e_Gmag,BPmag,e_BPmag,RPmag,e_RPmag,Plx,e_Plx,RV,e_RV,VarFlag,NSS,Gal,QSO,Dup
+      -out=DR3Name,Source,RA_ICRS,DE_ICRS,pmRA,pmDE,Gmag,e_Gmag,Plx,e_Plx,RV,e_RV,VarFlag,NSS,Gal,QSO,Dup
 
       -out.add=_r
 
@@ -7784,7 +7784,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=DR3Name,Source,RA_ICRS,DE_ICRS,pmRA,pmDE,Gmag,e_Gmag,BPmag,e_BPmag,RPmag,e_RPmag,Plx,e_Plx,RV,e_RV,VarFlag,NSS,Gal,QSO,Dup
+      -out=DR3Name,Source,RA_ICRS,DE_ICRS,pmRA,pmDE,Gmag,e_Gmag,Plx,e_Plx,RV,e_RV,VarFlag,NSS,Gal,QSO,Dup
 
       -out.add=_r
 

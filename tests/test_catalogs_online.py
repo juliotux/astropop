@@ -1489,6 +1489,44 @@ class Test_GaiaDR3Unit:
         assert_equal(cat.duplicated_source(), [False, True, False])
         assert_equal(cat.duplicated_source().dtype, bool)
 
+    @pytest.mark.parametrize('band, expected_mag_cols', [
+        ('all', ['Gmag', 'e_Gmag', 'BPmag', 'e_BPmag', 'RPmag', 'e_RPmag']),
+        (['G'], ['Gmag', 'e_Gmag']),
+        (['BP', 'RP'], ['BPmag', 'e_BPmag', 'RPmag', 'e_RPmag']),
+        (None, []),
+    ])
+    def test_requested_photometry_columns(self, monkeypatch, band, expected_mag_cols):
+        from astropop.catalogs import gaia as gaia_mod
+
+        vizier_calls = []
+        table = self._make_gaia_table()
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                vizier_calls.append(kwargs)
+                self.ROW_LIMIT = 50
+
+            def __call__(self, *args, **kwargs):
+                return self.__class__(*args, **kwargs)
+
+            def query_region(self, center, radius):
+                return TableList([('I/355/gaiadr3', table)])
+
+        monkeypatch.setattr(gaia_mod, 'Vizier', FakeVizier())
+        vizier_calls.clear()
+
+        cat = GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg', band=band)
+        expected = [
+            *GaiaDR3SourcesCatalog._base_pre_columns,
+            *expected_mag_cols,
+            *GaiaDR3SourcesCatalog._base_post_columns,
+        ]
+        assert_equal(vizier_calls[0]['columns'], expected)
+        if band is None:
+            assert_equal(cat.filters, None)
+        else:
+            assert_equal(cat.filters, ['G', 'BP', 'RP'] if band == 'all' else band)
+
     def test_empty_vizier_result_raises(self, monkeypatch):
         from astropop.catalogs import gaia as gaia_mod
 
