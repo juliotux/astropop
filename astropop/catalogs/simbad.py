@@ -59,6 +59,12 @@ def _normalize_tap_result(query: _Table, filters: _t.Sequence[str]) -> _Table:
     return result
 
 
+def _strip_spaces(name: str | bytes) -> str:
+    """Strip SIMBAD ``NAME `` / leading ``*`` prefixes and collapse spaces."""
+    cleaned = ' '.join(string_fix(name).split())
+    return cleaned.removeprefix('NAME ').lstrip('* ').strip()
+
+
 def _simbad_query_id(
     ra: float,
     dec: float,
@@ -104,15 +110,6 @@ def _simbad_query_id(
 
     s = (simbad if simbad is not None
          else _create_astroquery_client(Simbad, find_mirror=find_mirror))
-
-    def _strip_spaces(name: str) -> str:
-        """Collapse repeated whitespace in a catalog identifier."""
-        name = name.strip('NAME')
-        name = name.strip('* ')
-        # remove excessive spaces
-        while '  ' in name:
-            name = name.replace('  ', ' ')
-        return name.strip(' ')
 
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', UserWarning)

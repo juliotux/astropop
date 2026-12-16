@@ -722,11 +722,11 @@ class Test_Simbad():
 
 class Test_SimbadQueryID:
     @pytest.mark.parametrize('order, expect', [(None, 'alf CMa'),
-                                               (['NAME'], 'Sirius'),
+                                               (['NAME'], 'Sirius A'),
                                                (['*'], 'alf CMa'),
                                                (['HIP'], 'HIP 32349'),
                                                (['HIC', 'HD'], 'HIC 32349'),
-                                               (['NONE', 'HD'], 'HD 48915'),
+                                               (['NONE', 'HD'], 'HD 48915A'),
                                                (['UBV M', 'HD'],
                                                 'UBV M 12413')])
     def test_simbad_query_id(self, order, expect):
@@ -748,6 +748,22 @@ class Test_SimbadQueryID:
         name = ['alf CMa', 'alf Ori', 'bet Cru']
         res = simbad_query_id(ra, dec, '2s')
         assert_equal(res, name)
+
+    @pytest.mark.parametrize('raw, expected', [
+        ('NGC 224', 'NGC 224'),
+        ('M 31', 'M 31'),
+        ('AAVSO 000-BBB-123', 'AAVSO 000-BBB-123'),
+        ('NAME Vega', 'Vega'),
+        ('NAME   Sirius  ', 'Sirius'),
+        ('* alf CMa', 'alf CMa'),
+        ('**  alf   CMa', 'alf CMa'),
+        ('V* R Leo', 'V* R Leo'),
+        (b'NGC   224', 'NGC 224'),
+    ])
+    def test_strip_spaces_preserves_catalog_prefixes(self, raw, expected):
+        from astropop.catalogs.simbad import _strip_spaces
+
+        assert_equal(_strip_spaces(raw), expected)
 
 
 class Test_VizierAliases:
