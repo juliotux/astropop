@@ -11,6 +11,12 @@ from astropop.testing import assert_equal
 
 
 class Test_Fits_Utils():
+    def test_all_exports_string_to_header_key(self):
+        import astropop.fits_utils as fits_utils
+
+        assert 'string_to_header_key' in fits_utils.__all__
+        assert 'imhdus' in fits_utils.__all__
+
     def test_imhdus_excludes_streaming_hdu(self):
         assert fits.PrimaryHDU in imhdus
         assert fits.ImageHDU in imhdus

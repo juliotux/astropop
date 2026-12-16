@@ -1,10 +1,14 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 """Utils to handle FITS files."""
 
+import re
 from astropy.io import fits
 
 
-__all__ = ['imhdus']
+__all__ = ['imhdus', 'string_to_header_key']
+
+
+_FITS_KEYWORD_RE = re.compile(r'^[A-Z0-9_-]{0,8}$')
 
 
 _fits_extensions = ['.fits', '.fts', '.fit', '.fz']
@@ -47,9 +51,9 @@ def string_to_header_key(string: str) -> str:
     astropop example
     """
     # for non hierarch keys, we will use normalized keywords (uppercase)
-    if fits.Card._keywd_FSC_RE.match(string.upper()) and len(string) <= 8:
-        string = string.upper()
-        return string
+    upper = string.upper()
+    if _FITS_KEYWORD_RE.match(upper):
+        return upper
 
     # these cases should go to hierarch
     if string.casefold().startswith('hierarch '):

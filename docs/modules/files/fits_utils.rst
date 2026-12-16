@@ -50,8 +50,6 @@ Reference/API
 .. automodapi:: astropop.fits_utils
     :no-inheritance-diagram:
 
-.. autofunction:: astropop.fits_utils.string_to_header_key
-
 .. currentmodule:: None
 
 .. py:data:: astropop.fits_utils.imhdus
