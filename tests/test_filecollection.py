@@ -464,10 +464,11 @@ class Test_FitsFileGroup_Yielders:
         tmpdir, flist = tmpdir
         fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
         for i, f in enumerate(fg.hdus()):
-            h = fits.open(flist['fits'][i])[0]
-            assert_is_instance(f, fits.PrimaryHDU)
-            assert_equal(f.data, h.data)
-            assert_equal(f.header, h.header)
+            with fits.open(flist['fits'][i]) as hdul:
+                h = hdul[0]
+                assert_is_instance(f, fits.PrimaryHDU)
+                assert_equal(f.data, h.data)
+                assert_equal(f.header, h.header)
 
     def test_fg_yield_headers(self, tmpdir):
         tmpdir, flist = tmpdir
@@ -530,3 +531,183 @@ class Test_FitsFileGroup_Yielders:
 
         fg.update()
         assert_equal(len(fg), 1)
+
+    def test_fg_closes_fits_handles_and_validates_ret_type(self, tmp_path, monkeypatch):
+        f1 = tmp_path / 'img1.fits'
+        f2 = tmp_path / 'img2.fits'
+        fits.PrimaryHDU(np.ones((3, 3), dtype=np.float32)).writeto(f1)
+        fits.HDUList([
+            fits.PrimaryHDU(),
+            fits.ImageHDU(np.full((3, 3), 2.0, dtype=np.float32), name='SCI', ver=2),
+        ]).writeto(f2)
+
+        opened_hduls = []
+        real_open = fits.open
+
+        def tracking_open(*args, **kwargs):
+            hdul = real_open(*args, **kwargs)
+            opened_hduls.append(hdul)
+            return hdul
+
+        monkeypatch.setattr(fits, 'open', tracking_open)
+
+        fg = FitsFileGroup(files=[f1])
+        headers = list(fg.headers())
+        arrays = list(fg.data())
+        hdus = list(fg.hdus())
+        assert_equal(len(headers), 1)
+        assert_equal(arrays[0].shape, (3, 3))
+        assert_equal(hdus[0].data.shape, (3, 3))
+        assert_true(len(opened_hduls) >= 4)
+        for hdul in opened_hduls:
+            assert_true(hdul._file is None or hdul._file.closed)
+
+        # Empty PrimaryHDU yields None data cleanly
+        fg_empty = FitsFileGroup(files=[f2], ext=0)
+        assert_equal(list(fg_empty.data()), [None])
+        empty_hdus = list(fg_empty.hdus())
+        assert_is_none(empty_hdus[0].data)
+
+        # Invalid ret_type raises ValueError eagerly
+        with pytest.raises(ValueError, match='Invalid ret_type'):
+            fg._intern_yelder(ret_type='invalid')
+        with pytest.raises(ValueError, match='Invalid ret_type'):
+            fg._intern_yelder(ret_type=None)
+
+
+class Test_FitsFileGroup_Regressions:
+    def test_list_fits_files_metachars_multiple_globs_and_generators(self, tmp_path):
+        bracket_dir = tmp_path / 'night[1]'
+        bracket_dir.mkdir()
+        b_file = bracket_dir / 'bias_01.fits'
+        f_file = bracket_dir / 'flat_01.fits'
+        s_file = bracket_dir / 'sci_01.fts'
+        fits.PrimaryHDU(np.zeros((2, 2))).writeto(b_file)
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(f_file)
+        fits.PrimaryHDU(np.full((2, 2), 2)).writeto(s_file)
+
+        # Directory with bracket metacharacters
+        found_all = list_fits_files(bracket_dir)
+        assert_equal(found_all, sorted([str(b_file), str(f_file), str(s_file)]))
+
+        # Multiple glob_include patterns combine with logical OR and accept generators
+        found_inc = list_fits_files(
+            bracket_dir,
+            fits_extensions=(ext for ext in ('.fits', '.fts')),
+            glob_include=(pat for pat in ('*bias*', '*sci*')),
+        )
+        assert_equal(found_inc, sorted([str(b_file), str(s_file)]))
+
+        # Multiple glob_exclude patterns and empty extensions
+        found_exc = list_fits_files(
+            bracket_dir,
+            glob_exclude=['*bias*', '*flat*'],
+        )
+        assert_equal(found_exc, [str(s_file)])
+        assert_equal(list_fits_files(bracket_dir, fits_extensions=[]), [])
+
+    def test_init_update_and_structured_metadata_roundtrip(self, tmp_path):
+        db_path = tmp_path / 'headers.db'
+        f1 = tmp_path / 'bias_1.myfits'
+        f2 = tmp_path / 'flat_1.otherfits'
+        for path, name in ((f1, 'bias'), (f2, 'flat')):
+            fits.HDUList([
+                fits.PrimaryHDU(),
+                fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': name}),
+                              name='SCI', ver=2),
+            ]).writeto(path)
+
+        fg = FitsFileGroup(
+            location=tmp_path,
+            ext=('SCI', 2),
+            fits_ext=['.myfits', '.otherfits'],
+            glob_include=['*bias*', '*flat*'],
+            glob_exclude='json:ignore*',
+            database=db_path,
+        )
+        assert_equal(len(fg), 2)
+        del fg
+
+        # Reopen without update=True keeps cached 2 rows even after adding a 3rd file
+        f3 = tmp_path / 'bias_2.myfits'
+        fits.HDUList([
+            fits.PrimaryHDU(),
+            fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'bias2'}),
+                          name='SCI', ver=2),
+        ]).writeto(f3)
+
+        reopened = FitsFileGroup(database=db_path, update=False)
+        assert_equal(len(reopened), 2)
+        assert_equal(reopened._ext, ('SCI', 2))
+        del reopened
+
+        refreshed = FitsFileGroup(database=db_path, update=True)
+        assert_equal(len(refreshed), 3)
+        assert_equal(len(list(refreshed.headers())), 3)
+        del refreshed
+
+        # Also check np.int64 ext encoding
+        fg_np_ext = FitsFileGroup(files=[f1], ext=np.int64(0))
+        assert_equal(len(fg_np_ext), 1)
+
+    def test_copy_slice_filtered_update_and_override_fallbacks(self, tmp_path):
+        f_plain = tmp_path / 'a.fits'
+        f_gz = tmp_path / 'b.fits.gz'
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'A'})).writeto(f_plain)
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'B'})).writeto(f_gz)
+
+        fg = FitsFileGroup(location=tmp_path, compression=True, show_progress_bar=False)
+        assert_equal(len(fg), 2)
+
+        # Derived groups preserve _progress and can call .update()
+        sliced = fg[0:1]
+        filtered = fg.filtered({'OBJECT': 'A'})
+        grouped = next(fg.group_by('object'))
+        for sub in (sliced, filtered, grouped):
+            sub.update(files=[f_plain])
+            assert_equal(len(sub), 1)
+
+        # Disabling compression in update() must override stored compression=True
+        fg.update(compression=False)
+        assert_equal(fg.files, [str(f_plain)])
+
+        # Passing files=[...] to update() on a location-backed group must not raise ValueError
+        fg.update(files=[f_gz])
+        assert_equal(fg.files, [str(f_gz)])
+
+    def test_in_memory_path_objects_and_bool_int_indexing(self, tmp_path):
+        from pathlib import Path
+
+        f1 = tmp_path / 'one.fits'
+        f2 = tmp_path / 'two.fits'
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'one'})).writeto(f1)
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'two'})).writeto(f2)
+
+        fg = FitsFileGroup()
+        assert_equal(fg.relative_path(Path(f1)), str(f1))
+        fg.add_file(Path(f1))
+        fg.add_file(Path(f2))
+        assert_equal(len(fg), 2)
+        assert_equal(fg.full_path(Path(f1)), str(f1))
+        assert_equal(fg.full_path(np.int64(0)), str(f1))
+
+        # Scalar booleans are rejected across indexing, full_path, and remove_file
+        for bad_bool in (True, False, np.bool_(True)):
+            with pytest.raises(KeyError):
+                _ = fg[bad_bool]
+            with pytest.raises(TypeError):
+                fg.full_path(bad_bool)
+            with pytest.raises(TypeError):
+                fg.remove_file(bad_bool)
+
+        # np.integer and 1D boolean mask indexing work cleanly
+        assert_equal(fg[np.int64(1)].files, [str(f2)])
+        assert_equal(fg[np.array([False, True])].files, [str(f2)])
+        with pytest.raises(IndexError):
+            _ = fg[np.array([True])]
+
+        # Path and np.integer removal work on in-memory DB
+        fg.remove_file(Path(f1))
+        assert_equal(fg.files, [str(f2)])
+        fg.remove_file(np.int64(0))
+        assert_equal(len(fg), 0)

@@ -10,7 +10,7 @@ from .framedata import FrameData
 
 import os
 import fnmatch
-import glob
+import json
 from pathlib import Path
 import numpy as np
 import sqlite3 as sql
@@ -31,9 +31,9 @@ __all__ = ['FitsFileGroup', 'list_fits_files']
 
 def list_fits_files(
     location: _PathLike,
-    fits_extensions: _t.Sequence[str] | None=None,
-    glob_include: str | None=None,
-    glob_exclude: str | None=None,
+    fits_extensions: str | _t.Iterable[str] | None=None,
+    glob_include: str | _t.Iterable[str] | None=None,
+    glob_exclude: str | _t.Iterable[str] | None=None,
 ) -> list[str]:
     """List FITS files recursively under ``location``.
 
@@ -70,37 +70,91 @@ def list_fits_files(
     ['bias.fits']
     """
     if fits_extensions is None:
-        fits_extensions = _fits_extensions
+        exts = tuple(_fits_extensions)
+    elif isinstance(fits_extensions, str):
+        exts = (fits_extensions,)
+    else:
+        exts = tuple(fits_extensions)
 
-    if np.isscalar(fits_extensions):
-        fits_extensions = [fits_extensions]
+    if not exts:
+        return []
 
-    f = []
-    for i in fits_extensions:
-        files = glob.glob(os.path.join(location, '**/*'+i), recursive=True)
-        # filter only glob include
-        if glob_include is not None:
-            if np.isscalar(glob_include):
-                glob_include = [glob_include]
-            for inc in glob_include:
-                files = [i for i in files if fnmatch.fnmatch(i, inc)]
-        f.extend(files)
+    includes: tuple[str, ...] | None
+    if glob_include is None:
+        includes = None
+    elif isinstance(glob_include, str):
+        includes = (glob_include,)
+    else:
+        includes = tuple(glob_include)
 
-    # Filter excluded files
-    if glob_exclude is not None:
-        if np.isscalar(glob_exclude):
-            glob_exclude = [glob_exclude]
-        for exc in glob_exclude:
-            f = [i for i in f if not fnmatch.fnmatch(i, exc)]
+    excludes: tuple[str, ...] | None
+    if glob_exclude is None:
+        excludes = None
+    elif isinstance(glob_exclude, str):
+        excludes = (glob_exclude,)
+    else:
+        excludes = tuple(glob_exclude)
 
-    files = sorted(f)
-    # files = [os.path.join(location, i) for i in files]
-    return files
+    loc_str = os.fspath(location)
+    matched: list[str] = []
+    for root, _, filenames in os.walk(loc_str):
+        for name in filenames:
+            if not name.endswith(exts):
+                continue
+            filepath = os.path.join(root, name)
+            if includes is not None and not any(
+                fnmatch.fnmatch(filepath, pat) for pat in includes
+            ):
+                continue
+            if excludes is not None and any(
+                fnmatch.fnmatch(filepath, pat) for pat in excludes
+            ):
+                continue
+            matched.append(filepath)
+
+    return sorted(matched)
 
 
 _headers = 'headers'
 _metadata = 'astropop_metadata'
 _files_col = '__file'
+_JSON_PREFIX = 'json:'
+
+
+def _normalize_str_or_list(
+    value: str | _t.Iterable[str] | None,
+) -> str | list[str] | None:
+    """Preserve None or str; materialize other iterables as a list."""
+    if value is None or isinstance(value, str):
+        return value
+    return list(value)
+
+
+def _encode_meta(value: object) -> str | int | bool | None:
+    """Serialize scalar or sequence metadata into a single SQLite cell."""
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, str) and not value.startswith(_JSON_PREFIX):
+        return value
+    if isinstance(value, tuple):
+        return _JSON_PREFIX + json.dumps({'tuple': list(value)})
+    if isinstance(value, str):
+        return _JSON_PREFIX + json.dumps({'str': value})
+    return _JSON_PREFIX + json.dumps({'list': list(_t.cast(_t.Iterable[object], value))})
+
+
+def _decode_meta(value: object) -> _t.Any:
+    """Deserialize a metadata cell written by `_encode_meta` or legacy DBs."""
+    if isinstance(value, str) and value.startswith(_JSON_PREFIX):
+        payload = json.loads(value[len(_JSON_PREFIX):])
+        if 'tuple' in payload:
+            return tuple(payload['tuple'])
+        if 'str' in payload:
+            return payload['str']
+        return payload['list']
+    return value
 
 
 class FitsFileGroup():
@@ -121,19 +175,24 @@ class FitsFileGroup():
     database
         SQLite database to be used to store the information. Default is
         ':memory:', which means that the database will be stored in memory.
-    glob_include : str, optional
-        Shell-style pattern matched against full discovered paths to include.
-        Default is None. Used when scanning ``location``.
-    glob_exclude : str, optional
-        Shell-style pattern matched against full discovered paths to exclude.
-        Default is None. Used when scanning ``location``.
-    fits_ext : str, optional
+    glob_include : str or sequence of str, optional
+        Shell-style pattern (or sequence of patterns) matched against full
+        discovered paths to include. Default is None. Used when scanning
+        ``location``.
+    glob_exclude : str or sequence of str, optional
+        Shell-style pattern (or sequence of patterns) matched against full
+        discovered paths to exclude. Default is None. Used when scanning
+        ``location``.
+    fits_ext : str or sequence of str, optional
         FITS filename extensions to search for. Default is None, which uses
         ``['.fits', '.fts', '.fit', '.fz']`` (plus compressed variants when
         ``compression=True``).
     show_progress_bar : bool, optional
         If True, show a progress bar while reading the files. Default is
         False. Requires ``tqdm`` module.
+    update : bool, optional
+        If True, rebuild an existing SQLite database index immediately upon
+        initialization. Default is False.
 
     Raises
     ------
@@ -169,10 +228,11 @@ class FitsFileGroup():
     ) -> None:
         """Open the summary database and load the selected FITS headers."""
         self._ext = ext
-        self._extensions = kwargs.pop('fits_ext', None)
-        self._include = kwargs.pop('glob_include', None)
-        self._exclude = kwargs.pop('glob_exclude', None)
-        self._progress = kwargs.pop('show_progress_bar', False)
+        self._extensions = _normalize_str_or_list(kwargs.pop('fits_ext', None))
+        self._include = _normalize_str_or_list(kwargs.pop('glob_include', None))
+        self._exclude = _normalize_str_or_list(kwargs.pop('glob_exclude', None))
+        self._progress = bool(kwargs.pop('show_progress_bar', False))
+        update = bool(kwargs.pop('update', False))
 
         for i in kwargs.keys():
             raise ValueError('Unknown parameter: {}'.format(i))
@@ -185,7 +245,7 @@ class FitsFileGroup():
         else:
             self._db_dir = Path(database).resolve().parent
 
-        self._read_db(files, location, compression, kwargs.get('update', 0))
+        self._read_db(files, location, compression, update)
 
     def _list_files(
         self,
@@ -218,36 +278,42 @@ class FitsFileGroup():
         self,
         files: _t.Sequence[_PathLike] | None,
         location: _PathLike | None,
-        compression: bool,
+        compression: bool | None,
         update: bool=False,
     ) -> None:
         """Read the database and generate the summary if needed."""
         initialized = _metadata in self._db.table_names
         if location is not None:
-            location = str(location)
+            location = os.fspath(location)
 
         if not initialized:
+            comp_init = False if compression is None else bool(compression)
             self._db.add_table(_metadata)
-            self._db.add_rows(_metadata, {'GLOB_INCLUDE': self._include,
-                                          'GLOB_EXCLUDE': self._exclude,
-                                          'LOCATION': location,
-                                          'COMPRESSION': compression,
-                                          'EXT': self._ext},
-                              add_columns=True)
-            self._db.add_column(_metadata, 'FITS_EXT', self._extensions)
+            self._db.add_rows(
+                _metadata,
+                {
+                    'GLOB_INCLUDE': _encode_meta(self._include),
+                    'GLOB_EXCLUDE': _encode_meta(self._exclude),
+                    'LOCATION': location,
+                    'COMPRESSION': comp_init,
+                    'EXT': _encode_meta(self._ext),
+                    'FITS_EXT': _encode_meta(self._extensions),
+                },
+                add_columns=True,
+            )
 
-        self._include = self._db[_metadata, 'glob_include'][0]
-        self._exclude = self._db[_metadata, 'glob_exclude'][0]
-        self._extensions = self._db[_metadata, 'fits_ext'].values
-        if self._extensions == [None]:
-            self._extensions = None
-        self._ext = self._db[_metadata, 'ext'][0]
+        self._include = _decode_meta(self._db[_metadata, 'glob_include'][0])
+        self._exclude = _decode_meta(self._db[_metadata, 'glob_exclude'][0])
+        self._extensions = _decode_meta(self._db[_metadata, 'fits_ext'][0])
+        self._ext = _decode_meta(self._db[_metadata, 'ext'][0])
         self._location = self._db[_metadata, 'location'][0]
-        self._compression = self._db[_metadata, 'compression'][0]
+        self._compression = bool(self._db[_metadata, 'compression'][0])
         self._table = SQLTable(self._db, _headers)
 
-        if update or not initialized:
-            self.update(files, location, compression)
+        if not initialized:
+            self.update(files, location, self._compression)
+        elif update:
+            self.update(files, location, True if compression else None)
 
     @property
     def files(self) -> list[str]:
@@ -277,6 +343,7 @@ class FitsFileGroup():
         nfg = object.__new__(FitsFileGroup)
         nfg._db = db
         nfg._db_dir = self._db_dir  # need to keep the db_dir for the iterators
+        nfg._progress = self._progress
         nfg._read_db(None, None, None, False)
         return nfg
 
@@ -316,7 +383,10 @@ class FitsFileGroup():
         indexes = np.array(indexes).ravel() - 1
         return self.__copy__(indexes)
 
-    def group_by(self, keywords: _t.Sequence[str]) -> _t.Iterator[FitsFileGroup]:
+    def group_by(
+        self,
+        keywords: str | _t.Sequence[str],
+    ) -> _t.Iterator[FitsFileGroup]:
         """Create FitsFileGroups grouped by keywords.
 
         Parameters
@@ -347,7 +417,7 @@ class FitsFileGroup():
         self,
         files: _t.Sequence[_PathLike] | None=None,
         location: _PathLike | None=None,
-        compression: bool=False,
+        compression: bool | None=None,
     ) -> None:
         """Rebuild the database index from the selected FITS files.
 
@@ -369,14 +439,16 @@ class FitsFileGroup():
             self._db.drop_table(_headers)
 
         self._db.add_table(_headers)
-        location = location or self._location
-        compression = compression or self._compression
-        files = self._list_files(files, location, compression)
+        if files is None and location is None:
+            location = self._location
+        if compression is None:
+            compression = self._compression
+        resolved_files = self._list_files(files, location, compression)
         if self._progress:
             from tqdm.contrib import tenumerate as enum
         else:
             enum = enumerate
-        for i, f in enum(files):
+        for i, f in enum(resolved_files):
             try:
                 self.add_file(f)
             except Exception as e:
@@ -426,10 +498,11 @@ class FitsFileGroup():
             Path to the FITS file. For a disk-backed database, the path is
             stored relative to the database directory.
         """
-        header = fits.open(file)[self._ext].header
+        with fits.open(file) as hdul:
+            header = hdul[self._ext].header.copy()
         logger.debug('reading file %s', file)
-        file = self.relative_path(file)
-        hdr = {_files_col: file}
+        rel_file = self.relative_path(file)
+        hdr: dict[str, _t.Any] = {_files_col: rel_file}
         hdr.update(dict(header))
 
         # get rid of comments, history and empty keys
@@ -439,7 +512,7 @@ class FitsFileGroup():
 
         self._table.add_rows(hdr, add_columns=True)
 
-    def remove_file(self, file: _PathLike) -> None:
+    def remove_file(self, file: _PathLike | int | np.integer) -> None:
         """Remove a file from the group's database index without deleting it from disk.
 
         Parameters
@@ -451,34 +524,42 @@ class FitsFileGroup():
         ------
         ValueError
             If a specified file path is not present in the group.
+        TypeError
+            If ``file`` is a boolean.
         """
-        if isinstance(file, int):
-            index = file
+        if isinstance(file, (bool, np.bool_)):
+            raise TypeError('Boolean index is not supported in remove_file.')
+        if isinstance(file, (int, np.integer)):
+            index = int(file)
         else:
-            file = self.relative_path(file)
-            if file not in self._table[_files_col]:
-                raise ValueError(f'{file} file not in group')
-            index = self._table.index_of({_files_col: file})
+            rel_file = self.relative_path(file)
+            if rel_file not in self._table[_files_col]:
+                raise ValueError(f'{rel_file} file not in group')
+            index = self._table.index_of({_files_col: rel_file})
         self._table.delete_row(index)
 
-    def full_path(self, file: str | int) -> str:
+    def full_path(self, file: _PathLike | int | np.integer) -> str:
         """Get the full path of a file in the group.
 
         Parameters
         ----------
         file
-            If string, the file name. If int, the index of the file.
+            File path or zero-based integer index of the file.
 
         Returns
         -------
         path
             Full path of the file.
         """
-        if isinstance(file, int):
-            file = self._table[_files_col][file]
+        if isinstance(file, (bool, np.bool_)):
+            raise TypeError('Boolean index is not supported in full_path.')
+        if isinstance(file, (int, np.integer)):
+            resolved = self._table[_files_col][int(file)]
+        else:
+            resolved = os.fspath(file)
         if self._db_dir is not None:
-            return os.path.abspath(os.path.join(self._db_dir, file))
-        return file
+            return os.path.abspath(os.path.join(self._db_dir, resolved))
+        return resolved
 
     def relative_path(self, file: _PathLike) -> str:
         """Get the relative path of a file.
@@ -495,11 +576,11 @@ class FitsFileGroup():
         """
         if self._db_dir is not None:
             return os.path.relpath(file, self._db_dir)
-        return file
+        return os.fspath(file)
 
     def __getitem__(
         self,
-        item: str | int | slice | _npt.ArrayLike,
+        item: str | int | np.integer | slice | _npt.ArrayLike,
     ) -> FitsFileGroup | list[_t.Any]:
         """Return a summary column or an independent group containing selected rows.
 
@@ -511,18 +592,30 @@ class FitsFileGroup():
             return self._table[item].values
 
         # returning FitsFileGroups
+        if isinstance(item, (bool, np.bool_)):
+            raise KeyError(f'{item}')
         if isinstance(item, (int, np.integer)):
             # single index will be interpreted as a single file group
-            return self.__copy__(indexes=[item])
-        if (isinstance(item, slice)):
+            return self.__copy__(indexes=[int(item)])
+        if isinstance(item, slice):
             item = list(range(*item.indices(len(self))))
         if isinstance(item, (np.ndarray, list)):
-            item = np.array(item)
-            return self.__copy__(indexes=item)
+            arr = np.asarray(item)
+            if arr.dtype == bool:
+                if arr.ndim != 1 or len(arr) != len(self):
+                    raise IndexError(
+                        'Boolean mask must be 1D with the same length as the group.'
+                    )
+                arr = np.flatnonzero(arr)
+            return self.__copy__(indexes=arr)
 
         raise KeyError(f'{item}')
 
-    def __setitem__(self, item: str, value: _t.Any) -> None:
+    def __setitem__(
+        self,
+        item: str | tuple[str, int | np.integer],
+        value: _t.Any,
+    ) -> None:
         """Set the value of a keyword in the summary."""
         self._table[item] = value
 
@@ -533,19 +626,33 @@ class FitsFileGroup():
         **kwargs: _t.Any,
     ) -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]:
         """Iterate over files."""
-        ext = ext if ext is not None else self._ext
-        for i in self.files:
-            if self._db_dir is not None:
-                i = os.path.join(self._db_dir, i)
+        if ret_type not in ('header', 'data', 'hdu', 'framedata'):
+            raise ValueError(f'Invalid ret_type: {ret_type!r}')
+        target_ext = ext if ext is not None else self._ext
 
-            if ret_type == 'header':
-                yield fits.open(i, **kwargs)[ext].header
-            if ret_type == 'data':
-                yield fits.open(i, **kwargs)[ext].data
-            if ret_type == 'hdu':
-                yield fits.open(i, **kwargs)[ext]
-            if ret_type == 'framedata':
-                yield check_framedata(i, hdu=ext, **kwargs)
+        def _iterator() -> _t.Iterator[
+            fits.Header | _ImageHDU | _npt.NDArray | FrameData | None
+        ]:
+            for i in self.files:
+                if ret_type == 'header':
+                    with fits.open(i, **kwargs) as hdul:
+                        header = hdul[target_ext].header.copy()
+                    yield header
+                elif ret_type == 'data':
+                    with fits.open(i, **kwargs) as hdul:
+                        data = hdul[target_ext].data
+                        arr = None if data is None else np.array(data, copy=True)
+                    yield arr
+                elif ret_type == 'hdu':
+                    with fits.open(i, **kwargs) as hdul:
+                        hdu = hdul[target_ext].copy()
+                        if hdu.data is not None:
+                            hdu.data = np.array(hdu.data, copy=True)
+                    yield hdu
+                elif ret_type == 'framedata':
+                    yield check_framedata(i, hdu=target_ext, **kwargs)
+
+        return _iterator()
 
     def hdus(
         self,
