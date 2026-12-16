@@ -1161,6 +1161,43 @@ class Test_VizierGeneral:
         )
         assert_equal(cat_multi.sources_id(), ['MC 1-3', ''])
 
+    def test_list_vizier_catalogs_sorted_and_utf8_config(
+        self, tmp_path, monkeypatch
+    ):
+        import re
+
+        text = vizier.list_vizier_catalogs()
+        names = re.findall(r'^    `([^`]+)`:', text, flags=re.MULTILINE)
+        assert_equal(names, sorted(names))
+        assert_greater(len(names), 0)
+
+        config = {
+            'table': 'example',
+            'description': 'Catálogo α–ω',
+            'bibcode': '2025test',
+            'columns': ['+_r', 'ID', 'RA', 'DE'],
+            'coordinates': {'ra_column': 'RA', 'dec_column': 'DE'},
+            'ids': {'column': 'ID'},
+        }
+        path = tmp_path / 'utf8_cat.yml'
+        path.write_text(yaml.safe_dump(config, allow_unicode=True),
+                        encoding='utf-8')
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                table = Table({'ID': ['S1']})
+                table['RA'] = [10.0] * u.deg
+                table['DE'] = [-5.0] * u.deg
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.VizierSourcesCatalog(path, (10.0, -5.0), '1 arcmin',
+                                          band=None)
+        assert_in('Catálogo α–ω', cat.help())
+
 
 class Test_Vizier_UCAC4:
     hd674_mags = {

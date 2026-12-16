@@ -11,7 +11,8 @@ from astropy.table import Table as _Table
 from ..math import QFloat
 from .._typing import PathLike as _PathLike
 
-from os import path, listdir
+from os import path
+from pathlib import Path
 import numpy as np
 import yaml
 from astropy.coordinates import Angle, SkyCoord
@@ -98,7 +99,7 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
     ) -> None:
         """Load the YAML schema, configure VizieR and query the requested field."""
         self.name = path.splitext(path.basename(config_file))[0]
-        with open(config_file, 'r') as f:
+        with open(config_file, 'r', encoding='utf-8') as f:
             self._conf = yaml.safe_load(f)
         self._table = self._conf['table']
         self._available_filters = self._get_available_filters()
@@ -304,12 +305,12 @@ def list_vizier_catalogs() -> str:
     >>> print('ucac4' in descriptions, 'apass9' in descriptions)
     True True
     """
-    root = path.join(path.dirname(__file__), 'vizier_catalogs')
+    root = Path(__file__).resolve().parent / 'vizier_catalogs'
     catalogs = 'Available pre-configured Vizier catalogs are:\n'
-    for i in listdir(root):
-        with open(path.join(root, i), 'r') as f:
+    for yml_path in sorted(root.glob('*.yml')):
+        with open(yml_path, 'r', encoding='utf-8') as f:
             y = yaml.safe_load(f)
-            catalogs += f'    `{i.replace(".yml", "")}`:'
+            catalogs += f'    `{yml_path.stem}`:'
             catalogs += f' :bibcode:`{y.get("bibcode", "")}`\n'
             catalogs += f'         {y.get("description", "")}\n'
     return catalogs
@@ -337,7 +338,7 @@ def __getattr__(name: str) -> type[VizierSourcesCatalog]:
                 """Query the configured catalog with the supplied field arguments."""
                 super(NewViz, self).__init__(filename, *args, **kwargs)
 
-        with open(filename, 'r') as f:
+        with open(filename, 'r', encoding='utf-8') as f:
             conf = yaml.safe_load(f)
         available_filters = conf.get('available_filters', None)
         if available_filters:
