@@ -42,6 +42,17 @@ class TestOptionalDecorator:
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', False)
         assert calculate(4, scale=3) == 12
 
+    def test_rejects_unknown_option_at_decoration_time(self):
+        with pytest.raises(ValueError, match='Unknown AstropopConfig option'):
+            @_optional('FRAMEDATA_TYPO_OPTION')
+            def bad():
+                return 1
+
+        with pytest.raises(ValueError, match='Unknown AstropopConfig option'):
+            @_optional('__class__')
+            def dunder():
+                return 1
+
 
 class TestOptionalArrays:
     class UnreadableArray:

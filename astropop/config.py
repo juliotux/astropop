@@ -17,10 +17,21 @@ def _optional(
 ) -> _t.Callable[[_t.Callable[_P, _R]], _t.Callable[_P, _R | None]]:
     """Return None without calling a function when any setting is enabled.
 
-    Settings are attribute names on `AstropopConfig`, evaluated at call time.
-    For a property, decorate its getter below ``@property`` so its setter
-    remains available. The wrapped function's arguments and metadata are kept.
+    Settings are attribute names on `AstropopConfig`, validated at decoration
+    time and evaluated at call time. For a property, decorate its getter below
+    ``@property`` so its setter remains available. The wrapped function's
+    arguments and metadata are kept.
     """
+    unknown = [
+        name for name in disable_options
+        if not isinstance(name, str) or name.startswith('_')
+        or not hasattr(AstropopConfig, name)
+    ]
+    if unknown:
+        raise ValueError(
+            f"Unknown AstropopConfig option(s): {', '.join(map(str, unknown))}"
+        )
+
     def decorate(func: _t.Callable[_P, _R]) -> _t.Callable[_P, _R | None]:
         """Wrap a callable while preserving its arguments and metadata."""
         @_wraps(func)
