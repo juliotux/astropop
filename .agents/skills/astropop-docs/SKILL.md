@@ -46,6 +46,16 @@ workflow; do not report it as executed.
 
 For FrameData guides, check shape/dtype constraints, copying and array sharing, metadata/WCS, FITS extension selection, overwrite defaults, and whether interchange preserves Boolean masks or full flag bits. Document only storage/configuration features available on this branch.
 
+## Direct Jupyter notebooks (``.ipynb``)
+
+Real-data end-to-end tutorials under `docs/tutorials/real_data/` are pre-executed `.ipynb` notebooks rendered directly by Sphinx via `myst-nb` (`nb_execution_mode = 'off'`), keeping CI/Read the Docs builds offline and free of `pandoc`:
+
+- **Use standard Markdown in notebook cells.** Write notebook prose in standard CommonMark / GitHub-Flavored Markdown so downloaded `.ipynb` files render cleanly in JupyterLab, VS Code, and GitHub as well as in Sphinx. Do **not** use MyST-only roles or colon fences (`{doi}`, `{bibcode}`, `{doc}`, `{ref}`, `{class}`, `{func}`, `:::{note}`, `:::{tip}`) inside `.ipynb` files:
+  - Write citations as standard links (`[doi: ...](https://dx.doi.org/...)`, `[2023A&A...674A..33G](https://ui.adsabs.harvard.edu/abs/2023A%26A...674A..33G)`). Keep `:doi:` and `:bibcode:` roles for `.rst` guides and Python docstrings.
+  - Link internal pages with relative Markdown links (`[guide](../photometry/photometric_calibration.rst)`, `[memory guide](../../modules/image/imcombine.rst#imcombine-memory-planning)`), symbols in backticks (`` `AstrometrySolver` ``), and callouts as standard Markdown blockquotes (`> **Note — ...:** ...`).
+- **Ship real pre-executed outputs, not snapshot fallbacks.** Execute `.ipynb` tutorials locally in place (for example via `nbclient`) against real Astrometry.net/catalog workflows so all tables and PNG figures live inside the notebook outputs. Do not store static catalog snapshots or duplicated figure PNGs under `docs/_static/`.
+- **Include full reduction diagnostics.** Show master bias/flat images, source flux and individual local-sky histograms, PSF/alignment diagnostics, and final scientific plots.
+
 ## Scientific plots and diagrams
 
 - Use inline `.. mermaid::` diagrams for workflows, dependencies, architecture
@@ -87,7 +97,7 @@ For build failures:
 
 - Check reStructuredText section hierarchy, blank lines before lists, indentation, and balanced inline markup.
 - Keep the local checkout first on the documentation import path so autodoc describes the changed source.
-- Inspect `docs/conf.py` and docs extras rather than installing arbitrary extensions. Notebook rendering may require the Pandoc executable in addition to a Python package.
+- Inspect `docs/conf.py` and docs extras rather than installing arbitrary extensions. `myst-nb` renders `.ipynb` pages natively in Sphinx without requiring `pandoc`.
 - Distinguish rendering/autodoc errors, external inventory/network failures, and existing warnings. Do not suppress warnings globally to produce a green build.
 
 For a focused edit, run pytest on the actual changed guide with
