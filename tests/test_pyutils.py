@@ -25,6 +25,10 @@ from astropop.logger import logger, log_to_list
                                     (np.array([1, 2]), False),
                                     (np.int16('3'), True),
                                     (np.float64(3), True),
+                                    (np.complex64(1+2j), False),
+                                    (np.complex128(1+2j), False),
+                                    (np.clongdouble(1+2j), False),
+                                    (np.bool_(True), False),
                                     (False, False),
                                     ((1, 2, 3), False)])
 def test_check_number(v, exp):
@@ -75,6 +79,34 @@ class Test_RunCommand():
         assert_equal(result.args, args)
         assert_equal(stdout, [json.dumps(values)])
         assert_equal(stderr, ['error line'])
+
+    def test_run_command_bytes_and_empty_streams_and_non_utf8(self):
+        cmd_bytes = shlex.join([sys.executable, '-c', 'print(42)']).encode('utf-8')
+        res, out, err = run_command(cmd_bytes)
+        assert_equal(res.returncode, 0)
+        assert_equal(out, ['42'])
+        assert_equal(err, [])
+        assert_equal(res.stderr, '')
+
+        res_list, out_list, err_list = run_command(
+            [sys.executable.encode('utf-8'), b'-c', b'pass']
+        )
+        assert_equal(res_list.returncode, 0)
+        assert_equal(out_list, [])
+        assert_equal(err_list, [])
+        assert_equal(res_list.stdout, '')
+        assert_equal(res_list.stderr, '')
+
+        non_utf8_cmd = [
+            sys.executable, '-c',
+            'import sys; sys.stdout.buffer.write(b"bad:\\xff\\n")'
+        ]
+        res_raw, out_raw, _ = run_command(non_utf8_cmd)
+        assert_equal(res_raw.returncode, 0)
+        assert_equal(out_raw, ['bad:\ufffd'])
+
+        with pytest.raises(ValueError, match='cannot be empty'):
+            run_command([])
 
     # This test break all the others
     # def test_nested_async(self):
@@ -177,6 +209,51 @@ class Test_BatchKeyReplace():
         batch_key_replace(dic1)
         assert_equal(dic1['a'], "['61', '42'] value")
 
+    def test_batch_key_replace_multikey_and_unknown_braces(self):
+        dic = {
+            'dir': '/tmp',
+            'name': 'img',
+            'ext': 'fits',
+            'path': '{dir}/{name}.{ext} ({literal_brace})',
+        }
+        batch_key_replace(dic)
+        assert_equal(dic['path'], '/tmp/img.fits ({literal_brace})')
+
+    def test_batch_key_replace_non_string_types_and_nested_lists(self):
+        arr = np.array([1, 2])
+        dic = {
+            'base': '{leaf}',
+            'leaf': 'val',
+            'raw_bytes': b'{leaf}',
+            'none_val': None,
+            'tuple_val': ('{leaf}',),
+            'dict_val': {'k': '{leaf}'},
+            'arr_val': arr,
+            'nested_list': ['{base}', 10, None, ['nested-{base}']],
+        }
+        batch_key_replace(dic)
+        assert_equal(dic['base'], 'val')
+        assert_equal(dic['raw_bytes'], b'{leaf}')
+        assert_is_none(dic['none_val'])
+        assert_equal(dic['tuple_val'], ('{leaf}',))
+        assert_equal(dic['dict_val'], {'k': '{leaf}'})
+        assert dic['nested_list'] == ['val', 10, None, ['nested-val']]
+
+    def test_batch_key_replace_cycles_and_single_key(self):
+        with pytest.raises(ValueError, match='Cyclic key reference'):
+            batch_key_replace({'a': '{a}'})
+
+        with pytest.raises(ValueError, match='Cyclic key reference'):
+            batch_key_replace({'a': '{b}', 'b': '{c}', 'c': '{a}'})
+
+        with pytest.raises(ValueError, match='Cyclic key reference'):
+            batch_key_replace({'a': ['{b}'], 'b': '{a}'})
+
+        partial = {'x': '{y}', 'y': 'done', 'other': '{y}'}
+        batch_key_replace(partial, key='x')
+        assert_equal(partial['x'], 'done')
+        assert_equal(partial['other'], '{y}')
+
 
 class Test_Broadcast():
     def test_broadcast(self):
@@ -239,6 +316,19 @@ class Test_Broadcast():
 
         assert_equal(bc.iters, [np.arange(10), [None]*10, [2]*10])
 
+    def test_broadcast_0d_ndarray_and_python_int_length(self):
+        z = np.array(7)
+        bc = broadcast(np.array([1, 2, 3]), z)
+        assert_true(type(bc.length) is int)
+        assert_true(type(len(bc)) is int)
+        assert_equal([ (int(a), int(b)) for a, b in bc ],
+                     [(1, 7), (2, 7), (3, 7)])
+
+        bc_scalar = broadcast(np.array(9))
+        assert_true(type(bc_scalar.length) is int)
+        assert_equal(len(bc_scalar), 1)
+        assert_equal([int(x) for (x,) in bc_scalar], [9])
+
 
 
 @pytest.mark.parametrize('loop_state', ['absent', 'idle', 'closed'])
@@ -279,9 +369,8 @@ def test_scalar_iterator_indexing():
         _ = it[3]
 
 
-def test_subprocess_win32_branch(monkeypatch):
+def test_subprocess_exec_and_reader_exception(monkeypatch):
     import asyncio
-    import sys
     from astropop.py_utils import _subprocess
 
     recorded = {}
@@ -291,20 +380,33 @@ def test_subprocess_win32_branch(monkeypatch):
             self._lines = list(lines)
 
         async def readline(self):
-            return self._lines.pop(0) if self._lines else b''
+            item = self._lines.pop(0) if self._lines else b''
+            if isinstance(item, Exception):
+                raise item
+            return item
 
     class FakeProc:
-        stdout = FakeStream([b'hello\n'])
-        stderr = FakeStream([])
+        def __init__(self, out_lines, err_lines):
+            self.stdout = FakeStream(out_lines)
+            self.stderr = FakeStream(err_lines)
+            self.returncode = None
+            self.killed = False
+
+        def kill(self):
+            self.killed = True
+            self.returncode = -9
 
         async def wait(self):
-            return 0
+            if self.returncode is None:
+                self.returncode = 0
+            return self.returncode
 
     async def fake_exec(*cmd, **kwargs):
         recorded['cmd'] = cmd
-        return FakeProc()
+        proc = FakeProc([b'hello\n'], [])
+        recorded['proc'] = proc
+        return proc
 
-    monkeypatch.setattr(sys, 'platform', 'win32')
     monkeypatch.setattr(asyncio, 'create_subprocess_exec', fake_exec)
 
     stdout, stderr = [], []
@@ -313,11 +415,24 @@ def test_subprocess_win32_branch(monkeypatch):
     assert_equal(recorded['cmd'], ('echo', 'hi'))
     assert_equal(stdout, ['hello'])
     assert_equal(res.returncode, 0)
+    assert_equal(res.stderr, '')
+
+    async def failing_exec(*cmd, **kwargs):
+        proc = FakeProc([RuntimeError('stream boom')], [])
+        recorded['fail_proc'] = proc
+        return proc
+
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', failing_exec)
+    with pytest.raises(RuntimeError, match='stream boom'):
+        asyncio.run(_subprocess(['echo', 'hi'], [], [], 20, 40, logger))
+    assert_true(recorded['fail_proc'].killed)
 
 
 def test_run_async_task_nested_loop_and_missing_nest_asyncio(monkeypatch):
     import asyncio
+    import gc
     import sys
+    import warnings
     from astropop.py_utils import _run_async_task
 
     async def value():
@@ -331,11 +446,13 @@ def test_run_async_task_nested_loop_and_missing_nest_asyncio(monkeypatch):
     monkeypatch.setitem(sys.modules, 'nest_asyncio', None)
 
     async def run_without_nest():
-        coro = value()
-        try:
-            return _run_async_task(coro)
-        finally:
-            coro.close()
+        return _run_async_task(value())
 
-    with pytest.raises(ImportError, match='nest-asyncio'):
-        asyncio.run(run_without_nest())
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        with pytest.raises(ImportError, match='nest-asyncio'):
+            asyncio.run(run_without_nest())
+        gc.collect()
+
+    unawaited = [w for w in caught if 'never awaited' in str(w.message)]
+    assert_equal(unawaited, [])

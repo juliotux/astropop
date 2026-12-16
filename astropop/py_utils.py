@@ -8,10 +8,10 @@ import logging as _logging
 
 
 from os import linesep
+import re
 import subprocess
 import asyncio
 import shlex
-import sys
 from numbers import Number
 
 import numpy as np
@@ -71,10 +71,10 @@ def check_number(value: object) -> bool:
     Returns
     -------
     is_number
-        True for a ``numbers.Number`` instance other than Python ``bool`` or
-        ``complex``, and False otherwise. Some NumPy complex scalar types
-        pass this type check; it does not establish that a value is real or
-        finite.
+        True for a ``numbers.Number`` instance other than ``bool`` or complex
+        scalar types (including NumPy complex scalars such as
+        ``np.complex64``), and False otherwise. It checks numeric scalar type
+        only and does not test finiteness.
 
     Examples
     --------
@@ -85,7 +85,7 @@ def check_number(value: object) -> bool:
     True False False
     """
     if isinstance(value, Number):
-        if not isinstance(value, (bool, complex)):
+        if not isinstance(value, (bool, complex, np.bool_, np.complexfloating)):
             return True
     return False
 
@@ -142,15 +142,15 @@ class broadcast:
         if len(args) == 0:
             raise ValueError("Empty broadcast")
 
-        lengths = np.array([self._get_length(a) for a in args])
-        if np.all(lengths == -1):
+        lengths = [self._get_length(a) for a in args]
+        seq_lengths = [i for i in lengths if i >= 0]
+        if not seq_lengths:
             self.length = 1
         else:
-            self.length = [i for i in lengths if i >= 0]
-            if len(set(self.length)) > 1:
+            if len(set(seq_lengths)) > 1:
                 raise ValueError("All array arguments must have the same "
                                  "length.")
-            self.length = self.length[0]
+            self.length = int(seq_lengths[0])
         self.args = [a if lengths[i] >= 0 else _scalar_iterator(a, self.length)
                      for i, a in enumerate(args)]
 
@@ -162,11 +162,11 @@ class broadcast:
     @staticmethod
     def _get_length(value: object) -> int:
         """Get the length of iterable only values."""
-        if value is None:
+        if value is None or np.isscalar(value):
             return -1
-        if np.isscalar(value):
+        if getattr(value, 'ndim', None) == 0:
             return -1
-        return len(value)
+        return int(len(value))
 
     @property
     def iters(self) -> list[_t.Iterable[object]]:
@@ -191,11 +191,16 @@ def batch_key_replace(
     Parameters
     ----------
     dictionary
-        Dictionary whose string or sequence-of-string values contain ``{key}``
+        Dictionary whose string or list-of-string values contain ``{key}``
         placeholders.
     key
         Specific dictionary key to resolve. If `None`, all keys in
         ``dictionary`` are resolved.
+
+    Raises
+    ------
+    ValueError
+        If cyclic placeholder references are detected.
 
     Examples
     --------
@@ -207,26 +212,49 @@ def batch_key_replace(
     >>> print(settings['file'])
     /data/image.fits
     """
-    if key is None:
-        for i in dictionary.keys():
-            batch_key_replace(dictionary, i)
-        return
+    def _resolve_string(text: str, owner_key: str, visiting: set[str]) -> str:
+        referenced = [i for i in dictionary.keys() if f'{{{i}}}' in text]
+        if not referenced:
+            return text
+        for i in referenced:
+            logger.debug("replacing key %s in key %s", i, owner_key)
+            _resolve(i, visiting)
+        ordered = sorted(referenced, key=lambda x: len(str(x)), reverse=True)
+        pattern = re.compile('|'.join(re.escape(f'{{{i}}}') for i in ordered))
+        replacements = {f'{{{i}}}': str(dictionary[i]) for i in ordered}
+        return pattern.sub(lambda m: replacements[m.group(0)], text)
 
-    if isinstance(dictionary[key], (str, bytes)):
-        for i in dictionary.keys():
-            if '{'+i+'}' in dictionary[key]:
-                logger.debug("replacing key %s in key %s", i, key)
-                batch_key_replace(dictionary, i)
-                dictionary[key] = dictionary[key].format(**{i: dictionary[i]})
-    elif not np.isscalar(dictionary[key]):
-        for j in range(len(dictionary[key])):
-            for i in dictionary.keys():
-                v = dictionary[key][j]
-                if '{'+i+'}' in str(v):
-                    logger.debug("replacing key %s in key %s", i, key)
-                    dictionary[key][j] = v.format(**{i: dictionary[i]})
+    def _resolve_list(
+        items: list[_t.Any],
+        owner_key: str,
+        visiting: set[str],
+    ) -> None:
+        for idx, elem in enumerate(items):
+            if isinstance(elem, str):
+                items[idx] = _resolve_string(elem, owner_key, visiting)
+            elif isinstance(elem, list):
+                _resolve_list(elem, owner_key, visiting)
+
+    def _resolve(k: str, visiting: set[str]) -> None:
+        if k in visiting:
+            raise ValueError(f"Cyclic key reference detected involving '{k}'.")
+        val = dictionary[k]
+        if not isinstance(val, (str, list)):
+            return
+        visiting.add(k)
+        try:
+            if isinstance(val, str):
+                dictionary[k] = _resolve_string(val, k, visiting)
+            else:
+                _resolve_list(val, k, visiting)
+        finally:
+            visiting.remove(k)
+
+    if key is None:
+        for i in list(dictionary.keys()):
+            _resolve(i, set())
     else:
-        return
+        _resolve(key, set())
 
 
 async def _read_stream(
@@ -234,15 +262,8 @@ async def _read_stream(
     callback: _t.Callable[[bytes], object],
 ) -> None:
     """Read stream buffers."""
-    # TODO: when deprcate py37
-    # while (line := await stream.readline()):
-    #     callback(line)
-    while True:
-        line = await stream.readline()
-        if line:
-            callback(line)
-        else:
-            break
+    while (line := await stream.readline()):
+        callback(line)
 
 
 async def _subprocess(
@@ -257,21 +278,15 @@ async def _subprocess(
     """Execute subprocesses."""
     def proccess_out(line: bytes, std_l: list[str], loglevel: int) -> None:
         """Decode a UTF-8 output line, remove its line ending, store it and log it."""
-        line = line.decode("utf-8").rstrip('\r\n')
-        std_l.append(line)
-        logger.log(loglevel, line)
+        decoded = line.decode("utf-8", errors="replace").rstrip('\r\n')
+        std_l.append(decoded)
+        logger.log(loglevel, decoded)
 
-    if sys.platform == 'win32':
-        # shlex.join uses POSIX quoting, which cmd.exe treats literally.
-        # Pass argv directly so paths and shell metacharacters stay intact.
-        create_process = asyncio.create_subprocess_exec
-        command = args
-    else:
-        create_process = asyncio.create_subprocess_shell
-        command = [shlex.join(args)]
+    if not args:
+        raise ValueError('Command arguments cannot be empty.')
 
-    proc = await create_process(
-        *command,
+    proc = await asyncio.create_subprocess_exec(
+        *args,
         limit=2**23,  # 8 MB
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -291,12 +306,22 @@ async def _subprocess(
                                           proccess_out(x, stderr,
                                                        stderr_loglevel)))
         tasks.append(t)
-    await asyncio.wait(set(tasks))
+    try:
+        if tasks:
+            await asyncio.gather(*tasks)
+    except Exception:
+        if getattr(proc, 'returncode', 0) is None:
+            proc.kill()
+        await proc.wait()
+        raise
 
+    returncode = await proc.wait()
+    out_str = (linesep.join(stdout) + linesep) if stdout else ''
+    err_str = (linesep.join(stderr) + linesep) if stderr else ''
     return subprocess.CompletedProcess(args=args,
-                                       returncode=await proc.wait(),
-                                       stdout=linesep.join(stdout) + linesep,
-                                       stderr=linesep.join(stderr) + linesep)
+                                       returncode=returncode,
+                                       stdout=out_str,
+                                       stderr=err_str)
 
 
 def _run_async_task(task: _t.Coroutine[object, object, _T]) -> _T:
@@ -311,17 +336,18 @@ def _run_async_task(task: _t.Coroutine[object, object, _T]) -> _T:
         try:
             import nest_asyncio
         except ImportError:
+            task.close()
             raise ImportError('To run this command inside a running async '
                               'loop, like Jupyter Notebook, you need to '
                               'install `nest-asyncio` package. ')
         nest_asyncio.apply()
 
-    task = asyncio.ensure_future(task)
-    return loop.run_until_complete(task)
+    fut = asyncio.ensure_future(task)
+    return loop.run_until_complete(fut)
 
 
 def run_command(
-    args: str | _t.Sequence[str],
+    args: str | bytes | _t.Sequence[str | bytes],
     stdout: list[str] | None=None,
     stderr: list[str] | None=None,
     stdout_loglevel: str | int='DEBUG',
@@ -348,8 +374,7 @@ def run_command(
     logger
         Custom logger to print the outputs.
     **kwargs
-        Additional arguments passed to `~asyncio.create_subprocess_exec` on
-        Windows or `~asyncio.create_subprocess_shell` on other platforms.
+        Additional arguments passed to `~asyncio.create_subprocess_exec`.
 
     Returns
     -------
@@ -378,7 +403,9 @@ def run_command(
     # Put the cmd in python list, required
     if isinstance(args, (str, bytes)):
         logger.debug('Converting string using shlex')
-        args = shlex.split(args)
+        cmd_args = shlex.split(string_fix(args))
+    else:
+        cmd_args = [string_fix(a) if isinstance(a, bytes) else a for a in args]
 
     stdout_loglevel = resolve_level_string(stdout_loglevel)
     stderr_loglevel = resolve_level_string(stderr_loglevel)
@@ -387,19 +414,19 @@ def run_command(
     if stderr is None:
         stderr = []
 
-    logger.info('Runing: %s', " ".join(args))
+    logger.info('Runing: %s', " ".join(cmd_args))
     # Run the command
     loc_logger = logger
-    proc = _subprocess(args, stdout, stderr, stdout_loglevel, stderr_loglevel,
-                       logger=loc_logger, **kwargs)
+    proc = _subprocess(cmd_args, stdout, stderr, stdout_loglevel,
+                       stderr_loglevel, logger=loc_logger, **kwargs)
 
     result = _run_async_task(proc)
     # restore original args to mimic subproces.run()
-    result.args = args
+    result.args = cmd_args
     if result.returncode != 0:
-        raise subprocess.CalledProcessError(result.returncode, args,
+        raise subprocess.CalledProcessError(result.returncode, cmd_args,
                                             output=result.stdout,
                                             stderr=result.stderr)
-    logger.info("Done with process: %s", " ".join(args))
+    logger.info("Done with process: %s", " ".join(cmd_args))
 
     return result, stdout, stderr
