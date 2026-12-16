@@ -275,7 +275,8 @@ complete time-series noise model. Inspect individual comparison curves and
 repeat the analysis with different reference subsets before interpreting a small
 signal. This short sequence illustrates relative photometry; it does not fit a
 period or calibrate absolute magnitudes. Continue with
-:doc:`photometric_calibration` for an instrumental-to-standard zero point.
+:doc:`photometric_calibration` for an instrumental-to-standard zero point, or see
+:doc:`real_data_toi1853` for a real-data SPARC4 channel 1 light-curve workflow.
 
 .. doctest::
     :hide:
