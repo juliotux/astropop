@@ -10,15 +10,11 @@ Notes
 
 from __future__ import annotations
 
-import typing as _t
 import os as _os
 
 
 from os.path import exists
-import numpy as np
 from numpy import testing as npt
-
-_F = _t.TypeVar('_F', bound=_t.Callable[..., object])
 
 
 __all__ = ['assert_equal', 'assert_not_equal', 'assert_almost_equal',
@@ -34,24 +30,16 @@ __all__ = ['assert_equal', 'assert_not_equal', 'assert_almost_equal',
            'assert_path_exists', 'assert_path_not_exists']
 
 
-def func_wrapper(func: _F) -> _F:
-    """Wrap the function, if needed. Currently a pass-through."""
-    # The idea here is to, in future, continue the tests and log all
-    # failures at once. Like pytest_check.
-    return func
-
-
 # --------------------------------------------------------------------
 # Testing Helpers
 # --------------------------------------------------------------------
 
-assert_raises = func_wrapper(npt.assert_raises)
-assert_raises_regex = func_wrapper(npt.assert_raises_regex)
-assert_warns = func_wrapper(npt.assert_warns)
-assert_not_warnings = func_wrapper(npt.assert_no_warnings)
+assert_raises = npt.assert_raises
+assert_raises_regex = npt.assert_raises_regex
+assert_warns = npt.assert_warns
+assert_not_warnings = npt.assert_no_warnings
 
 
-@func_wrapper
 def assert_true(a: object, msg: str | None=None) -> None:
     """Raise assertion error if a is not True."""
     if not a:
@@ -59,7 +47,6 @@ def assert_true(a: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_false(a: object, msg: str | None=None) -> None:
     """Raise assertion error if condition is not False."""
     if a:
@@ -67,7 +54,6 @@ def assert_false(a: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_equal(a: object, b: object, msg: str | None=None) -> None:
     """Check if two objects are equal. Arrays, scalars, and ragged sequences supported."""
     err_msg = '' if msg is None else msg
@@ -77,7 +63,6 @@ def assert_equal(a: object, b: object, msg: str | None=None) -> None:
         npt.assert_equal(a, b, err_msg=err_msg, verbose=True)
 
 
-@func_wrapper
 def assert_almost_equal(
     a: object,
     b: object,
@@ -90,7 +75,6 @@ def assert_almost_equal(
     )
 
 
-@func_wrapper
 def assert_not_equal(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if values are equal."""
     try:
@@ -102,7 +86,6 @@ def assert_not_equal(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_is(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if ``a is not b``."""
     if a is not b:
@@ -110,7 +93,6 @@ def assert_is(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_is_not(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if ``a is b``."""
     if a is b:
@@ -118,7 +100,6 @@ def assert_is_not(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_is_none(a: object, msg: str | None=None) -> None:
     """Raise assertion error if ``a is not None``."""
     if a is not None:
@@ -126,7 +107,6 @@ def assert_is_none(a: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_is_not_none(a: object, msg: str | None=None) -> None:
     """Raise assertion error if ``a is None``."""
     if a is None:
@@ -134,7 +114,6 @@ def assert_is_not_none(a: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_in(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if ``a not in b``."""
     if a not in b:
@@ -142,7 +121,6 @@ def assert_in(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_not_in(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if ``a in b``."""
     if a in b:
@@ -150,7 +128,6 @@ def assert_not_in(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_is_instance(
     a: object,
     b: type | tuple[type, ...],
@@ -162,7 +139,6 @@ def assert_is_instance(
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_is_not_instance(
     a: object,
     b: type | tuple[type, ...],
@@ -174,7 +150,6 @@ def assert_is_not_instance(
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_greater(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if a is not greater than b."""
     if not a > b:
@@ -182,7 +157,6 @@ def assert_greater(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_greater_equal(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if a is not greater than or equal to b."""
     if not a >= b:
@@ -190,7 +164,6 @@ def assert_greater_equal(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_less(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if a is not less than b."""
     if not a < b:
@@ -198,7 +171,6 @@ def assert_less(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_less_equal(a: object, b: object, msg: str | None=None) -> None:
     """Raise assertion error if a is not less than or equal to b."""
     if not a <= b:
@@ -206,7 +178,6 @@ def assert_less_equal(a: object, b: object, msg: str | None=None) -> None:
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_path_exists(a: str | _os.PathLike[str], msg: str | None=None) -> None:
     """Raise assertion error if path a does not exist."""
     if not exists(a):
@@ -214,7 +185,6 @@ def assert_path_exists(a: str | _os.PathLike[str], msg: str | None=None) -> None
         raise AssertionError(msg)
 
 
-@func_wrapper
 def assert_path_not_exists(a: str | _os.PathLike[str], msg: str | None=None) -> None:
     """Raise assertion error if path a exists."""
     if exists(a):
