@@ -474,9 +474,16 @@ class Test_SourcesCatalog_Conformance:
         assert_equal(matched_row.sources_id(), ['S2', ''])
         assert_almost_equal(matched_row.skycoord().obstime.jyear, [2015.0, 2000.0])
 
+        # Missing proper motion falls back cleanly when obstime is given.
+        no_pm = SourcesCatalog(ids=['S1'], ra=[10.0] * u.deg, dec=[0.0] * u.deg)
+        fallback = no_pm.get_coordinates(Time('J2010.0'))
+        assert_almost_equal(fallback.ra.deg, [10.0])
+        assert_is_none(fallback.obstime)
+
     def test_match_objects_query_table_column_types(self):
         from astropy.table import Column, MaskedColumn, QTable
         from astropy.time import Time
+        from astropop.catalogs._sources_catalog import _null_query_rows
 
         qtab = QTable()
         qtab['f'] = [1.5, 2.5]
@@ -490,6 +497,9 @@ class Test_SourcesCatalog_Conformance:
         qtab['tm'] = Time([2000.0, 2010.0], format='jyear')
         qtab['obj'] = np.array([{'k': 1}, {'k': 2}], dtype=object)
 
+        _null_query_rows(qtab, [])
+        assert_almost_equal(qtab['f'], [1.5, 2.5])
+
         cat = SourcesCatalog(
             ids=['A', 'B'],
             ra=[10.0, 20.0] * u.deg,
@@ -499,11 +509,13 @@ class Test_SourcesCatalog_Conformance:
         )
         matched = cat.match_objects([10.0, 90.0], [0.0, 45.0], '1 arcsec')
         qt = matched.query_table
+        assert_is_instance(qt, QTable)
         assert_true(np.isnan(qt['f'][1]))
         assert_equal(qt['i'].tolist(), [9, 0])
         assert_equal(qt['flag'].tolist(), [True, False])
         assert_equal(qt['lbl'].tolist(), ['A', ''])
         assert_equal(np.asarray(qt['raw']).tolist(), [b'A', b''])
+        assert_is_instance(qt['qint'], u.Quantity)
         assert_equal(qt['qint'].unit, u.pix)
         assert_true(np.isnan(qt['qint'][1]))
         assert_true(bool(qt['mc'].mask[1]))

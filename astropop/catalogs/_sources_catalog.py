@@ -429,7 +429,7 @@ class SourcesCatalog:
         if self._mags_table is not None:
             nc._mags_table = Table(self._mags_table[item], copy=True)
         if self._query is not None:
-            nc._query = Table(self._query[item], copy=True)
+            nc._query = type(self._query)(self._query[item], copy=True)
         return nc
 
     def __len__(self) -> int:
@@ -460,7 +460,7 @@ class SourcesCatalog:
     def query_table(self) -> Table | None:
         """The query table."""
         if self._query is not None:
-            return Table(self._query)
+            return type(self._query)(self._query, copy=True)
 
     @property
     def query_colnames(self) -> list[str] | None:
