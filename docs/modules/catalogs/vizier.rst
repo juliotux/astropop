@@ -22,10 +22,14 @@ recipe makes a live query; its result count depends on the service:
     >>> print('Bands:', catalog.filters)  # doctest: +SKIP
     >>> print(catalog.table()[:5])  # doctest: +SKIP
 
-Constructors accept ``center``, ``radius``, ``band``, ``find_mirror``, and
-``backend``. ``band='all'`` selects all configured filters; ``band=None``
-disables normalized photometry; a list selects named filters. Pass
-``find_mirror=True`` (requires ``astroquery>=0.4.12``; older versions warn and
+Constructors accept ``center``, ``radius``, ``band``, ``find_mirror``,
+``backend``, and ``extra_columns``. ``band='all'`` selects all configured
+filters; ``band=None`` disables normalized photometry; a list selects named
+filters. Pass ``extra_columns`` (a column name or sequence of names) to include
+extra fields on ``query_table`` across both VizieR and alternative backends;
+call ``available_columns()`` on a catalog class (for example
+``vizier.ps1.available_columns()``) or instance to inspect remote column names.
+Pass ``find_mirror=True`` (requires ``astroquery>=0.4.12``; older versions warn and
 keep the default server) to ask Astroquery to select the fastest responding
 VizieR mirror, and the fastest SIMBAD mirror when resolving object-name centers.
 ``find_mirror`` defaults to ``False``.

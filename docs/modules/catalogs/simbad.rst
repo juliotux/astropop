@@ -61,6 +61,11 @@ imply that every source has a finite measurement in each band:
     >>> print('Queried bands:', simbad_sources.filters)  # doctest: +SKIP
     >>> print('V magnitudes:', simbad_sources.magnitude('V').nominal)  # doctest: +SKIP
 
+Pass ``extra_columns`` (a VOTable field name or sequence of names) to add
+extra SIMBAD fields to ``query_table``, and call
+``SimbadSourcesCatalog.available_columns()`` (or ``simbad_sources.available_columns()``)
+to list available SIMBAD VOTable field options.
+
 Use ``coordinates_bibcode()`` to obtain coordinate-reference bibcodes and
 ``magnitudes_bibcode(band)`` for the selected band's photometric references.
 Both return arrays aligned with the catalog's source order. Read those papers
