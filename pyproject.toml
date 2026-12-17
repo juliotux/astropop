@@ -150,10 +150,38 @@ exclude_lines = [
 
 [tool.pycodestyle]
 max-line-length = 120
+max-doc-length = 79
+
+[tool.ruff]
+line-length = 120
 
 [tool.ruff.lint]
 # Keep the original Ruff checks stable when its default selection changes.
 select = ["E4", "E7", "E9", "F"]
 
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 79
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
 [tool.pydocstyle]
 convention = "numpy"
+
+[tool.yapf]
+based_on_style = "pep8"
+column_limit = 120
+allow_split_before_dict_value = false
+coalesce_brackets = true
+each_dict_entry_on_separate_line = false
+split_before_logical_operator = true
+split_before_named_assigns = false
+
+[tool.yapfignore]
+ignore_patterns = [
+    ".tox/**",
+    ".venv/**",
+    "astropop/version.py",
+    "build/**",
+    "dist/**",
+]
