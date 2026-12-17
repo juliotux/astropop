@@ -59,9 +59,25 @@ Currently available catalogs are:
 
   .. catalog-help:: denis
 
+- ``vizier.gaia_syntphot``
+
+  .. catalog-help:: gaia_syntphot
+
 - ``vizier.gsc242``
 
   .. catalog-help:: gsc242
+
+- ``vizier.hip``
+
+  .. catalog-help:: hip
+
+- ``vizier.ps1``
+
+  .. catalog-help:: ps1
+
+- ``vizier.sdss16``
+
+  .. catalog-help:: sdss16
 
 - ``vizier.skymapper``
 

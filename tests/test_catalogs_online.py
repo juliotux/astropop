@@ -984,8 +984,10 @@ class Test_VizierGeneral:
         root = os.path.join(os.path.dirname(os.path.dirname(__file__)),
                             'astropop', 'catalogs', 'vizier_catalogs')
         yml_files = sorted(f for f in os.listdir(root) if f.endswith('.yml'))
-        assert_in('denis.yml', yml_files)
-        assert_not_in('hip.yml', yml_files)
+        for expected_yml in (
+            'denis.yml', 'gaia_syntphot.yml', 'hip.yml', 'ps1.yml', 'sdss16.yml'
+        ):
+            assert_in(expected_yml, yml_files)
         for fname in yml_files:
             with open(os.path.join(root, fname), 'r', encoding='utf-8') as f:
                 cfg = yaml.safe_load(f)
@@ -1630,6 +1632,121 @@ class Test_Vizier_DENIS:
 
         with pytest.raises(ValueError, match='Filter Z not available'):
             vizier.denis((2.647, -54.297), '0.05 deg', band='Z')
+
+
+class Test_Vizier_NewCatalogs:
+    def test_ps1_catalog_mocked(self, monkeypatch):
+        table = Table()
+        table['_r'] = [0.016]
+        table['objID'] = np.array([87951013001583257], dtype=np.int64)
+        table['RAJ2000'] = [101.30011305] * u.deg
+        table['DEJ2000'] = [-16.70592402] * u.deg
+        table['Epoch'] = [56174.68027778] * u.d
+        table['Qual'] = np.array([53], dtype=np.int16)
+        table['Ns'] = np.array([3], dtype=np.int16)
+        table['Nd'] = np.array([14], dtype=np.int16)
+        table['imag'] = [14.4616] * u.mag
+        table['e_imag'] = [0.012] * u.mag
+        table['gmag'] = MaskedColumn([1e20], mask=[True], unit=u.mag,
+                                     fill_value=1e20)
+        table['e_gmag'] = MaskedColumn([1e20], mask=[True], unit=u.mag,
+                                       fill_value=1e20)
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.ps1((101.3, -16.7), '0.05 deg', band=['g', 'i'])
+        assert_equal(cat.sources_id(), ['PS1 87951013001583257'])
+        assert_almost_equal(cat.skycoord().obstime.mjd, [56174.68027778])
+        assert_true(np.isnan(cat.magnitude('g').nominal[0]))
+        assert_almost_equal(cat.mag_list('i')[0], [14.4616, 0.012], decimal=4)
+        assert_in('ps1: The Pan-STARRS Release 1', vizier.ps1.help())
+
+    def test_gaia_syntphot_catalog_mocked(self, monkeypatch):
+        table = Table()
+        table['_r'] = [5.2e-5]
+        table['Source'] = np.array([4923784391133336960], dtype=np.int64)
+        table['RA_ICRS'] = [2.716809] * u.deg
+        table['DE_ICRS'] = [-54.290607] * u.deg
+        table['E(BP/RP)corr'] = [-0.0028]
+        table['Vmag'] = [10.596317] * u.mag
+        table['Rmag'] = [10.474743] * u.mag
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.gaia_syntphot((2.7167, -54.2906), '0.1 deg',
+                                   band=['V', 'R'])
+        assert_equal(cat.sources_id(), ['Gaia DR3 4923784391133336960'])
+        assert_almost_equal(cat.skycoord().obstime.jyear, [2016.0])
+        assert_almost_equal(cat.magnitude('V').nominal, [10.596317], decimal=5)
+        assert_almost_equal(cat.magnitude('R').std_dev, [0.0])
+
+    def test_sdss16_catalog_mocked(self, monkeypatch):
+        table = Table()
+        table['_r'] = [0.0016]
+        table['objID'] = np.array([1237668298202021958], dtype=np.int64)
+        table['RA_ICRS'] = [180.000846] * u.deg
+        table['DE_ICRS'] = [20.001412] * u.deg
+        table['MJD'] = [53469.25] * u.d
+        table['mode'] = np.array([3], dtype=np.uint8)
+        table['class'] = np.array([6], dtype=np.uint8)
+        table['clean'] = np.array([0], dtype=np.uint8)
+        table['flags'] = np.array([171603539656714], dtype=np.int64)
+        table['gpmag'] = [14.675] * u.mag
+        table['e_gpmag'] = [0.024] * u.mag
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.sdss16((180.0, 20.0), '0.05 deg', band=['g'])
+        assert_equal(cat.sources_id(), ['SDSS 1237668298202021958'])
+        assert_almost_equal(cat.skycoord().obstime.mjd, [53469.25])
+        assert_almost_equal(cat.mag_list('g')[0], [14.675, 0.024], decimal=3)
+
+    def test_hip_catalog_mocked(self, monkeypatch):
+        table = Table()
+        table['_r'] = [0.0033]
+        table['HIP'] = np.array([32349], dtype=np.int32)
+        table['RArad'] = [101.28854105] * u.deg
+        table['DErad'] = [-16.71314306] * u.deg
+        table['pmRA'] = [-546.01] * u.mas / u.yr
+        table['pmDE'] = [-1223.07] * u.mas / u.yr
+        table['Plx'] = [379.21] * u.mas
+        table['e_Plx'] = [1.58] * u.mas
+        table['Sn'] = np.array([0], dtype=np.int16)
+        table['F2'] = [0.0]
+        table['Hpmag'] = [-1.0876] * u.mag
+        table['e_Hpmag'] = [0.0024] * u.mag
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.hip((101.287, -16.716), '1 deg')
+        assert_equal(cat.sources_id(), ['HIP 32349'])
+        assert_almost_equal(cat.skycoord().obstime.jyear, [1991.25])
+        assert_almost_equal(cat.skycoord().pm_ra_cosdec.value[0], -546.01)
+        assert_almost_equal(cat.mag_list('Hp')[0], [-1.0876, 0.0024], decimal=4)
 
 
 class Test_WISEVizierSourcesCatalog:

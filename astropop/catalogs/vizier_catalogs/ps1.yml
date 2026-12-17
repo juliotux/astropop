@@ -1,0 +1,25 @@
+---
+table: 'II/349/ps1'
+bibcode: '2020ApJS..251....7F'
+description: 'The Pan-STARRS Release 1 (PS1) Survey - DR1 (Chambers+, 2016)'
+columns: ['+_r', 'objID', 'RAJ2000', 'DEJ2000', 'Epoch', 'Qual', 'Ns', 'Nd']
+available_filters: {
+  'g': 'Pan-STARRS g-band mean PSF AB magnitude (4866A)',
+  'r': 'Pan-STARRS r-band mean PSF AB magnitude (6215A)',
+  'i': 'Pan-STARRS i-band mean PSF AB magnitude (7545A)',
+  'z': 'Pan-STARRS z-band mean PSF AB magnitude (8679A)',
+  'y': 'Pan-STARRS y-band mean PSF AB magnitude (9633A)'
+}
+coordinates:
+  ra_column: 'RAJ2000'
+  dec_column: 'DEJ2000'
+  frame: 'icrs'
+magnitudes:
+  mag_column: '{band}mag'
+  err_mag_column: 'e_{band}mag'
+epoch:
+  column: 'Epoch'
+  format: 'mjd'
+ids:
+  prepend: 'PS1'
+  column: 'objID'

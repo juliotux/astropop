@@ -1,0 +1,30 @@
+---
+table: 'I/360/syntphot'
+bibcode: '2023A&A...674A..33G'
+description: 'Gaia DR3 Synthetic Photometry Catalogue (Gaia Collaboration, 2023)'
+columns: ['+_r', 'Source', 'RA_ICRS', 'DE_ICRS', 'E(BP/RP)corr']
+available_filters: {
+  'U': 'Synthetic Johnson-Kron-Cousins U magnitude',
+  'B': 'Synthetic Johnson-Kron-Cousins B magnitude',
+  'V': 'Synthetic Johnson-Kron-Cousins V magnitude',
+  'R': 'Synthetic Johnson-Kron-Cousins R magnitude',
+  'I': 'Synthetic Johnson-Kron-Cousins I magnitude',
+  'u': 'Synthetic SDSS u magnitude',
+  'g': 'Synthetic SDSS g magnitude',
+  'r': 'Synthetic SDSS r magnitude',
+  'i': 'Synthetic SDSS i magnitude',
+  'z': 'Synthetic SDSS z magnitude',
+  'y': 'Synthetic PS1 y magnitude'
+}
+coordinates:
+  ra_column: 'RA_ICRS'
+  dec_column: 'DE_ICRS'
+  frame: 'icrs'
+magnitudes:
+  mag_column: '{band}mag'
+epoch:
+  value: 2016.0
+  format: 'jyear'
+ids:
+  prepend: 'Gaia DR3'
+  column: 'Source'

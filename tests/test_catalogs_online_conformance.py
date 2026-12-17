@@ -179,7 +179,8 @@ class Test_GaiaDR3Conformance(_SchemaChecks):
 class Test_VizierConformance(_SchemaChecks):
     # One small search per working packaged adapter. VSX needs a variable-star field.
     catalogs = ('ucac4', 'ucac5', 'apass9', 'gsc242', 'vsx', 'twomass',
-                'wise', 'allwise', 'tycho2', 'skymapper', 'denis')
+                'wise', 'allwise', 'tycho2', 'skymapper', 'denis',
+                'ps1', 'gaia_syntphot', 'sdss16', 'hip')
 
     @pytest.mark.parametrize('name', catalogs)
     def test_catalog_schema(self, name, monkeypatch):
@@ -188,10 +189,15 @@ class Test_VizierConformance(_SchemaChecks):
             center = (16.82589675, -72.46768171)
         elif name == 'denis':
             center = (2.633519, -54.280745)
+        elif name in {'ps1', 'hip'}:
+            center = (101.28715, -16.7161158)
+        elif name == 'sdss16':
+            center = (180.0, 20.0)
         else:
             center = (2.716748, -54.290647)
+        radius = '1 deg' if name == 'hip' else '1 arcmin'
         with self._skip_on_connection_error(f'VizieR ({name})'):
-            cat = getattr(vizier, name)(center, '1 arcmin', band='all')
+            cat = getattr(vizier, name)(center, radius, band='all')
             table = self.query(cat, cat._v)
         conf = cat._conf
         aliases = conf.get('column_aliases', {})
@@ -209,7 +215,10 @@ class Test_VizierConformance(_SchemaChecks):
         ids = (conf.get('ids') or {}).get('column')
         if ids is not None:
             for key in np.atleast_1d(ids):
-                kinds = 'iu' if name in {'ucac5', 'vsx', 'tycho2', 'skymapper'} else 'USO'
+                kinds = ('iu' if name in {
+                    'ucac5', 'vsx', 'tycho2', 'skymapper',
+                    'ps1', 'gaia_syntphot', 'sdss16', 'hip'
+                } else 'USO')
                 self.column(table, server_name(key), kinds)
         epoch = conf.get('epoch') or {}
         # Some catalogs omit optional epoch columns; adapters accept that absence.
