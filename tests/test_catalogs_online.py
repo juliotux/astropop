@@ -271,6 +271,84 @@ class Test_OnlineTools:
         assert_almost_equal(resolved.ra.degree, 101.25)
         assert_almost_equal(resolved.dec.degree, -16.5)
 
+    def test_sesame_resolver_and_skycoord_fallback(self, monkeypatch, caplog):
+        import time
+        from types import SimpleNamespace
+        import requests
+        from pyvo.dal.exceptions import DALServiceError
+        from astropop.catalogs.sesame import SesameNameResolver
+
+        monkeypatch.setattr(time, 'sleep', lambda _: None)
+
+        with pytest.raises(ValueError, match='At least one Sesame mirror'):
+            SesameNameResolver(mirrors=[])
+        with pytest.raises(ValueError, match='databases must be a non-empty'):
+            SesameNameResolver(databases=' ')
+        with pytest.raises(ValueError, match='timeout must be a positive'):
+            SesameNameResolver(timeout=0)
+
+        custom = SesameNameResolver(
+            mirrors=['https://m1.example/sesame/', 'https://m2.example/sesame'],
+            databases='SN',
+            timeout=5,
+        )
+        assert_equal(
+            custom.mirrors,
+            ('https://m1.example/sesame', 'https://m2.example/sesame'),
+        )
+        assert_equal(custom.databases, 'SN')
+        assert_equal(custom.timeout, 5.0)
+        for bad_name in ('', '   ', 123):
+            with pytest.raises(ValueError, match='Object name must be a non-empty'):
+                custom.resolve(bad_name)
+
+        class BrokenSimbad:
+            def query_object(self, name):
+                raise DALServiceError('404 Not Found')
+
+        sesame_ok = (
+            b'<?xml version="1.0"?>'
+            b'<Sesame><Target><Resolver>'
+            b'<jradeg>132.8458</jradeg><jdedeg>11.8139</jdedeg>'
+            b'</Resolver></Target></Sesame>'
+        )
+        sesame_empty = b'<?xml version="1.0"?><Sesame><Target/></Sesame>'
+
+        responses = [
+            SimpleNamespace(content=sesame_ok, raise_for_status=lambda: None),
+            requests.exceptions.ReadTimeout('mirror 1 slow'),
+            SimpleNamespace(content=sesame_ok, raise_for_status=lambda: None),
+            SimpleNamespace(content=sesame_empty, raise_for_status=lambda: None),
+            requests.exceptions.ConnectionError('m1 down'),
+            requests.exceptions.ConnectionError('m2 down'),
+            requests.exceptions.ConnectionError('m3 down'),
+            requests.exceptions.ConnectionError('m4 down'),
+        ]
+
+        def fake_get(url, timeout=10):
+            item = responses.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        monkeypatch.setattr(requests, 'get', fake_get)
+
+        sk_direct = custom(b'M67')
+        assert_almost_equal(sk_direct.ra.degree, 132.8458, decimal=4)
+        assert_almost_equal(sk_direct.dec.degree, 11.8139, decimal=4)
+
+        with caplog.at_level('WARNING', logger='astropop'):
+            sk = astroquery_skycoord('M67', simbad=BrokenSimbad())
+        assert_in('falling back to Sesame', caplog.text)
+        assert_almost_equal(sk.ra.degree, 132.8458, decimal=4)
+        assert_almost_equal(sk.dec.degree, 11.8139, decimal=4)
+
+        with pytest.raises(ValueError, match='could not be resolved'):
+            astroquery_skycoord('NoSuchObject', simbad=BrokenSimbad())
+
+        with pytest.raises(DALServiceError, match='404 Not Found'):
+            astroquery_skycoord('M67', simbad=BrokenSimbad())
+
     def test_astroquery_radius(self):
         ang = Angle(1.0, unit='degree')
         stra = '1d'

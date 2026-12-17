@@ -9,12 +9,14 @@ import time
 import types
 import typing as _t
 import warnings
+from xml.etree.ElementTree import ParseError as _XmlParseError
 import numpy.typing as _npt
 import requests
 from astropy import units as _u
 from astropy.io import votable as _votable
 from astropy.table import Table as _Table
 from astroquery.simbad.core import SimbadClass as _SimbadClass
+from pyvo.dal.exceptions import DALQueryError, DALServiceError
 
 import numpy as np
 from astroquery.simbad import Simbad
@@ -310,7 +312,33 @@ def astroquery_skycoord(
         except (ValueError):
             if simbad is None:
                 simbad = _create_astroquery_client(Simbad, find_mirror=find_mirror)
-            t = _timeout_retry(simbad.query_object, center)
+            simbad_errors = (
+                TimeoutError,
+                AstroqueryTimeoutError,
+                requests.exceptions.RequestException,
+                RemoteServiceError,
+                DALServiceError,
+                DALQueryError,
+            )
+            try:
+                t = _timeout_retry(simbad.query_object, center, max_retries=1)
+            except simbad_errors as exc:
+                logger.warning(
+                    'SIMBAD name resolution failed for %r (%s); '
+                    'falling back to Sesame.',
+                    center,
+                    exc,
+                )
+                from .sesame import SesameNameResolver
+
+                try:
+                    return SesameNameResolver().resolve(center)
+                except (
+                    requests.exceptions.RequestException,
+                    TimeoutError,
+                    _XmlParseError,
+                ):
+                    raise exc
             if t is None or len(t) == 0:
                 raise ValueError(f'Coordinates {center} could not be'
                                  ' resolved.')
