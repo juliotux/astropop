@@ -1207,6 +1207,50 @@ class Test_VizierGeneral:
                                           band=None)
         assert_in('Catálogo α–ω', cat.help())
 
+    def test_vizier_string_mag_err_no_id_col_string_epoch_and_mag_cols(
+        self, tmp_path, monkeypatch
+    ):
+        config = {
+            'table': 'example',
+            'columns': ['+_r', 'RA', 'DE', 'EP'],
+            'available_filters': {'V': 'Visual'},
+            'coordinates': {'ra_column': 'RA', 'dec_column': 'DE'},
+            'magnitudes': {
+                'mag_column': '{band}mag',
+                'err_mag_column': 'e_{band}mag',
+            },
+            'epoch': {'column': 'EP', 'format': 'iso'},
+            'ids': {'prepend': 'EX'},
+        }
+        path = tmp_path / 'str_edge.yml'
+        path.write_text(yaml.safe_dump(config), encoding='utf-8')
+
+        table = Table()
+        table['RA'] = [10.0, 10.1] * u.deg
+        table['DE'] = [-5.0, -5.1] * u.deg
+        table['EP'] = ['2015-05-01', '2016-06-01']
+        table['Vmag'] = [12.0, 13.0] * u.mag
+        table['e_Vmag'] = MaskedColumn(['0.04', 'masked'], mask=[False, True])
+
+        class FakeVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+            def query_region(self, center, radius):
+                return [table]
+
+        monkeypatch.setattr(vizier, 'Vizier', FakeVizier)
+        cat = vizier.VizierSourcesCatalog(path, (10.0, -5.0), '1 arcmin',
+                                          band='V')
+        assert_equal(cat._get_mag_columns(), ['Vmag', 'e_Vmag'])
+        assert_equal(cat.sources_id(), ['', ''])
+        assert_almost_equal(cat.skycoord().obstime.jyear,
+                            Time(['2015-05-01', '2016-06-01'],
+                                 format='iso').jyear)
+        mag = cat.magnitude('V')
+        assert_almost_equal(mag.std_dev[0], 0.04)
+        assert_true(np.isnan(mag.std_dev[1]))
+
 
 class Test_Vizier_UCAC4:
     hd674_mags = {
@@ -2487,6 +2531,13 @@ class Test_FindMirror:
         assert_true(_supports_find_mirror(modern_singleton))
         assert_true(_supports_find_mirror(lambda *, find_mirror=False: find_mirror))
 
+        class CallableWithFindMirror:
+            def __call__(self, *, find_mirror=False):
+                return find_mirror
+
+        assert_true(_supports_find_mirror(CallableWithFindMirror()))
+        assert_false(_supports_find_mirror(42))
+
         created = _create_astroquery_client(ModernQuery, find_mirror=False, timeout=15)
         assert_equal(created.kwargs, {'find_mirror': False, 'timeout': 15})
         assert_equal(_create_astroquery_client(modern_singleton, find_mirror=True).kwargs,
@@ -2695,3 +2746,18 @@ class Test_FindMirror:
         assert_equal(list(s.sources_id()), ['* target'])
         assert_equal(obj_id, 'target')
         assert_equal(list(v.sources_id()), ['UCAC4 001-000001'])
+
+    def test_gaiadr3_unitless_mag_defaults_to_mag(self):
+        from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
+
+        table = Table()
+        table['Gmag'] = [11.5]
+        table['e_Gmag'] = [0.01]
+        qmag = GaiaDR3SourcesCatalog._filter_magnitudes(table, 'G')
+        assert_equal(str(qmag.unit), 'mag')
+        assert_almost_equal(qmag.nominal, [11.5])
+        assert_almost_equal(qmag.std_dev, [0.01])
+
+        table['Gmag'].unit = u.UnrecognizedUnit('unknown_mag')
+        qmag_unknown = GaiaDR3SourcesCatalog._filter_magnitudes(table, 'G')
+        assert_equal(str(qmag_unknown.unit), 'mag')
