@@ -143,8 +143,5 @@ Name Resolution Fallback
 
 When an object name is passed as ``center``, coordinate resolution tries
 SIMBAD first and falls back to :class:`~astropop.catalogs.sesame.SesameNameResolver`
-across VizieR Sesame mirrors if SIMBAD fails or is unavailable.
-
-.. automodapi:: astropop.catalogs.sesame
-    :no-inheritance-diagram:
-    :inherited-members:
+across VizieR Sesame mirrors if SIMBAD fails or is unavailable. See
+:doc:`name_resolution` for details and API documentation.

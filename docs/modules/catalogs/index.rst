@@ -396,6 +396,7 @@ Related topics
     :maxdepth: 1
 
     selection
+    name_resolution
     simbad
     gaia
     vizier
