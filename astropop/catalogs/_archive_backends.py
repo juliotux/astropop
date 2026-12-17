@@ -32,7 +32,6 @@ _MAST_PS1_PAGESIZE = 50000
 
 _ESA_GAIA_TAP_URL = 'https://gea.esac.esa.int/tap-server/tap/sync'
 _IRSA_TAP_URL = 'https://irsa.ipac.caltech.edu/TAP/sync'
-_IRSA_SCS_URL = 'https://irsa.ipac.caltech.edu/SCS'
 _SKYMAPPER_TAP_URL = 'https://api.skymapper.nci.org.au/public/tap/sync'
 _GSC242_SCS_URL = 'https://gsss.stsci.edu/webservices/vo/ConeSearch.aspx'
 _MAST_PS1_URL = 'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr1/mean.csv'
@@ -550,21 +549,8 @@ def _query_twomass_irsa(
     radius: Angle,
     filters: _t.Sequence[str] | None,
 ) -> Table:
-    """Query the 2MASS Point Source Catalog via NASA/IPAC IRSA SCS."""
-    response = _get_with_retry(
-        _IRSA_SCS_URL,
-        params={
-            'table': 'fp_psc',
-            'RA': f'{center.ra.deg:.8f}',
-            'DEC': f'{center.dec.deg:.8f}',
-            'SR': f'{radius.deg:.8f}',
-            'VERB': 3,
-        },
-    )
-    table = _parse_votable_response(response.content)
-    if len(table) == 0:
-        return table
-
+    """Query the 2MASS Point Source Catalog via NASA/IPAC IRSA TAP."""
+    cols = ['designation', 'ra', 'dec', 'jdate']
     mapping = {
         'designation': '_2MASS',
         'ra': 'RAJ2000',
@@ -574,14 +560,21 @@ def _query_twomass_irsa(
     for band in filters or ():
         b = band.lower()
         if b in ('j', 'h', 'k'):
+            cols.extend([f'{b}_m', f'{b}_msigcom'])
             mapping[f'{b}_m'] = f'{band}mag'
             mapping[f'{b}_msigcom'] = f'e_{band}mag'
 
+    query = (
+        f'SELECT {", ".join(cols)} FROM fp_psc '
+        f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
+        f'{radius.deg:.8f}))'
+    )
+    table = _query_tap_votable(_IRSA_TAP_URL, query)
+    if len(table) == 0:
+        return table
+
     _rename_columns(table, mapping)
-    keep = ['_2MASS', 'RAJ2000', 'DEJ2000', 'JD']
-    for band in filters or ():
-        keep.extend([f'{band}mag', f'e_{band}mag'])
-    table = table[[c for c in keep if c in table.colnames]]
     return _sort_by_separation(table, center, 'RAJ2000', 'DEJ2000')
 
 
@@ -654,7 +647,7 @@ _ALTERNATIVE_BACKENDS: dict[str, tuple[str, _BackendFn]] = {
     'apass9': ('ESA Gaia Archive TAP (APASS DR9)', _query_apass9_esa),
     'tycho2': ('ESA Gaia Archive TAP (Tycho-2)', _query_tycho2_esa),
     'hip': ('ESA Gaia Archive TAP (Hipparcos-2)', _query_hip_esa),
-    'twomass': ('NASA/IPAC IRSA 2MASS SCS', _query_twomass_irsa),
+    'twomass': ('NASA/IPAC IRSA 2MASS TAP', _query_twomass_irsa),
     'wise': ('NASA/IPAC IRSA WISE TAP', _query_wise_irsa),
     'allwise': ('NASA/IPAC IRSA AllWISE TAP', _query_allwise_irsa),
 }

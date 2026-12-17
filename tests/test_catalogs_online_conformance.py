@@ -466,11 +466,17 @@ class Test_AlternativeBackendsConformance(_SchemaChecks):
         self.column(table, 'hp_mag', 'f', u.mag)
 
     def test_twomass_irsa_schema(self):
-        with self._skip_on_connection_error('IRSA 2MASS'):
+        query = (
+            'SELECT TOP 5 designation, ra, dec, jdate, j_m, j_msigcom '
+            'FROM fp_psc '
+            "WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+            "CIRCLE('ICRS', 2.716748, -54.290647, 0.02))"
+        )
+        with self._skip_on_connection_error('IRSA 2MASS TAP'):
             r = requests.get(
-                'https://irsa.ipac.caltech.edu/SCS',
-                params={'table': 'fp_psc', 'RA': 2.716748,
-                        'DEC': -54.290647, 'SR': 0.02, 'VERB': 3},
+                'https://irsa.ipac.caltech.edu/TAP/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
                 timeout=30,
             )
             r.raise_for_status()
