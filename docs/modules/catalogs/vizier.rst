@@ -38,7 +38,7 @@ archive when VizieR fails or returns no tables:
 * ``vizier.apass9`` -> ESA Gaia Archive TAP (``external.apassdr9``)
 * ``vizier.tycho2`` -> ESA Gaia Archive TAP (``public.tycho2``)
 * ``vizier.hip`` -> ESA Gaia Archive TAP (``public.hipparcos_newreduction``)
-* ``vizier.twomass`` -> NASA/IPAC IRSA 2MASS ConeSearch (``fp_psc``)
+* ``vizier.twomass`` -> NASA/IPAC IRSA TAP (``fp_psc``)
 * ``vizier.wise`` -> NASA/IPAC IRSA TAP (``allsky_4band_p3as_psd``)
 * ``vizier.allwise`` -> NASA/IPAC IRSA TAP (``allwise_p3as_psd``)
 * ``vizier.gsc242`` -> STScI GSSS GSC 2.4.2 IVOA ConeSearch
