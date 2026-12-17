@@ -13,13 +13,17 @@ import numpy as np
 from astropy.time import Time
 from astroquery.vizier import Vizier
 
+from ._archive_backends import (
+    query_gaiadr3_esa,
+    query_with_vizier_fallback,
+    validate_backend,
+)
 from ._online_tools import (
     _column_quantity,
     _create_astroquery_client,
     _masked_to_bool,
     _masked_to_float,
     _masked_to_int,
-    _vizier_query_region,
 )
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ..math import QFloat
@@ -62,6 +66,12 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         (and SIMBAD mirror when resolving object-name centers). Requires
         ``astroquery>=0.4.12``; older versions emit a warning and use the
         default servers. Default is `False`.
+    backend
+        Query backend selector: ``'auto'`` (default), ``'vizier'``, or
+        ``'alternative'``. With ``'auto'``, queries try VizieR first and
+        automatically fall back to the ESA Gaia Archive TAP service if VizieR
+        fails or returns no rows. ``'vizier'`` disables the ESA fallback, and
+        ``'alternative'`` queries the ESA Gaia Archive directly.
 
     Raises
     ------
@@ -111,9 +121,11 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         max_g_mag: float | None=None,
         *,
         find_mirror: bool=False,
+        backend: _t.Literal['auto', 'vizier', 'alternative']='auto',
     ) -> None:
-        """Configure the Gaia VizieR query and immediately query the requested field."""
+        """Configure the Gaia query and immediately retrieve the requested field."""
         self._max_g_mag = max_g_mag
+        self._backend = validate_backend(backend, 'gaiadr3')
         super().__init__(center, radius=radius, band=band,
                          find_mirror=find_mirror)
 
@@ -126,6 +138,9 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
 
     def _setup_catalog(self) -> None:
         """Configure the VizieR Gaia DR3 client without a client-side row limit."""
+        if self._backend == 'alternative':
+            self._v = None
+            return
         column_filters = ({'Gmag': f'<{self._max_g_mag}'}
                           if self._max_g_mag is not None else {})
         self._v = _create_astroquery_client(
@@ -195,12 +210,29 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
                    if err_col in query.colnames else None)
         return QFloat(mag, uncertainty=mag_err, unit=unit)
 
+    def _query_backend_table(self) -> _Table:
+        """Fetch raw Gaia DR3 rows from VizieR or ESA Gaia Archive TAP."""
+        return query_with_vizier_fallback(
+            'gaiadr3',
+            self._backend,
+            self._v,
+            self._center,
+            self._radius,
+            lambda: query_gaiadr3_esa(
+                self._center,
+                self._radius,
+                self.filters,
+                max_g_mag=self._max_g_mag,
+            ),
+            empty_error='No online catalog result found.',
+        )
+
     def _do_query(self) -> None:
-        """Query VizieR I/355/gaiadr3 and populate coordinates, IDs and photometry."""
-        q = _vizier_query_region(self._v, self._center, self._radius)
-        if q is None or len(q) == 0:
+        """Query Gaia DR3 and populate coordinates, IDs and photometry."""
+        table = self._query_backend_table()
+        if table is None or len(table) == 0:
             raise RuntimeError('No online catalog result found.')
-        self._query = q[0]
+        self._query = table
 
         ra = _column_quantity(self._query['RA_ICRS'], _u.deg)
         dec = _column_quantity(self._query['DE_ICRS'], _u.deg)

@@ -8,17 +8,52 @@ import typing as _t
 
 import numpy as np
 import requests
+from astroquery.exceptions import (
+    RemoteServiceError,
+    TableParseError,
+    TimeoutError as AstroqueryTimeoutError,
+)
 from astropy import units as _u
 from astropy.coordinates import Angle, SkyCoord
 from astropy.io import votable
 from astropy.table import Table, vstack as _vstack
 
 from ..logger import logger
-from ._online_tools import _masked_to_float, _timeout_retry
+from ._online_tools import (
+    _masked_to_float,
+    _masked_to_int,
+    _timeout_retry,
+    _vizier_query_region,
+)
 
 _DEFAULT_TIMEOUT = 30.0
 _DEFAULT_MAXREC = 100000
 _MAST_PS1_PAGESIZE = 50000
+
+_ESA_GAIA_TAP_URL = 'https://gea.esac.esa.int/tap-server/tap/sync'
+_IRSA_TAP_URL = 'https://irsa.ipac.caltech.edu/TAP/sync'
+_IRSA_SCS_URL = 'https://irsa.ipac.caltech.edu/SCS'
+_SKYMAPPER_TAP_URL = 'https://api.skymapper.nci.org.au/public/tap/sync'
+_GSC242_SCS_URL = 'https://gsss.stsci.edu/webservices/vo/ConeSearch.aspx'
+_MAST_PS1_URL = 'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr1/mean.csv'
+
+_APASS9_BAND_MAP: dict[str, tuple[str, str, str, str]] = {
+    'B': ('bmag', 'e_bmag', 'Bmag', 'e_Bmag'),
+    'V': ('vmag', 'e_vmag', 'Vmag', 'e_Vmag'),
+    'g_': ('g_mag', 'e_g_mag', "g'mag", "e_g'mag"),
+    'r_': ('r_mag', 'e_r_mag', "r'mag", "e_r'mag"),
+    'i_': ('i_mag', 'e_i_mag', "i'mag", "e_i'mag"),
+}
+
+_WISE_BAND_MAP: dict[str, tuple[str, str]] = {
+    'W1': ('w1mpro', 'w1sigmpro'),
+    'W2': ('w2mpro', 'w2sigmpro'),
+    'W3': ('w3mpro', 'w3sigmpro'),
+    'W4': ('w4mpro', 'w4sigmpro'),
+    'J': ('j_m_2mass', 'j_msig_2mass'),
+    'H': ('h_m_2mass', 'h_msig_2mass'),
+    'K': ('k_m_2mass', 'k_msig_2mass'),
+}
 
 _GSC242_BAND_MAP: dict[str, tuple[str, str]] = {
     'G': ('gaiaGMag', 'gaiaGMagErr'),
@@ -101,6 +136,21 @@ def _parse_votable_response(content: bytes) -> Table:
     return tables[0].to_table(use_names_over_ids=True)
 
 
+def _query_tap_votable(url: str, query: str) -> Table:
+    """Execute a synchronous ADQL query and parse the VOTable response."""
+    response = _get_with_retry(
+        url,
+        params={
+            'REQUEST': 'doQuery',
+            'LANG': 'ADQL',
+            'FORMAT': 'votable',
+            'MAXREC': _DEFAULT_MAXREC,
+            'QUERY': query,
+        },
+    )
+    return _parse_votable_response(response.content)
+
+
 def _rename_columns(table: Table, mapping: _t.Mapping[str, str]) -> None:
     """Rename matching source columns in place."""
     for src, dst in mapping.items():
@@ -117,7 +167,8 @@ def _sort_by_separation(
     """Sort query rows by angular separation from ``center`` and set ``_r``."""
     if len(table) == 0:
         return table
-    coords = SkyCoord(table[ra_col], table[dec_col], unit=_u.deg)
+    ra_unit = getattr(table[ra_col], 'unit', None) or _u.deg
+    coords = SkyCoord(table[ra_col], table[dec_col], unit=ra_unit)
     sep_arcmin = coords.separation(center).to(_u.arcmin)
     order = np.argsort(sep_arcmin.value)
     sorted_table = table[order]
@@ -145,7 +196,7 @@ def _query_gsc242_stsci(
 ) -> Table:
     """Query GSC 2.4.2 via STScI GSSS IVOA ConeSearch."""
     response = _get_with_retry(
-        'https://gsss.stsci.edu/webservices/vo/ConeSearch.aspx',
+        _GSC242_SCS_URL,
         params={
             'CAT': 'GSC242',
             'RA': f'{center.ra.deg:.8f}',
@@ -195,17 +246,7 @@ def _query_skymapper_tap(
         f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
         f'{radius.deg:.8f}))'
     )
-    response = _get_with_retry(
-        'https://api.skymapper.nci.org.au/public/tap/sync',
-        params={
-            'REQUEST': 'doQuery',
-            'LANG': 'ADQL',
-            'FORMAT': 'votable',
-            'MAXREC': _DEFAULT_MAXREC,
-            'QUERY': query,
-        },
-    )
-    table = _parse_votable_response(response.content)
+    table = _query_tap_votable(_SKYMAPPER_TAP_URL, query)
     if len(table) == 0:
         return table
 
@@ -239,7 +280,7 @@ def _query_ps1_mast(
     page = 1
     while True:
         response = _get_with_retry(
-            'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr1/mean.csv',
+            _MAST_PS1_URL,
             params={
                 'ra': f'{center.ra.deg:.8f}',
                 'dec': f'{center.dec.deg:.8f}',
@@ -306,17 +347,7 @@ def _query_gaia_syntphot_esa(
         f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
         f'{radius.deg:.8f}))'
     )
-    response = _get_with_retry(
-        'https://gea.esac.esa.int/tap-server/tap/sync',
-        params={
-            'REQUEST': 'doQuery',
-            'LANG': 'ADQL',
-            'FORMAT': 'votable',
-            'MAXREC': _DEFAULT_MAXREC,
-            'QUERY': query,
-        },
-    )
-    table = _parse_votable_response(response.content)
+    table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
         return table
 
@@ -333,14 +364,367 @@ def _query_gaia_syntphot_esa(
     return _sort_by_separation(table, center, 'RA_ICRS', 'DE_ICRS')
 
 
+def query_gaiadr3_esa(
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None=None,
+    max_g_mag: float | None=None,
+) -> Table:
+    """Query Gaia DR3 via the ESA Gaia Archive TAP service."""
+    cols = [
+        'source_id', 'designation', 'ra', 'dec', 'pmra', 'pmdec',
+        'parallax', 'parallax_error', 'radial_velocity', 'radial_velocity_error',
+        'phot_variable_flag', 'non_single_star', 'in_galaxy_candidates',
+        'in_qso_candidates', 'duplicated_source',
+    ]
+    bands = list(filters or ())
+    for band in bands:
+        b = band.lower()
+        cols.extend([f'phot_{b}_mean_mag', f'phot_{b}_mean_flux_over_error'])
+
+    where = (
+        f"1=CONTAINS(POINT('ICRS', ra, dec), "
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
+        f'{radius.deg:.8f}))'
+    )
+    if max_g_mag is not None:
+        where += f' AND phot_g_mean_mag < {float(max_g_mag)}'
+
+    table = _query_tap_votable(
+        _ESA_GAIA_TAP_URL,
+        f'SELECT {", ".join(cols)} FROM gaiadr3.gaia_source WHERE {where}',
+    )
+    if len(table) == 0:
+        return table
+
+    mapping = {
+        'source_id': 'Source',
+        'designation': 'DR3Name',
+        'ra': 'RA_ICRS',
+        'dec': 'DE_ICRS',
+        'pmra': 'pmRA',
+        'pmdec': 'pmDE',
+        'parallax': 'Plx',
+        'parallax_error': 'e_Plx',
+        'radial_velocity': 'RV',
+        'radial_velocity_error': 'e_RV',
+        'phot_variable_flag': 'VarFlag',
+        'non_single_star': 'NSS',
+        'in_galaxy_candidates': 'Gal',
+        'in_qso_candidates': 'QSO',
+        'duplicated_source': 'Dup',
+    }
+    for band in bands:
+        b = band.lower()
+        mapping[f'phot_{b}_mean_mag'] = f'{band}mag'
+    _rename_columns(table, mapping)
+
+    mag_coeff = 2.5 / np.log(10.0)
+    for band in bands:
+        snr_col = f'phot_{band.lower()}_mean_flux_over_error'
+        if snr_col in table.colnames:
+            snr = _masked_to_float(table[snr_col])
+            err = np.full(len(table), np.nan, dtype=float)
+            valid = snr > 0
+            err[valid] = mag_coeff / snr[valid]
+            table[f'e_{band}mag'] = err * _u.mag
+            table.remove_column(snr_col)
+
+    return _sort_by_separation(table, center, 'RA_ICRS', 'DE_ICRS')
+
+
+def _query_apass9_esa(
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None,
+) -> Table:
+    """Query APASS DR9 via the ESA Gaia Archive TAP (``external.apassdr9``)."""
+    cols = ['raj2000', 'dej2000']
+    mapping = {'raj2000': 'RAJ2000', 'dej2000': 'DEJ2000'}
+    for band in filters or ():
+        if band in _APASS9_BAND_MAP:
+            mag_src, err_src, mag_dst, err_dst = _APASS9_BAND_MAP[band]
+            cols.extend([mag_src, err_src])
+            mapping[mag_src] = mag_dst
+            mapping[err_src] = err_dst
+
+    query = (
+        f'SELECT {", ".join(cols)} FROM external.apassdr9 '
+        f"WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
+        f'{radius.deg:.8f}))'
+    )
+    table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
+    if len(table) == 0:
+        return table
+    _rename_columns(table, mapping)
+    return _sort_by_separation(table, center, 'RAJ2000', 'DEJ2000')
+
+
+def _query_tycho2_esa(
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None,
+) -> Table:
+    """Query Tycho-2 via the ESA Gaia Archive TAP (``public.tycho2``)."""
+    cols = ['tyc1', 'tyc2', 'tyc3', 'ra', 'dec',
+            'ra_mdeg', 'de_mdeg', 'pm_ra', 'pm_de']
+    mapping = {
+        'ra_mdeg': 'RAmdeg',
+        'de_mdeg': 'DEmdeg',
+        'pm_ra': 'pmRA',
+        'pm_de': 'pmDE',
+    }
+    for band in filters or ():
+        if band in ('BT', 'VT'):
+            b = band.lower()
+            cols.extend([f'{b}_mag', f'e_{b}_mag'])
+            mapping[f'{b}_mag'] = f'{band}mag'
+            mapping[f'e_{b}_mag'] = f'e_{band}mag'
+
+    query = (
+        f'SELECT {", ".join(cols)} FROM public.tycho2 '
+        f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
+        f'{radius.deg:.8f}))'
+    )
+    table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
+    if len(table) == 0:
+        return table
+
+    for mean_col, fallback_col in (('ra_mdeg', 'ra'), ('de_mdeg', 'dec')):
+        vals = _masked_to_float(table[mean_col])
+        missing = ~np.isfinite(vals)
+        if np.any(missing):
+            vals[missing] = _masked_to_float(table[fallback_col])[missing]
+        table[mean_col] = vals * _u.deg
+    table.remove_columns(['ra', 'dec'])
+
+    for idx_col in ('tyc1', 'tyc2', 'tyc3'):
+        table[idx_col.upper()] = _masked_to_int(table[idx_col], dtype=np.int32)
+        table.remove_column(idx_col)
+
+    _rename_columns(table, mapping)
+    return _sort_by_separation(table, center, 'RAmdeg', 'DEmdeg')
+
+
+def _query_hip_esa(
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None,
+) -> Table:
+    """Query Hipparcos New Reduction via the ESA Gaia Archive TAP."""
+    cols = ['hip', 'ra_rad', 'de_rad', 'pm_ra', 'pm_de',
+            'plx', 'e_plx', 'sn', 'f2']
+    mapping = {
+        'hip': 'HIP',
+        'ra_rad': 'RArad',
+        'de_rad': 'DErad',
+        'pm_ra': 'pmRA',
+        'pm_de': 'pmDE',
+        'plx': 'Plx',
+        'e_plx': 'e_Plx',
+        'sn': 'Sn',
+        'f2': 'F2',
+    }
+    if filters and 'Hp' in filters:
+        cols.extend(['hp_mag', 'e_hp_mag'])
+        mapping['hp_mag'] = 'Hpmag'
+        mapping['e_hp_mag'] = 'e_Hpmag'
+
+    query = (
+        f'SELECT {", ".join(cols)} FROM public.hipparcos_newreduction '
+        f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
+        f'{radius.deg:.8f}))'
+    )
+    table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
+    if len(table) == 0:
+        return table
+    _rename_columns(table, mapping)
+    return _sort_by_separation(table, center, 'RArad', 'DErad')
+
+
+def _query_twomass_irsa(
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None,
+) -> Table:
+    """Query the 2MASS Point Source Catalog via NASA/IPAC IRSA SCS."""
+    response = _get_with_retry(
+        _IRSA_SCS_URL,
+        params={
+            'table': 'fp_psc',
+            'RA': f'{center.ra.deg:.8f}',
+            'DEC': f'{center.dec.deg:.8f}',
+            'SR': f'{radius.deg:.8f}',
+            'VERB': 3,
+        },
+    )
+    table = _parse_votable_response(response.content)
+    if len(table) == 0:
+        return table
+
+    mapping = {
+        'designation': '_2MASS',
+        'ra': 'RAJ2000',
+        'dec': 'DEJ2000',
+        'jdate': 'JD',
+    }
+    for band in filters or ():
+        b = band.lower()
+        if b in ('j', 'h', 'k'):
+            mapping[f'{b}_m'] = f'{band}mag'
+            mapping[f'{b}_msigcom'] = f'e_{band}mag'
+
+    _rename_columns(table, mapping)
+    keep = ['_2MASS', 'RAJ2000', 'DEJ2000', 'JD']
+    for band in filters or ():
+        keep.extend([f'{band}mag', f'e_{band}mag'])
+    table = table[[c for c in keep if c in table.colnames]]
+    return _sort_by_separation(table, center, 'RAJ2000', 'DEJ2000')
+
+
+def _query_wise_irsa_table(
+    table_name: str,
+    id_col: str,
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None,
+    *,
+    include_pm: bool=False,
+) -> Table:
+    """Query WISE or AllWISE tables via NASA/IPAC IRSA TAP."""
+    cols = ['designation', 'ra', 'dec']
+    mapping = {'designation': id_col, 'ra': 'RAJ2000', 'dec': 'DEJ2000'}
+    if include_pm:
+        cols.extend(['pmra', 'pmdec'])
+        mapping['pmra'] = 'pmRA'
+        mapping['pmdec'] = 'pmDE'
+    for band in filters or ():
+        if band in _WISE_BAND_MAP:
+            mag_src, err_src = _WISE_BAND_MAP[band]
+            cols.extend([mag_src, err_src])
+            mapping[mag_src] = f'{band}mag'
+            mapping[err_src] = f'e_{band}mag'
+
+    query = (
+        f'SELECT {", ".join(cols)} FROM {table_name} '
+        f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
+        f'{radius.deg:.8f}))'
+    )
+    table = _query_tap_votable(_IRSA_TAP_URL, query)
+    if len(table) == 0:
+        return table
+    _rename_columns(table, mapping)
+    return _sort_by_separation(table, center, 'RAJ2000', 'DEJ2000')
+
+
+def _query_wise_irsa(
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None,
+) -> Table:
+    """Query WISE All-Sky via NASA/IPAC IRSA TAP."""
+    return _query_wise_irsa_table(
+        'allsky_4band_p3as_psd', 'WISE', center, radius, filters
+    )
+
+
+def _query_allwise_irsa(
+    center: SkyCoord,
+    radius: Angle,
+    filters: _t.Sequence[str] | None,
+) -> Table:
+    """Query AllWISE via NASA/IPAC IRSA TAP."""
+    return _query_wise_irsa_table(
+        'allwise_p3as_psd', 'AllWISE', center, radius, filters, include_pm=True
+    )
+
+
 _BackendFn = _t.Callable[[SkyCoord, Angle, _t.Sequence[str] | None], Table]
 
 _ALTERNATIVE_BACKENDS: dict[str, tuple[str, _BackendFn]] = {
+    'gaiadr3': ('ESA Gaia Archive TAP', query_gaiadr3_esa),
     'gsc242': ('STScI GSSS GSC 2.4.2 ConeSearch', _query_gsc242_stsci),
     'skymapper': ('ANU SkyMapper DR4 TAP', _query_skymapper_tap),
     'ps1': ('STScI MAST Pan-STARRS DR1 API', _query_ps1_mast),
     'gaia_syntphot': ('ESA Gaia Archive TAP', _query_gaia_syntphot_esa),
+    'apass9': ('ESA Gaia Archive TAP (APASS DR9)', _query_apass9_esa),
+    'tycho2': ('ESA Gaia Archive TAP (Tycho-2)', _query_tycho2_esa),
+    'hip': ('ESA Gaia Archive TAP (Hipparcos-2)', _query_hip_esa),
+    'twomass': ('NASA/IPAC IRSA 2MASS SCS', _query_twomass_irsa),
+    'wise': ('NASA/IPAC IRSA WISE TAP', _query_wise_irsa),
+    'allwise': ('NASA/IPAC IRSA AllWISE TAP', _query_allwise_irsa),
 }
+
+_VIZIER_FALLBACK_ERRORS = (
+    TimeoutError,
+    AstroqueryTimeoutError,
+    requests.exceptions.RequestException,
+    TableParseError,
+    RemoteServiceError,
+)
+
+
+def validate_backend(
+    backend: str,
+    catalog_name: str,
+) -> _t.Literal['auto', 'vizier', 'alternative']:
+    """Validate backend mode selection for a catalog adapter."""
+    if backend not in ('auto', 'vizier', 'alternative'):
+        raise ValueError(
+            f'Unknown backend {backend!r}. '
+            'Expected "auto", "vizier", or "alternative".'
+        )
+    if backend == 'alternative' and not has_alternative_backend(catalog_name):
+        raise ValueError(
+            f'No alternative backend available for catalog {catalog_name!r}.'
+        )
+    return _t.cast(_t.Literal['auto', 'vizier', 'alternative'], backend)
+
+
+def query_with_vizier_fallback(
+    catalog_name: str,
+    backend: str,
+    vizier_client: _t.Any,
+    center: SkyCoord,
+    radius: Angle,
+    alternative_fn: _t.Callable[[], Table],
+    *,
+    empty_error: str='An error occured during online query.',
+) -> Table:
+    """Query VizieR first and optionally fall back to the alternative backend."""
+    if backend == 'alternative':
+        return alternative_fn()
+
+    can_fallback = backend == 'auto' and has_alternative_backend(catalog_name)
+    try:
+        q = _vizier_query_region(vizier_client, center, radius)
+    except _VIZIER_FALLBACK_ERRORS as exc:
+        if not can_fallback:
+            raise
+        logger.warning(
+            'VizieR query failed for %r (%s); falling back to %s.',
+            catalog_name,
+            exc,
+            alternative_backend_name(catalog_name),
+        )
+        return alternative_fn()
+
+    if q is not None and len(q) > 0:
+        return q[0]
+
+    if can_fallback:
+        logger.warning(
+            'VizieR returned no rows for %r; falling back to %s.',
+            catalog_name,
+            alternative_backend_name(catalog_name),
+        )
+        return alternative_fn()
+
+    raise RuntimeError(empty_error)
 
 
 def has_alternative_backend(catalog_name: str) -> bool:

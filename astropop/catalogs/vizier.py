@@ -16,18 +16,20 @@ from pathlib import Path
 import numpy as np
 import yaml
 from astropy.coordinates import Angle, SkyCoord
-from astroquery.exceptions import RemoteServiceError, TableParseError, TimeoutError as AstroqueryTimeoutError
 from astroquery.vizier import Vizier
 from astropy.time import Time
-import requests
 
-from ._archive_backends import (alternative_backend_name,
-                                has_alternative_backend,
-                                query_alternative_backend)
+from ._archive_backends import (
+    query_alternative_backend,
+    query_with_vizier_fallback,
+    validate_backend,
+)
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import _column_quantity, _create_astroquery_client, \
-                           _masked_to_float, _vizier_query_region
-from ..logger import logger
+from ._online_tools import (
+    _column_quantity,
+    _create_astroquery_client,
+    _masked_to_float,
+)
 from ..py_utils import string_fix
 from ..math import qfloat
 
@@ -83,7 +85,8 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
     backend
         Query backend selector: ``'auto'`` (default), ``'vizier'``, or
         ``'alternative'``. With ``'auto'``, catalogs that have an official
-        non-VizieR archive backend (``gsc242``, ``skymapper``, ``ps1``, and
+        non-VizieR archive backend (``apass9``, ``tycho2``, ``hip``, ``twomass``,
+        ``wise``, ``allwise``, ``gsc242``, ``skymapper``, ``ps1``, and
         ``gaia_syntphot``) automatically fall back to that archive if VizieR
         fails or returns an empty result. ``'vizier'`` forces VizieR only, and
         ``'alternative'`` queries the archive backend directly.
@@ -114,16 +117,7 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
     ) -> None:
         """Load the YAML schema, configure VizieR and query the requested field."""
         self.name = path.splitext(path.basename(config_file))[0]
-        if backend not in ('auto', 'vizier', 'alternative'):
-            raise ValueError(
-                f'Unknown backend {backend!r}. '
-                'Expected "auto", "vizier", or "alternative".'
-            )
-        if backend == 'alternative' and not has_alternative_backend(self.name):
-            raise ValueError(
-                f'No alternative backend available for catalog {self.name!r}.'
-            )
-        self._backend = backend
+        self._backend = validate_backend(backend, self.name)
         with open(config_file, 'r', encoding='utf-8') as f:
             self._conf = yaml.safe_load(f)
         self._table = self._conf['table']
@@ -284,50 +278,16 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
 
     def _query_backend_table(self) -> _Table:
         """Fetch raw query rows from VizieR and/or the alternative backend."""
-        if self._backend == 'alternative':
-            return query_alternative_backend(
+        return query_with_vizier_fallback(
+            self.name,
+            self._backend,
+            self._v,
+            self._center,
+            self._radius,
+            lambda: query_alternative_backend(
                 self.name, self._center, self._radius, self.filters
-            )
-
-        fallback_errors = (
-            TimeoutError,
-            AstroqueryTimeoutError,
-            requests.exceptions.RequestException,
-            TableParseError,
-            RemoteServiceError,
+            ),
         )
-        can_fallback = (
-            self._backend == 'auto' and has_alternative_backend(self.name)
-        )
-        try:
-            q = _vizier_query_region(self._v, self._center, self._radius)
-        except fallback_errors as exc:
-            if not can_fallback:
-                raise
-            logger.warning(
-                'VizieR query failed for %r (%s); falling back to %s.',
-                self.name,
-                exc,
-                alternative_backend_name(self.name),
-            )
-            return query_alternative_backend(
-                self.name, self._center, self._radius, self.filters
-            )
-
-        if q is not None and len(q) > 0:
-            return q[0]
-
-        if can_fallback:
-            logger.warning(
-                'VizieR returned no rows for %r; falling back to %s.',
-                self.name,
-                alternative_backend_name(self.name),
-            )
-            return query_alternative_backend(
-                self.name, self._center, self._radius, self.filters
-            )
-
-        raise RuntimeError('An error occured during online query.')
 
     def _do_query(self) -> None:
         """Query VizieR (or alternative archive) and populate the catalog.

@@ -2281,6 +2281,9 @@ class Test_GaiaDR3Unit:
 
         monkeypatch.setattr(gaia_mod, 'Vizier', EmptyVizier())
         with pytest.raises(RuntimeError, match='No online catalog result found.'):
+            GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg', backend='vizier')
+        monkeypatch.setattr(gaia_mod, 'query_gaiadr3_esa', lambda *a, **kw: Table())
+        with pytest.raises(RuntimeError, match='No online catalog result found.'):
             GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg')
 
     def test_gaia_find_mirror_forwarding(self, monkeypatch):
@@ -3096,6 +3099,7 @@ class Test_AlternativeBackends:
 
     def test_vizier_backend_selection_and_auto_fallback(self, monkeypatch, caplog):
         from astroquery.utils import TableList
+        from astropop.catalogs import _archive_backends as ab
 
         with pytest.raises(ValueError, match='Unknown backend'):
             vizier.ps1((101.287, -16.716), '1 arcmin', backend='bad')
@@ -3121,7 +3125,7 @@ class Test_AlternativeBackends:
 
         # 1. VizieR raises transient error -> auto falls back cleanly
         monkeypatch.setattr(
-            vizier, '_vizier_query_region',
+            ab, '_vizier_query_region',
             lambda *a, **kw: (_ for _ in ()).throw(TimeoutError('vizier down')),
         )
         with caplog.at_level('WARNING', logger='astropop'):
@@ -3139,7 +3143,7 @@ class Test_AlternativeBackends:
             vizier.ucac4((20.0, -2.0), '1 arcmin', band=['V'], backend='auto')
 
         # 4. VizieR returns empty TableList -> auto falls back; vizier raises RuntimeError
-        monkeypatch.setattr(vizier, '_vizier_query_region', lambda *a, **kw: TableList([]))
+        monkeypatch.setattr(ab, '_vizier_query_region', lambda *a, **kw: TableList([]))
         caplog.clear()
         with caplog.at_level('WARNING', logger='astropop'):
             cat_empty = vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'])
@@ -3149,3 +3153,202 @@ class Test_AlternativeBackends:
         with pytest.raises(RuntimeError, match='An error occured during online query.'):
             vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'],
                        backend='vizier')
+
+    def test_gaia_dr3_esa_and_backend_fallback(self, monkeypatch, caplog):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+        from astropop.catalogs import gaia
+
+        captured_queries = []
+        xml = self._make_votable_bytes(
+            [
+                'source_id', 'designation', 'ra', 'dec', 'pmra', 'pmdec',
+                'parallax', 'parallax_error', 'radial_velocity',
+                'radial_velocity_error', 'phot_variable_flag',
+                'non_single_star', 'in_galaxy_candidates',
+                'in_qso_candidates', 'duplicated_source',
+                'phot_g_mean_mag', 'phot_g_mean_flux_over_error',
+            ],
+            [
+                'long', 'char', 'double', 'double', 'double', 'double',
+                'double', 'float', 'float', 'float', 'char',
+                'short', 'boolean', 'boolean', 'boolean', 'float', 'float',
+            ],
+            [
+                '', '', 'deg', 'deg', 'mas / yr', 'mas / yr',
+                'mas', 'mas', 'km / s', 'km / s', '',
+                '', '', '', '', 'mag', '',
+            ],
+            [
+                [10, 'Gaia DR3 10', 2.75, -54.30, 1.0, 2.0, 0.5, 0.05,
+                 12.0, 1.0, 'CONSTANT', 0, False, False, False, 14.0, -1.0],
+                [20, 'Gaia DR3 20', 2.7167, -54.2906, 3.0, -4.0, 1.2, 0.04,
+                 -5.0, 0.5, 'VARIABLE', 1, False, True, False, 11.5, 100.0],
+            ],
+        )
+        empty_xml = self._make_votable_bytes([], [], [], [])
+        responses = [xml, empty_xml, xml]
+
+        def fake_get(url, params):
+            captured_queries.append(params['QUERY'])
+            return SimpleNamespace(content=responses.pop(0))
+
+        monkeypatch.setattr(ab, '_get_with_retry', fake_get)
+        cat = gaia.gaiadr3((2.7167, -54.2906), '1 arcmin', band=['G'],
+                           max_g_mag=15.0, backend='alternative')
+        assert_in('phot_g_mean_mag < 15.0', captured_queries[0])
+        assert_equal(list(cat.source_id()), [20, 10])
+        assert_almost_equal(cat.mag_list('G')[0][1], (2.5 / np.log(10.0)) / 100.0,
+                            decimal=5)
+        assert_true(np.isnan(cat.magnitude('G').std_dev[1]))
+
+        with pytest.raises(RuntimeError, match='No online catalog result found.'):
+            gaia.gaiadr3((2.7167, -54.2906), '1 arcmin', band=['G'],
+                         backend='alternative')
+
+        class DummyVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+        monkeypatch.setattr(gaia, 'Vizier', DummyVizier)
+        monkeypatch.setattr(
+            ab, '_vizier_query_region',
+            lambda *a, **kw: (_ for _ in ()).throw(TimeoutError('vizier timeout')),
+        )
+        with caplog.at_level('WARNING', logger='astropop'):
+            cat_fb = gaia.gaiadr3((2.7167, -54.2906), '1 arcmin', band=['G'])
+        assert_equal(list(cat_fb.source_id()), [20, 10])
+        assert_in('falling back', caplog.text)
+
+        with pytest.raises(TimeoutError, match='vizier timeout'):
+            gaia.gaiadr3((2.7167, -54.2906), '1 arcmin', band=['G'],
+                         backend='vizier')
+
+    def test_query_apass9_tycho2_hip_esa_mocked(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        apass_xml = self._make_votable_bytes(
+            ['raj2000', 'dej2000', 'vmag', 'e_vmag', 'g_mag', 'e_g_mag'],
+            ['double', 'double', 'float', 'float', 'float', 'float'],
+            ['deg', 'deg', 'mag', 'mag', 'mag', 'mag'],
+            [
+                [2.75, -54.31, 13.0, 0.03, 13.5, 0.04],
+                [2.7167, -54.2906, 11.2, 0.02, 11.6, 0.02],
+            ],
+        )
+        tyc_xml = self._make_votable_bytes(
+            ['tyc1', 'tyc2', 'tyc3', 'ra', 'dec', 'ra_mdeg', 'de_mdeg',
+             'pm_ra', 'pm_de', 'bt_mag', 'e_bt_mag', 'vt_mag', 'e_vt_mag'],
+            ['char', 'char', 'char', 'double', 'double', 'double', 'double',
+             'float', 'float', 'float', 'float', 'float', 'float'],
+            ['', '', '', 'deg', 'deg', 'deg', 'deg',
+             'mas / yr', 'mas / yr', 'mag', 'mag', 'mag', 'mag'],
+            [
+                ['8463', '2', '1', 2.75, -54.31, np.nan, np.nan,
+                 1.0, -2.0, 10.5, 0.03, 10.1, 0.02],
+                ['8463', '1', '1', 2.7167, -54.2906, 2.7168, -54.2906,
+                 5.0, -3.0, 9.5, 0.02, 9.1, 0.01],
+            ],
+        )
+        hip_xml = self._make_votable_bytes(
+            ['hip', 'ra_rad', 'de_rad', 'pm_ra', 'pm_de',
+             'plx', 'e_plx', 'sn', 'f2', 'hp_mag', 'e_hp_mag'],
+            ['int', 'double', 'double', 'double', 'double',
+             'double', 'double', 'int', 'double', 'float', 'float'],
+            ['', 'rad', 'rad', 'mas / yr', 'mas / yr',
+             'mas', 'mas', '', '', 'mag', 'mag'],
+            [
+                [999, np.deg2rad(101.5), np.deg2rad(-16.8), 1.0, 2.0,
+                 5.0, 0.5, 0, 0.1, 6.0, 0.01],
+                [32349, np.deg2rad(101.287), np.deg2rad(-16.716), -546.0, -1223.0,
+                 379.2, 1.5, 5, 0.0, -1.09, 0.01],
+            ],
+        )
+        empty_xml = self._make_votable_bytes([], [], [], [])
+        responses = [apass_xml, empty_xml, tyc_xml, empty_xml, hip_xml, empty_xml]
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: SimpleNamespace(content=responses.pop(0)),
+        )
+
+        ap = vizier.apass9((2.7167, -54.2906), '1 arcmin',
+                           band=['V', 'g_'], backend='alternative')
+        assert_almost_equal(ap.magnitude('V').nominal[0], 11.2, decimal=3)
+        assert_almost_equal(ap.magnitude('g_').nominal[0], 11.6, decimal=3)
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.apass9((2.7167, -54.2906), '1 arcmin', band=['V'], backend='alternative')
+
+        tyc = vizier.tycho2((2.7167, -54.2906), '1 arcmin',
+                            band=['BT', 'VT'], backend='alternative')
+        assert_equal(list(tyc.sources_id()), ['TYC 8463-1-1', 'TYC 8463-2-1'])
+        assert_almost_equal(tyc.skycoord().ra.deg[1], 2.75, decimal=4)
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.tycho2((2.7167, -54.2906), '1 arcmin', band=['VT'], backend='alternative')
+
+        hp = vizier.hip((101.287, -16.716), '1 deg',
+                        band=['Hp'], backend='alternative')
+        assert_equal(list(hp.sources_id()), ['HIP 32349', 'HIP 999'])
+        assert_almost_equal(hp.magnitude('Hp').nominal[0], -1.09, decimal=2)
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.hip((101.287, -16.716), '1 deg', band=['Hp'], backend='alternative')
+
+    def test_query_twomass_wise_allwise_irsa_mocked(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        twomass_xml = self._make_votable_bytes(
+            ['designation', 'ra', 'dec', 'j_m', 'j_msigcom',
+             'h_m', 'h_msigcom', 'k_m', 'k_msigcom', 'jdate'],
+            ['char', 'double', 'double', 'float', 'float',
+             'float', 'float', 'float', 'float', 'double'],
+            ['', 'deg', 'deg', 'mag', 'mag',
+             'mag', 'mag', 'mag', 'mag', 'd'],
+            [
+                ['001055-541800', 2.75, -54.30, 12.0, 0.03,
+                 11.5, 0.03, 11.2, 0.04, 2451500.5],
+                ['001052-541726', 2.7167, -54.2906, 10.1, 0.02,
+                 9.8, 0.02, 9.6, 0.02, 2451500.5],
+            ],
+        )
+        wise_xml = self._make_votable_bytes(
+            ['designation', 'ra', 'dec', 'w1mpro', 'w1sigmpro',
+             'j_m_2mass', 'j_msig_2mass'],
+            ['char', 'double', 'double', 'float', 'float', 'float', 'float'],
+            ['', 'deg', 'deg', 'mag', 'mag', 'mag', 'mag'],
+            [['J001052.00-541726.3', 2.7167, -54.2906, 9.5, 0.02, 10.1, 0.02]],
+        )
+        allwise_xml = self._make_votable_bytes(
+            ['designation', 'ra', 'dec', 'pmra', 'pmdec',
+             'w1mpro', 'w1sigmpro'],
+            ['char', 'double', 'double', 'int', 'int', 'float', 'float'],
+            ['', 'deg', 'deg', 'mas / yr', 'mas / yr', 'mag', 'mag'],
+            [['J001052.00-541726.3', 2.7167, -54.2906, 10, -20, 9.48, 0.02]],
+        )
+        empty_xml = self._make_votable_bytes([], [], [], [])
+        responses = [twomass_xml, empty_xml, wise_xml, empty_xml, allwise_xml, empty_xml]
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: SimpleNamespace(content=responses.pop(0)),
+        )
+
+        tm = vizier.twomass((2.7167, -54.2906), '1 arcmin',
+                            band=['J', 'H', 'K'], backend='alternative')
+        assert_equal(tm.sources_id()[0], '2MASS 001052-541726')
+        assert_almost_equal(tm.magnitude('K').nominal[0], 9.6, decimal=2)
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.twomass((2.7167, -54.2906), '1 arcmin', band=['J'], backend='alternative')
+
+        wi = vizier.wise((2.7167, -54.2906), '1 arcmin',
+                         band=['W1', 'J'], backend='alternative')
+        assert_equal(wi.sources_id(), ['WISE J001052.00-541726.3'])
+        assert_almost_equal(wi.magnitude('W1').nominal[0], 9.5, decimal=2)
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.wise((2.7167, -54.2906), '1 arcmin', band=['W1'], backend='alternative')
+
+        aw = vizier.allwise((2.7167, -54.2906), '1 arcmin',
+                            band=['W1'], backend='alternative')
+        assert_equal(aw.sources_id(), ['AllWISE J001052.00-541726.3'])
+        assert_almost_equal(aw.skycoord().pm_ra_cosdec.value[0], 10.0, decimal=1)
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.allwise((2.7167, -54.2906), '1 arcmin', band=['W1'], backend='alternative')

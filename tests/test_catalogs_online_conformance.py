@@ -36,7 +36,6 @@ except ImportError:
     Urllib3HTTPError = ()
 
 from astropop.catalogs import vizier
-from astropop.catalogs._online_tools import _vizier_query_region
 from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
 from astropop.catalogs.simbad import SimbadSourcesCatalog
 
@@ -170,14 +169,12 @@ class Test_GaiaDR3Conformance(_SchemaChecks):
     @pytest.mark.gaia_query
     def test_schema(self, monkeypatch):
         monkeypatch.setattr(GaiaDR3SourcesCatalog, '_do_query', lambda self: None)
-        with self._skip_on_connection_error('Gaia DR3 (VizieR)'):
+        with self._skip_on_connection_error('Gaia DR3'):
             cat = GaiaDR3SourcesCatalog((2.716748, -54.290647), '30 arcsec', band='all')
             cat._v.ROW_LIMIT = 5
             cat._v.TIMEOUT = 15
-            q = _vizier_query_region(cat._v, cat.center, cat.radius)
-            assert q is not None and len(q), 'Empty server response'
-            table = q[0]
-            assert 0 < len(table) <= 5
+            table = cat._query_backend_table()
+        assert len(table) > 0, 'Empty server response'
 
         for key in GaiaDR3SourcesCatalog._columns:
             assert key.lstrip('+') in table.colnames
@@ -362,3 +359,151 @@ class Test_AlternativeBackendsConformance(_SchemaChecks):
         self.column(table, 'c_star', 'f')
         self.column(table, 'v_jkc_mag', 'f', u.mag)
         self.column(table, 'y_ps1_mag', 'f', u.mag)
+
+    @pytest.mark.gaia_query
+    def test_gaia_dr3_esa_schema(self):
+        query = (
+            'SELECT TOP 5 source_id, designation, ra, dec, pmra, pmdec, '
+            'parallax, parallax_error, radial_velocity, radial_velocity_error, '
+            'phot_variable_flag, non_single_star, in_galaxy_candidates, '
+            'in_qso_candidates, duplicated_source, '
+            'phot_g_mean_mag, phot_g_mean_flux_over_error '
+            'FROM gaiadr3.gaia_source '
+            "WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+            "CIRCLE('ICRS', 2.716748, -54.290647, 0.01))"
+        )
+        with self._skip_on_connection_error('ESA Gaia TAP (DR3)'):
+            r = requests.get(
+                'https://gea.esac.esa.int/tap-server/tap/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'source_id', 'iu')
+        self.column(table, 'designation', 'USO')
+        self.column(table, 'ra', 'f', u.deg)
+        self.column(table, 'dec', 'f', u.deg)
+        self.column(table, 'phot_g_mean_mag', 'f', u.mag)
+        self.column(table, 'phot_g_mean_flux_over_error', 'f')
+
+    def test_apass9_esa_schema(self):
+        query = (
+            'SELECT TOP 5 raj2000, dej2000, bmag, e_bmag, vmag, e_vmag, '
+            'g_mag, e_g_mag FROM external.apassdr9 '
+            "WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
+            "CIRCLE('ICRS', 2.716748, -54.290647, 0.05))"
+        )
+        with self._skip_on_connection_error('ESA Gaia TAP (APASS9)'):
+            r = requests.get(
+                'https://gea.esac.esa.int/tap-server/tap/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'raj2000', 'f', u.deg)
+        self.column(table, 'dej2000', 'f', u.deg)
+        self.column(table, 'vmag', 'f', u.mag)
+        self.column(table, 'e_vmag', 'f', u.mag)
+
+    def test_tycho2_esa_schema(self):
+        query = (
+            'SELECT TOP 5 tyc1, tyc2, tyc3, ra_mdeg, de_mdeg, '
+            'pm_ra, pm_de, bt_mag, e_bt_mag, vt_mag, e_vt_mag '
+            'FROM public.tycho2 '
+            "WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+            "CIRCLE('ICRS', 2.716748, -54.290647, 0.2))"
+        )
+        with self._skip_on_connection_error('ESA Gaia TAP (Tycho-2)'):
+            r = requests.get(
+                'https://gea.esac.esa.int/tap-server/tap/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'tyc1', 'USOi')
+        self.column(table, 'ra_mdeg', 'f', u.deg)
+        self.column(table, 'pm_ra', 'f', u.mas / u.yr)
+        self.column(table, 'vt_mag', 'f', u.mag)
+
+    def test_hip_esa_schema(self):
+        query = (
+            'SELECT TOP 5 hip, ra_rad, de_rad, pm_ra, pm_de, '
+            'plx, e_plx, hp_mag, e_hp_mag '
+            'FROM public.hipparcos_newreduction '
+            "WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+            "CIRCLE('ICRS', 101.28715, -16.7161158, 1.0))"
+        )
+        with self._skip_on_connection_error('ESA Gaia TAP (Hipparcos-2)'):
+            r = requests.get(
+                'https://gea.esac.esa.int/tap-server/tap/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'hip', 'iu')
+        self.column(table, 'ra_rad', 'f', u.rad)
+        self.column(table, 'de_rad', 'f', u.rad)
+        self.column(table, 'hp_mag', 'f', u.mag)
+
+    def test_twomass_irsa_schema(self):
+        with self._skip_on_connection_error('IRSA 2MASS'):
+            r = requests.get(
+                'https://irsa.ipac.caltech.edu/SCS',
+                params={'table': 'fp_psc', 'RA': 2.716748,
+                        'DEC': -54.290647, 'SR': 0.02, 'VERB': 3},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'designation', 'USO')
+        self.column(table, 'ra', 'f', u.deg)
+        self.column(table, 'dec', 'f', u.deg)
+        self.column(table, 'j_m', 'f', u.mag)
+        self.column(table, 'jdate', 'f', u.d)
+
+    def test_allwise_and_wise_irsa_schema(self):
+        query = (
+            'SELECT TOP 5 designation, ra, dec, pmra, pmdec, '
+            'w1mpro, w1sigmpro FROM allwise_p3as_psd '
+            "WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+            "CIRCLE('ICRS', 2.716748, -54.290647, 0.02))"
+        )
+        with self._skip_on_connection_error('IRSA AllWISE TAP'):
+            r = requests.get(
+                'https://irsa.ipac.caltech.edu/TAP/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'designation', 'USO')
+        self.column(table, 'ra', 'f', u.deg)
+        self.column(table, 'pmra', 'fiu', u.mas / u.yr)
+        self.column(table, 'w1mpro', 'f', u.mag)
