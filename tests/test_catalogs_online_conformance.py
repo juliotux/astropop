@@ -22,8 +22,9 @@ from astroquery.exceptions import RemoteServiceError
 from astroquery.exceptions import TimeoutError as AstroqueryTimeoutError
 
 try:
-    from pyvo.dal.exceptions import DALServiceError
+    from pyvo.dal.exceptions import DALQueryError, DALServiceError
 except ImportError:
+    DALQueryError = ()
     DALServiceError = ()
 
 try:
@@ -41,6 +42,15 @@ pytestmark = pytest.mark.remote_data
 
 class _SchemaChecks:
     _UNAVAILABLE_HTTP_STATUS = frozenset({404, 408, 429})
+    _UNAVAILABLE_QUERY_MESSAGES = (
+        'too busy',
+        'no connection available',
+        'temporarily unavailable',
+        'service unavailable',
+        'try later',
+        'timeout',
+        'timed out',
+    )
 
     @staticmethod
     def _is_connection_error(exc):
@@ -78,6 +88,11 @@ class _SchemaChecks:
                 code = getattr(current, 'code', None)
                 if (code in (None, 0) or code in _SchemaChecks._UNAVAILABLE_HTTP_STATUS
                         or (isinstance(code, int) and code >= 500)):
+                    return True
+
+            if DALQueryError and isinstance(current, DALQueryError):
+                msg = str(current).lower()
+                if any(token in msg for token in _SchemaChecks._UNAVAILABLE_QUERY_MESSAGES):
                     return True
 
             stack.append(getattr(current, '__cause__', None))
