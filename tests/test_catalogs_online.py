@@ -321,7 +321,7 @@ class Test_OnlineTools:
         ('timeout', 'vizier.cfa.harvard.edu', 'vizier.cds.unistra.fr'),
         ('parse_error', 'vizier.cfa.harvard.edu', 'vizier.cds.unistra.fr'),
         ('none', 'vizier.cfa.harvard.edu', 'vizier.cds.unistra.fr'),
-        ('http_404', 'vizier.cds.unistra.fr', 'vizier.idia.ac.za'),
+        ('http_404', 'vizier.cds.unistra.fr', 'vizier.cfa.harvard.edu'),
     ])
     def test_vizier_query_region_mirror_fallback(
         self, monkeypatch, caplog, failure_mode, start_server, end_server
@@ -410,6 +410,112 @@ class Test_OnlineTools:
                 return None
 
         assert_is_none(_vizier_query_region(NoServerAttrNone(), center, radius))
+
+    def test_votable_error_message_and_async_failover(self, monkeypatch, caplog):
+        import time
+        import requests
+        from types import SimpleNamespace
+        from astropop.catalogs._online_tools import (
+            _vizier_query_region,
+            _votable_error_message,
+        )
+
+        monkeypatch.setattr(time, 'sleep', lambda _: None)
+        center = SkyCoord(10.0, -20.0, unit='deg')
+        radius = Angle('0.1 deg')
+
+        assert_equal(_votable_error_message(SimpleNamespace(content=None)), '')
+        assert_equal(_votable_error_message(SimpleNamespace(content=b'not xml')), '')
+        assert_equal(_votable_error_message(SimpleNamespace(content=b'<broken')), '')
+
+        ok_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<RESOURCE><INFO name="QUERY_STATUS" value="OK"/></RESOURCE>'
+            b'</VOTABLE>'
+        )
+        assert_equal(_votable_error_message(SimpleNamespace(content=ok_xml)), '')
+
+        err_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<INFO name="Error" value="The database is not currently reachable."/>'
+            b'<RESOURCE/>'
+            b'</VOTABLE>'
+        )
+        assert_in('not currently reachable',
+                  _votable_error_message(SimpleNamespace(content=err_xml)))
+
+        resource_err_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<RESOURCE>'
+            b'<INFO name="QUERY_STATUS" value="ERROR">(pipe) interrupted</INFO>'
+            b'</RESOURCE>'
+            b'</VOTABLE>'
+        )
+        assert_equal(
+            _votable_error_message(SimpleNamespace(content=resource_err_xml)),
+            'ERROR (pipe) interrupted',
+        )
+
+        blank_err_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<INFO name="Error" value=""/>'
+            b'</VOTABLE>'
+        )
+        assert_equal(
+            _votable_error_message(SimpleNamespace(content=blank_err_xml)),
+            'VizieR reported an error in VOTable response.',
+        )
+
+        expected = TableList([('ok', Table({'x': [1]}))])
+        tried = []
+
+        class AsyncMirrorClient:
+            VIZIER_SERVER = 'vizier.cds.unistra.fr'
+
+            def query_region_async(self, c, radius):
+                tried.append(self.VIZIER_SERVER)
+                if self.VIZIER_SERVER == 'vizier.cds.unistra.fr':
+                    def _fail():
+                        raise requests.exceptions.HTTPError('404 Not Found')
+
+                    return SimpleNamespace(content=b'', raise_for_status=_fail)
+                if self.VIZIER_SERVER == 'vizier.cfa.harvard.edu':
+                    return SimpleNamespace(content=err_xml, raise_for_status=lambda: None)
+                return SimpleNamespace(content=ok_xml, raise_for_status=lambda: None)
+
+            def _parse_result(self, response):
+                if response.content == ok_xml:
+                    return expected
+                return TableList([])
+
+        caplog.set_level('WARNING', logger='astropop')
+        res = _vizier_query_region(AsyncMirrorClient(), center, radius)
+        assert_true(res is expected)
+        assert_equal(
+            tried,
+            ['vizier.cds.unistra.fr', 'vizier.cfa.harvard.edu', 'vizier.idia.ac.za'],
+        )
+        assert_in('temporarily falling back', caplog.text)
+
+        valid_empty_tried = []
+
+        class ValidEmptyAsyncClient:
+            VIZIER_SERVER = 'vizier.cds.unistra.fr'
+
+            def query_region_async(self, c, radius):
+                valid_empty_tried.append(self.VIZIER_SERVER)
+                return SimpleNamespace(content=ok_xml, raise_for_status=lambda: None)
+
+            def _parse_result(self, response):
+                return TableList([])
+
+        empty_res = _vizier_query_region(ValidEmptyAsyncClient(), center, radius)
+        assert_equal(len(empty_res), 0)
+        assert_equal(valid_empty_tried, ['vizier.cds.unistra.fr'])
 
 
 class Test_DummySourcesCatalog:

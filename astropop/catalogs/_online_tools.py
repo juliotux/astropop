@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import inspect
+import io
 import time
 import typing as _t
 import warnings
 import numpy.typing as _npt
 import requests
 from astropy import units as _u
+from astropy.io import votable as _votable
 from astropy.table import Table as _Table
 from astroquery.simbad.core import SimbadClass as _SimbadClass
 
@@ -170,8 +172,8 @@ def _supports_find_mirror(client_factory: _t.Callable[..., _t.Any]) -> bool:
 
 _VIZIER_FALLBACK_MIRRORS: tuple[str, ...] = (
     'vizier.cds.unistra.fr',
-    'vizier.idia.ac.za',
     'vizier.cfa.harvard.edu',
+    'vizier.idia.ac.za',
     'vizier.nao.ac.jp',
 )
 
@@ -295,6 +297,69 @@ def astroquery_radius(radius: float | str | bytes | Angle | _u.Quantity) -> Angl
         raise TypeError(f'{radius.__class__} not supported.') from exc
 
 
+def _votable_error_message(response: _t.Any) -> str:
+    """Return any error message embedded in an XML VOTable response."""
+    content = getattr(response, 'content', b'') or b''
+    if not isinstance(content, (bytes, bytearray)) or not content.lstrip().startswith(b'<'):
+        return ''
+    try:
+        vo_tree = _votable.parse(io.BytesIO(content), verify='ignore')
+    except Exception:
+        return ''
+
+    infos = list(vo_tree.infos)
+    for resource in vo_tree.resources:
+        infos.extend(resource.infos)
+
+    for info in infos:
+        is_error = (
+            info.name == 'Error'
+            or (
+                info.name == 'QUERY_STATUS'
+                and str(info.value).strip().upper() == 'ERROR'
+            )
+        )
+        if is_error:
+            msg = f'{info.value or ""} {info.content or ""}'.strip()
+            return msg or 'VizieR reported an error in VOTable response.'
+    return ''
+
+
+def _query_vizier_once(
+    client: _t.Any,
+    center: SkyCoord,
+    radius: Angle,
+    *,
+    max_retries: int=0,
+) -> _t.Any:
+    """Execute one VizieR cone search and surface VOTable INFO errors."""
+    if (
+        callable(getattr(client, 'query_region_async', None))
+        and callable(getattr(client, '_parse_result', None))
+    ):
+        response = _timeout_retry(
+            client.query_region_async,
+            center,
+            radius=radius,
+            max_retries=max_retries,
+        )
+        if hasattr(response, 'raise_for_status'):
+            response.raise_for_status()
+        result = client._parse_result(response)
+        if result is None or len(result) == 0:
+            err_msg = _votable_error_message(response)
+            if err_msg:
+                raise RemoteServiceError(err_msg)
+        return result
+
+    return _timeout_retry(
+        client.query_region,
+        center,
+        radius=radius,
+        max_retries=max_retries,
+    )
+
+
 def _vizier_query_region(
     client: _t.Any,
     center: SkyCoord,
@@ -302,10 +367,9 @@ def _vizier_query_region(
 ) -> _t.Any:
     """Query VizieR ``query_region`` with retry and fallback to alternate mirrors.
 
-    Temporary workaround for unstable VizieR mirrors (for example
-    ``vizier.cfa.harvard.edu`` timing out or returning non-XML HTML error
-    pages that make ``VizierClass._parse_result`` return ``None`` or raise
-    ``TableParseError``).
+    Temporary workaround for unstable VizieR mirrors returning HTTP errors,
+    timeouts, invalid HTML pages (``None`` or ``TableParseError``), or empty
+    VOTables carrying ``<INFO name="Error">`` / ``QUERY_STATUS=ERROR``.
     """
     _patch_safe_remove_cache_file(client)
     transient_errors = (
@@ -315,17 +379,25 @@ def _vizier_query_region(
         TableParseError,
         RemoteServiceError,
     )
+    has_mirror_attr = hasattr(client, 'VIZIER_SERVER')
+    max_retries = 0 if has_mirror_attr else 1
 
-    last_exc: Exception | None = None
-    try:
-        result = _timeout_retry(client.query_region, center, radius=radius)
-        if result is not None:
-            return result
-    except transient_errors as exc:
-        last_exc = exc
-        result = None
+    def _run_attempt(server: str | None) -> tuple[_t.Any, Exception | None]:
+        if server is not None:
+            client.VIZIER_SERVER = server
+        try:
+            return (
+                _query_vizier_once(client, center, radius, max_retries=max_retries),
+                None,
+            )
+        except transient_errors as exc:
+            return None, exc
 
-    if not hasattr(client, 'VIZIER_SERVER'):
+    result, last_exc = _run_attempt(None)
+    if result is not None:
+        return result
+
+    if not has_mirror_attr:
         if last_exc is not None:
             raise last_exc
         return result
@@ -341,16 +413,10 @@ def _vizier_query_region(
             current_server,
             server,
         )
-        client.VIZIER_SERVER = server
         current_server = server
-        try:
-            result = _timeout_retry(client.query_region, center, radius=radius)
-            if result is not None:
-                return result
-            last_exc = None
-        except transient_errors as exc:
-            last_exc = exc
-            result = None
+        result, last_exc = _run_attempt(server)
+        if result is not None:
+            return result
 
     if last_exc is not None:
         raise last_exc
