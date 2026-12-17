@@ -137,3 +137,14 @@ Input and result diagnostics
         inspect query region, table/column names and saved response.
       - Use a reviewed local snapshot while diagnosing service health. Do not
         turn a timeout into a successful empty catalog.
+
+Name Resolution Fallback
+------------------------
+
+When an object name is passed as ``center``, coordinate resolution tries
+SIMBAD first and falls back to :class:`~astropop.catalogs.sesame.SesameNameResolver`
+across VizieR Sesame mirrors if SIMBAD fails or is unavailable.
+
+.. automodapi:: astropop.catalogs.sesame
+    :no-inheritance-diagram:
+    :inherited-members:
