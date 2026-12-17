@@ -11,6 +11,7 @@ from skimage.transform import AffineTransform as _AffineTransform
 
 import abc
 from functools import partial
+import warnings
 from skimage import transform
 import numpy as np
 
@@ -554,6 +555,7 @@ def compute_shift_list(
     ref_image: int=0,
     skip_failure: bool=False,
     window: _Window=None,
+    progressive: bool=False,
     **kwargs: _t.Any,
 ) -> list[tuple[float, float]]:
     """Compute the shift between a list of frames.
@@ -576,7 +578,8 @@ def compute_shift_list(
         Default: 0
     skip_failure
         If True, failed images retain their list positions and their
-        shifts will be set to nan.
+        shifts will be set to nan. In progressive mode, subsequent frames
+        are registered against the last valid frame.
         Default: False
     window
         Region used to estimate the transform, in NumPy (rows, columns) order.
@@ -585,6 +588,15 @@ def compute_shift_list(
         Slices follow NumPy bounds and must have unit steps and select a
         non-empty region. Shifts are reported in full-image coordinates.
         Default: `None` (use the full image).
+    progressive
+        If True, compute shifts progressively between consecutive images
+        outward from ``ref_image`` and sum the relative shifts cumulatively
+        to obtain each frame's shift relative to ``ref_image``. This helps
+        long sequences with large cumulative drift where later images share
+        little overlap with ``ref_image``. A warning is emitted when used
+        with ``algorithm='cross-correlation'`` because low per-step precision
+        can accumulate large propagated errors.
+        Default: False
     **kwargs
         keyword arguments to be passed to `CrossCorrelationRegister` or
         `AsterismRegister` during instance creation. See the parameters in
@@ -618,15 +630,71 @@ def compute_shift_list(
     _check_compatible_list(frame_list)
 
     n = len(frame_list)
+    if n == 0:
+        return []
 
-    ref = frame_list[ref_image]
+    ref_idx = ref_image + n if ref_image < 0 else ref_image
+    if not 0 <= ref_idx < n:
+        raise IndexError(f'ref_image {ref_image} out of range for {n} frames.')
+
+    shift_list: list[_t.Any] = [None] * n
+
+    if progressive:
+        if algorithm == 'cross-correlation':
+            warnings.warn(
+                'Progressive shift computation with cross-correlation can '
+                'accumulate large propagated errors because cross-correlation '
+                'generally has low precision. Consider using '
+                'algorithm="asterism-matching" or a higher upsample_factor.',
+                UserWarning,
+                stacklevel=2,
+            )
+
+        def _compute_progressive_pass(
+            indices: _t.Iterable[int],
+            start_idx: int,
+        ) -> None:
+            prev_idx = start_idx
+            prev = frame_list[prev_idx]
+            prev_im = np.array(prev.data)
+            prev_mk = prev.mask if prev.mask is None else np.array(prev.mask)
+            for i in indices:
+                logger.info('Computing shift of image %i from %i '
+                            '(relative to image %i)', i + 1, n, prev_idx + 1)
+                mov = frame_list[i]
+                mov_im = np.array(mov.data)
+                mov_mk = mov.mask if mov.mask is None else np.array(mov.mask)
+                try:
+                    tform = reg.compute_transform(prev_im, mov_im,
+                                                  prev_mk, mov_mk)
+                    prev_shift = shift_list[prev_idx]
+                    shift_list[i] = [
+                        float(prev_shift[0] + tform.translation[0]),
+                        float(prev_shift[1] + tform.translation[1]),
+                    ]
+                    prev_idx = i
+                    prev_im = mov_im
+                    prev_mk = mov_mk
+                except Exception as e:
+                    logger.warning('Failed to compute shift of image %i: %s',
+                                   i + 1, e)
+                    if skip_failure:
+                        shift_list[i] = [np.nan, np.nan]
+                    else:
+                        raise e
+
+        shift_list[ref_idx] = [0, 0]
+        _compute_progressive_pass(range(ref_idx + 1, n), ref_idx)
+        _compute_progressive_pass(range(ref_idx - 1, -1, -1), ref_idx)
+        return shift_list
+
+    ref = frame_list[ref_idx]
     ref_im = np.array(ref.data)
     ref_mk = ref.mask if ref.mask is None else np.array(ref.mask)
 
-    shift_list = [None]*n
     for i in range(n):
         logger.info('Computing shift of image %i from %i', i+1, n)
-        if i == ref_image:
+        if i == ref_idx:
             shift_list[i] = [0, 0]
             continue
 

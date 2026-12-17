@@ -98,6 +98,18 @@ unchanged. Use ``inplace=True`` to modify the input frames.
 does not resample or modify the frames. Calling it before registration is
 optional: registration computes its own transforms.
 
+For long observing sequences with large cumulative drift where later frames
+share little or no overlap with ``ref_image``, pass ``progressive=True`` to
+:func:`~astropop.image.register.compute_shift_list`. In progressive mode,
+Astropop computes consecutive pairwise shifts outward from ``ref_image`` and
+accumulates them to report each frame's shift relative to ``ref_image``. When
+``skip_failure=True``, a failed frame receives ``[nan, nan]`` and subsequent
+frames register against the last valid frame. Using ``progressive=True`` with
+``algorithm='cross-correlation'`` emits a ``UserWarning`` because
+cross-correlation generally has lower per-step precision and cumulative summing
+can propagate large errors; prefer ``algorithm='asterism-matching'`` (or a
+higher ``upsample_factor``) for long progressive series.
+
 The ``CrossCorrelationRegister`` and ``AsterismRegister`` classes
 -----------------------------------------------------------------
 
