@@ -6,6 +6,7 @@ from __future__ import annotations
 import inspect
 import io
 import time
+import types
 import typing as _t
 import warnings
 import numpy.typing as _npt
@@ -17,6 +18,7 @@ from astroquery.simbad.core import SimbadClass as _SimbadClass
 
 import numpy as np
 from astroquery.simbad import Simbad
+from astroquery.vizier import Vizier
 from astroquery.exceptions import RemoteServiceError, TableParseError, TimeoutError as AstroqueryTimeoutError
 from astropy.coordinates import SkyCoord, Angle, CartesianRepresentation
 from astropy.units import UnitTypeError
@@ -176,6 +178,55 @@ _VIZIER_FALLBACK_MIRRORS: tuple[str, ...] = (
     'vizier.idia.ac.za',
     'vizier.nao.ac.jp',
 )
+
+
+class _ClassOrInstanceMethod:
+    """Bind a method to an instance when accessed on one, or to its class."""
+
+    def __init__(self, func: _t.Callable[..., _t.Any]) -> None:
+        self._func = func
+        self.__doc__ = func.__doc__
+        self.__name__ = func.__name__
+
+    def __get__(
+        self,
+        instance: _t.Any,
+        owner: type[_t.Any] | None=None,
+    ) -> _t.Callable[..., _t.Any]:
+        target = instance if instance is not None else owner
+        return types.MethodType(self._func, target)
+
+
+def _normalize_extra_columns(
+    extra_columns: _t.Sequence[str] | str | None,
+) -> list[str]:
+    """Normalize optional extra query column names into a unique list."""
+    if extra_columns is None:
+        return []
+    if isinstance(extra_columns, (bytes, bytearray)):
+        raise ValueError('extra_columns entries must be non-empty strings.')
+    items: _t.Iterable[_t.Any] = (
+        (extra_columns,) if isinstance(extra_columns, str) else extra_columns
+    )
+
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError('extra_columns entries must be non-empty strings.')
+        col = item.strip()
+        if col not in seen:
+            seen.add(col)
+            cleaned.append(col)
+    return cleaned
+
+
+def _append_unique_columns(
+    base: _t.Sequence[str],
+    extra: _t.Sequence[str] | None,
+) -> list[str]:
+    """Append extra columns while preserving order and uniqueness."""
+    return list(dict.fromkeys([*base, *(extra or ())]))
 
 
 def _patch_safe_remove_cache_file(client: _R) -> _R:
@@ -360,17 +411,11 @@ def _query_vizier_once(
     )
 
 
-def _vizier_query_region(
+def _vizier_execute_with_failover(
     client: _t.Any,
-    center: SkyCoord,
-    radius: Angle,
-) -> _t.Any:
-    """Query VizieR ``query_region`` with retry and fallback to alternate mirrors.
-
-    Temporary workaround for unstable VizieR mirrors returning HTTP errors,
-    timeouts, invalid HTML pages (``None`` or ``TableParseError``), or empty
-    VOTables carrying ``<INFO name="Error">`` / ``QUERY_STATUS=ERROR``.
-    """
+    runner: _t.Callable[[int], _R],
+) -> _R:
+    """Execute a VizieR request callable, failing over across mirrors on error."""
     _patch_safe_remove_cache_file(client)
     transient_errors = (
         TimeoutError,
@@ -382,14 +427,11 @@ def _vizier_query_region(
     has_mirror_attr = hasattr(client, 'VIZIER_SERVER')
     max_retries = 0 if has_mirror_attr else 1
 
-    def _run_attempt(server: str | None) -> tuple[_t.Any, Exception | None]:
+    def _run_attempt(server: str | None) -> tuple[_R | None, Exception | None]:
         if server is not None:
             client.VIZIER_SERVER = server
         try:
-            return (
-                _query_vizier_once(client, center, radius, max_retries=max_retries),
-                None,
-            )
+            return runner(max_retries), None
         except transient_errors as exc:
             return None, exc
 
@@ -400,7 +442,7 @@ def _vizier_query_region(
     if not has_mirror_attr:
         if last_exc is not None:
             raise last_exc
-        return result
+        return result  # type: ignore[return-value]
 
     current_server = getattr(client, 'VIZIER_SERVER', None)
     tried = {current_server} if current_server else set()
@@ -420,7 +462,66 @@ def _vizier_query_region(
 
     if last_exc is not None:
         raise last_exc
-    return result
+    return result  # type: ignore[return-value]
+
+
+def _vizier_query_region(
+    client: _t.Any,
+    center: SkyCoord,
+    radius: Angle,
+) -> _t.Any:
+    """Query VizieR ``query_region`` with retry and fallback to alternate mirrors.
+
+    Temporary workaround for unstable VizieR mirrors returning HTTP errors,
+    timeouts, invalid HTML pages (``None`` or ``TableParseError``), or empty
+    VOTables carrying ``<INFO name="Error">`` / ``QUERY_STATUS=ERROR``.
+    """
+    return _vizier_execute_with_failover(
+        client,
+        lambda max_retries: _query_vizier_once(
+            client, center, radius, max_retries=max_retries
+        ),
+    )
+
+
+def _vizier_available_columns(
+    table: str,
+    *,
+    find_mirror: bool=False,
+) -> list[str]:
+    """Retrieve available column names for a VizieR table from VOTable schema."""
+    client = _create_astroquery_client(
+        Vizier,
+        catalog=table,
+        columns=['**'],
+        find_mirror=find_mirror,
+    )
+    client.ROW_LIMIT = 0
+    center = SkyCoord(0.0, 0.0, unit='deg')
+    radius = Angle('1 arcsec')
+
+    def _fetch_schema(max_retries: int) -> list[str]:
+        response = _timeout_retry(
+            client.query_region_async,
+            center,
+            radius=radius,
+            max_retries=max_retries,
+        )
+        if hasattr(response, 'raise_for_status'):
+            response.raise_for_status()
+        err_msg = _votable_error_message(response)
+        if err_msg:
+            raise RemoteServiceError(err_msg)
+        content = getattr(response, 'content', b'') or b''
+        if not isinstance(content, (bytes, bytearray)) or not content.lstrip().startswith(b'<'):
+            return []
+        vo_tree = _votable.parse(io.BytesIO(content), verify='ignore')
+        tables = list(vo_tree.iter_tables())
+        if not tables:
+            return []
+        return [str(field.name) for field in tables[0].fields]
+
+    return _vizier_execute_with_failover(client, _fetch_schema)
 
 
 def astroquery_query(

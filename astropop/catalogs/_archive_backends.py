@@ -20,9 +20,11 @@ from astropy.table import Table, vstack as _vstack
 
 from ..logger import logger
 from ._online_tools import (
+    _append_unique_columns,
     _masked_to_float,
     _masked_to_int,
     _timeout_retry,
+    _vizier_available_columns,
     _vizier_query_region,
 )
 
@@ -35,6 +37,9 @@ _IRSA_TAP_URL = 'https://irsa.ipac.caltech.edu/TAP/sync'
 _SKYMAPPER_TAP_URL = 'https://api.skymapper.nci.org.au/public/tap/sync'
 _GSC242_SCS_URL = 'https://gsss.stsci.edu/webservices/vo/ConeSearch.aspx'
 _MAST_PS1_URL = 'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr1/mean.csv'
+_MAST_PS1_METADATA_URL = (
+    'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr1/mean/metadata.json'
+)
 
 _APASS9_BAND_MAP: dict[str, tuple[str, str, str, str]] = {
     'B': ('bmag', 'e_bmag', 'Bmag', 'e_Bmag'),
@@ -153,7 +158,7 @@ def _query_tap_votable(url: str, query: str) -> Table:
 def _rename_columns(table: Table, mapping: _t.Mapping[str, str]) -> None:
     """Rename matching source columns in place."""
     for src, dst in mapping.items():
-        if src in table.colnames and src != dst:
+        if src in table.colnames and src != dst and dst not in table.colnames:
             table.rename_column(src, dst)
 
 
@@ -192,6 +197,7 @@ def _query_gsc242_stsci(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query GSC 2.4.2 via STScI GSSS IVOA ConeSearch."""
     response = _get_with_retry(
@@ -225,6 +231,7 @@ def _query_gsc242_stsci(
     keep = ['GSC2', 'RA_ICRS', 'DE_ICRS', 'pmRA', 'pmDE', 'Epoch']
     for band in filters or ():
         keep.extend([f'{band}mag', f'e_{band}mag'])
+    keep = _append_unique_columns(keep, extra_columns)
     table = table[[c for c in keep if c in table.colnames]]
     return _sort_by_separation(table, center, 'RA_ICRS', 'DE_ICRS')
 
@@ -233,12 +240,14 @@ def _query_skymapper_tap(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query SkyMapper DR4 via the ANU/NCI TAP service."""
     cols = ['object_id', 'smss_j', 'raj2000', 'dej2000',
             'mean_epoch', 'flags', 'class_star']
     for band in filters or ():
         cols.extend([f'{band}_psf', f'e_{band}_psf'])
+    cols = _append_unique_columns(cols, extra_columns)
     query = (
         f'SELECT {", ".join(cols)} FROM dr4.master '
         f"WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
@@ -268,12 +277,14 @@ def _query_ps1_mast(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query Pan-STARRS DR1 via the STScI MAST catalog API."""
     cols = ['objID', 'raMean', 'decMean', 'epochMean',
             'qualityFlag', 'nDetections']
     for band in filters or ():
         cols.extend([f'{band}MeanPSFMag', f'{band}MeanPSFMagErr'])
+    cols = _append_unique_columns(cols, extra_columns)
 
     chunks: list[Table] = []
     page = 1
@@ -332,12 +343,18 @@ def _query_gaia_syntphot_esa(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query Gaia DR3 synthetic photometry via the ESA Gaia Archive TAP."""
     cols = ['g.source_id', 'g.ra', 'g.dec', 's.c_star']
     for band in filters or ():
         if band in _GAIA_SYNTPHOT_BAND_MAP:
             cols.append(f's.{_GAIA_SYNTPHOT_BAND_MAP[band]}')
+    existing_bare = {c.split('.')[-1] for c in cols}
+    for col in extra_columns or ():
+        if col in existing_bare or col in cols:
+            continue
+        cols.append(col if '.' in col else f's.{col}')
     query = (
         f'SELECT {", ".join(cols)} '
         'FROM gaiadr3.gaia_source AS g '
@@ -368,6 +385,7 @@ def query_gaiadr3_esa(
     radius: Angle,
     filters: _t.Sequence[str] | None=None,
     max_g_mag: float | None=None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query Gaia DR3 via the ESA Gaia Archive TAP service."""
     cols = [
@@ -380,6 +398,7 @@ def query_gaiadr3_esa(
     for band in bands:
         b = band.lower()
         cols.extend([f'phot_{b}_mean_mag', f'phot_{b}_mean_flux_over_error'])
+    cols = _append_unique_columns(cols, extra_columns)
 
     where = (
         f"1=CONTAINS(POINT('ICRS', ra, dec), "
@@ -436,6 +455,7 @@ def _query_apass9_esa(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query APASS DR9 via the ESA Gaia Archive TAP (``external.apassdr9``)."""
     cols = ['raj2000', 'dej2000']
@@ -446,6 +466,7 @@ def _query_apass9_esa(
             cols.extend([mag_src, err_src])
             mapping[mag_src] = mag_dst
             mapping[err_src] = err_dst
+    cols = _append_unique_columns(cols, extra_columns)
 
     query = (
         f'SELECT {", ".join(cols)} FROM external.apassdr9 '
@@ -464,6 +485,7 @@ def _query_tycho2_esa(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query Tycho-2 via the ESA Gaia Archive TAP (``public.tycho2``)."""
     cols = ['tyc1', 'tyc2', 'tyc3', 'ra', 'dec',
@@ -480,6 +502,7 @@ def _query_tycho2_esa(
             cols.extend([f'{b}_mag', f'e_{b}_mag'])
             mapping[f'{b}_mag'] = f'{band}mag'
             mapping[f'e_{b}_mag'] = f'e_{band}mag'
+    cols = _append_unique_columns(cols, extra_columns)
 
     query = (
         f'SELECT {", ".join(cols)} FROM public.tycho2 '
@@ -497,11 +520,15 @@ def _query_tycho2_esa(
         if np.any(missing):
             vals[missing] = _masked_to_float(table[fallback_col])[missing]
         table[mean_col] = vals * _u.deg
-    table.remove_columns(['ra', 'dec'])
+    requested_extra = set(extra_columns or ())
+    drop_cols = [c for c in ('ra', 'dec') if c not in requested_extra]
+    if drop_cols:
+        table.remove_columns(drop_cols)
 
     for idx_col in ('tyc1', 'tyc2', 'tyc3'):
         table[idx_col.upper()] = _masked_to_int(table[idx_col], dtype=np.int32)
-        table.remove_column(idx_col)
+        if idx_col not in requested_extra:
+            table.remove_column(idx_col)
 
     _rename_columns(table, mapping)
     return _sort_by_separation(table, center, 'RAmdeg', 'DEmdeg')
@@ -511,6 +538,7 @@ def _query_hip_esa(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query Hipparcos New Reduction via the ESA Gaia Archive TAP."""
     cols = ['hip', 'ra_rad', 'de_rad', 'pm_ra', 'pm_de',
@@ -530,6 +558,7 @@ def _query_hip_esa(
         cols.extend(['hp_mag', 'e_hp_mag'])
         mapping['hp_mag'] = 'Hpmag'
         mapping['e_hp_mag'] = 'e_Hpmag'
+    cols = _append_unique_columns(cols, extra_columns)
 
     query = (
         f'SELECT {", ".join(cols)} FROM public.hipparcos_newreduction '
@@ -548,6 +577,7 @@ def _query_twomass_irsa(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query the 2MASS Point Source Catalog via NASA/IPAC IRSA TAP."""
     cols = ['designation', 'ra', 'dec', 'jdate']
@@ -563,6 +593,7 @@ def _query_twomass_irsa(
             cols.extend([f'{b}_m', f'{b}_msigcom'])
             mapping[f'{b}_m'] = f'{band}mag'
             mapping[f'{b}_msigcom'] = f'e_{band}mag'
+    cols = _append_unique_columns(cols, extra_columns)
 
     query = (
         f'SELECT {", ".join(cols)} FROM fp_psc '
@@ -586,6 +617,7 @@ def _query_wise_irsa_table(
     filters: _t.Sequence[str] | None,
     *,
     include_pm: bool=False,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query WISE or AllWISE tables via NASA/IPAC IRSA TAP."""
     cols = ['designation', 'ra', 'dec']
@@ -600,6 +632,7 @@ def _query_wise_irsa_table(
             cols.extend([mag_src, err_src])
             mapping[mag_src] = f'{band}mag'
             mapping[err_src] = f'e_{band}mag'
+    cols = _append_unique_columns(cols, extra_columns)
 
     query = (
         f'SELECT {", ".join(cols)} FROM {table_name} '
@@ -618,10 +651,12 @@ def _query_wise_irsa(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query WISE All-Sky via NASA/IPAC IRSA TAP."""
     return _query_wise_irsa_table(
-        'allsky_4band_p3as_psd', 'WISE', center, radius, filters
+        'allsky_4band_p3as_psd', 'WISE', center, radius, filters,
+        extra_columns=extra_columns,
     )
 
 
@@ -629,17 +664,29 @@ def _query_allwise_irsa(
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query AllWISE via NASA/IPAC IRSA TAP."""
     return _query_wise_irsa_table(
-        'allwise_p3as_psd', 'AllWISE', center, radius, filters, include_pm=True
+        'allwise_p3as_psd', 'AllWISE', center, radius, filters,
+        include_pm=True, extra_columns=extra_columns,
     )
 
 
-_BackendFn = _t.Callable[[SkyCoord, Angle, _t.Sequence[str] | None], Table]
+_BackendFn = _t.Callable[
+    [SkyCoord, Angle, _t.Sequence[str] | None, _t.Sequence[str] | None],
+    Table,
+]
 
 _ALTERNATIVE_BACKENDS: dict[str, tuple[str, _BackendFn]] = {
-    'gaiadr3': ('ESA Gaia Archive TAP', query_gaiadr3_esa),
+    'gaiadr3': (
+        'ESA Gaia Archive TAP',
+        lambda center, radius, filters=None, extra_columns=None: (
+            query_gaiadr3_esa(
+                center, radius, filters, extra_columns=extra_columns
+            )
+        ),
+    ),
     'gsc242': ('STScI GSSS GSC 2.4.2 ConeSearch', _query_gsc242_stsci),
     'skymapper': ('ANU SkyMapper DR4 TAP', _query_skymapper_tap),
     'ps1': ('STScI MAST Pan-STARRS DR1 API', _query_ps1_mast),
@@ -731,11 +778,94 @@ def alternative_backend_name(catalog_name: str) -> str | None:
     return None if entry is None else entry[0]
 
 
+_TAP_SCHEMA_TABLES: dict[str, tuple[str, str]] = {
+    'gaiadr3': (_ESA_GAIA_TAP_URL, 'gaiadr3.gaia_source'),
+    'gaia_syntphot': (_ESA_GAIA_TAP_URL, 'gaiadr3.synthetic_photometry_gspc'),
+    'apass9': (_ESA_GAIA_TAP_URL, 'external.apassdr9'),
+    'tycho2': (_ESA_GAIA_TAP_URL, 'public.tycho2'),
+    'hip': (_ESA_GAIA_TAP_URL, 'public.hipparcos_newreduction'),
+    'skymapper': (_SKYMAPPER_TAP_URL, 'dr4.master'),
+    'twomass': (_IRSA_TAP_URL, 'fp_psc'),
+    'wise': (_IRSA_TAP_URL, 'allsky_4band_p3as_psd'),
+    'allwise': (_IRSA_TAP_URL, 'allwise_p3as_psd'),
+}
+
+
+def alternative_available_columns(catalog_name: str) -> list[str]:
+    """Return available column names from the non-VizieR archive backend."""
+    if not has_alternative_backend(catalog_name):
+        raise ValueError(
+            f'No alternative backend available for catalog {catalog_name!r}.'
+        )
+    if catalog_name in _TAP_SCHEMA_TABLES:
+        url, table_name = _TAP_SCHEMA_TABLES[catalog_name]
+        table = _query_tap_votable(
+            url,
+            f"SELECT column_name FROM tap_schema.columns WHERE table_name = '{table_name}'",
+        )
+        cols = [str(name) for name in table['column_name']]
+        if catalog_name == 'gaia_syntphot':
+            return _append_unique_columns(['ra', 'dec'], cols)
+        return cols
+
+    if catalog_name == 'ps1':
+        response = _get_with_retry(_MAST_PS1_METADATA_URL, params={})
+        return [str(entry['name']) for entry in response.json()]
+
+    response = _get_with_retry(
+        _GSC242_SCS_URL,
+        params={'CAT': 'GSC242', 'RA': '0.0', 'DEC': '0.0', 'SR': '0.0'},
+    )
+    vo_tree = votable.parse(io.BytesIO(response.content), verify='ignore')
+    return [str(field.name) for field in vo_tree.get_first_table().fields]
+
+
+def available_columns_with_fallback(
+    catalog_name: str,
+    vizier_table: str,
+    backend: str='auto',
+    *,
+    find_mirror: bool=False,
+) -> list[str]:
+    """Return available columns from VizieR or its alternative archive backend."""
+    resolved = validate_backend(backend, catalog_name)
+    if resolved == 'alternative':
+        return alternative_available_columns(catalog_name)
+
+    can_fallback = resolved == 'auto' and has_alternative_backend(catalog_name)
+    try:
+        cols = _vizier_available_columns(vizier_table, find_mirror=find_mirror)
+    except _VIZIER_FALLBACK_ERRORS as exc:
+        if not can_fallback:
+            raise
+        logger.warning(
+            'VizieR schema lookup failed for %r (%s); falling back to %s.',
+            catalog_name,
+            exc,
+            alternative_backend_name(catalog_name),
+        )
+        return alternative_available_columns(catalog_name)
+
+    if cols:
+        return cols
+
+    if can_fallback:
+        logger.warning(
+            'VizieR returned no schema columns for %r; falling back to %s.',
+            catalog_name,
+            alternative_backend_name(catalog_name),
+        )
+        return alternative_available_columns(catalog_name)
+
+    raise RuntimeError('Could not retrieve available columns from VizieR.')
+
+
 def query_alternative_backend(
     catalog_name: str,
     center: SkyCoord,
     radius: Angle,
     filters: _t.Sequence[str] | None=None,
+    extra_columns: _t.Sequence[str] | None=None,
 ) -> Table:
     """Query the non-VizieR archive backend for ``catalog_name``."""
     entry = _ALTERNATIVE_BACKENDS.get(catalog_name)
@@ -744,4 +874,4 @@ def query_alternative_backend(
             f'No alternative backend available for catalog {catalog_name!r}.'
         )
     _, query_fn = entry
-    return query_fn(center, radius, filters)
+    return query_fn(center, radius, filters, extra_columns)

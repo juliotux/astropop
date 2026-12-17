@@ -3114,8 +3114,10 @@ class Test_AlternativeBackends:
             'gmag': [14.2] * u.mag,
             'e_gmag': [0.02] * u.mag,
         })
-        monkeypatch.setattr(vizier, 'query_alternative_backend',
-                            lambda name, center, radius, filters: fallback_table)
+        monkeypatch.setattr(
+            vizier, 'query_alternative_backend',
+            lambda name, center, radius, filters, extra_columns=None: fallback_table,
+        )
 
         class DummyVizier:
             def __init__(self, **kwargs):
@@ -3352,3 +3354,400 @@ class Test_AlternativeBackends:
         assert_almost_equal(aw.skycoord().pm_ra_cosdec.value[0], 10.0, decimal=1)
         with pytest.raises(RuntimeError, match='An error occured during online query.'):
             vizier.allwise((2.7167, -54.2906), '1 arcmin', band=['W1'], backend='alternative')
+
+    def test_extra_columns_normalization_and_queries(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+        from astropop.catalogs import _online_tools as ot
+        from astropop.catalogs import gaia, simbad as simbad_mod
+
+        assert_equal(ot._normalize_extra_columns(None), [])
+        assert_equal(ot._normalize_extra_columns('ruwe'), ['ruwe'])
+        assert_equal(
+            ot._normalize_extra_columns(['ruwe', 'phot_g_n_obs', 'ruwe']),
+            ['ruwe', 'phot_g_n_obs'],
+        )
+        for bad in (b'ruwe', '', ['valid', ''], [123]):
+            with pytest.raises(ValueError, match='extra_columns'):
+                ot._normalize_extra_columns(bad)
+
+        # VizieR path extra_columns (respects aliases cleanly)
+        captured_viz = []
+
+        class RecordingVizier:
+            ROW_LIMIT = -1
+
+            def __init__(self, **kwargs):
+                captured_viz.append(kwargs.get('columns'))
+
+        monkeypatch.setattr(vizier, 'Vizier', RecordingVizier)
+        monkeypatch.setattr(
+            ab, '_vizier_query_region',
+            lambda *a, **kw: [Table({
+                'objID': [1],
+                'RAJ2000': [101.287] * u.deg,
+                'DEJ2000': [-16.716] * u.deg,
+                'Epoch': [56000.0] * u.d,
+                'gmag': [14.2] * u.mag,
+                'e_gmag': [0.02] * u.mag,
+                'gMeanKronMag': [14.1] * u.mag,
+            })],
+        )
+        vcat = vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'],
+                          backend='vizier', extra_columns='gMeanKronMag')
+        assert_in('gMeanKronMag', captured_viz[0])
+        assert_equal(vcat.extra_columns, ['gMeanKronMag'])
+        assert_in('gMeanKronMag', vcat.query_table.colnames)
+
+        # Alternative backends: PS1, GSC242, gaia_syntphot JOIN, and tycho2 keeping ra
+        ps1_csv = (
+            'objID,raMean,decMean,epochMean,qualityFlag,nDetections,'
+            'gMeanPSFMag,gMeanPSFMagErr,gMeanKronMag\n'
+            '1,101.287,-16.716,56000.0,16,5,14.2,0.02,14.1\n'
+        )
+        gsc_xml = self._make_votable_bytes(
+            ['hstID', 'ra', 'dec', 'rapm', 'decpm', 'epoch',
+             'gaiaGMag', 'gaiaGMagErr', 'class'],
+            ['char', 'double', 'double', 'float', 'float', 'float',
+             'float', 'float', 'short'],
+            ['', 'deg', 'deg', 'mas / yr', 'mas / yr', 'yr', 'mag', 'mag', ''],
+            [['S1', 2.7167, -54.2906, 1.0, -2.0, 2015.5, 12.0, 0.01, 0]],
+        )
+        synt_xml = self._make_votable_bytes(
+            ['source_id', 'ra', 'dec', 'c_star', 'v_jkc_mag', 'r_jkc_mag', 'parallax'],
+            ['long', 'double', 'double', 'float', 'float', 'float', 'double'],
+            ['', 'deg', 'deg', '', 'mag', 'mag', 'mas'],
+            [[4923784391133336960, 2.7167, -54.2906, 0.0, 10.5, 10.2, 5.1]],
+        )
+        tyc_xml = self._make_votable_bytes(
+            ['tyc1', 'tyc2', 'tyc3', 'ra', 'dec', 'ra_mdeg', 'de_mdeg',
+             'pm_ra', 'pm_de', 'vt_mag', 'e_vt_mag'],
+            ['char', 'char', 'char', 'double', 'double', 'double', 'double',
+             'float', 'float', 'float', 'float'],
+            ['', '', '', 'deg', 'deg', 'deg', 'deg',
+             'mas / yr', 'mas / yr', 'mag', 'mag'],
+            [['8463', '1', '1', 2.7167, -54.2906, 2.7168, -54.2906,
+              5.0, -3.0, 9.1, 0.01]],
+        )
+        gaia_xml = self._make_votable_bytes(
+            [
+                'source_id', 'designation', 'ra', 'dec', 'pmra', 'pmdec',
+                'parallax', 'parallax_error', 'radial_velocity',
+                'radial_velocity_error', 'phot_variable_flag',
+                'non_single_star', 'in_galaxy_candidates',
+                'in_qso_candidates', 'duplicated_source',
+                'phot_g_mean_mag', 'phot_g_mean_flux_over_error', 'ruwe',
+            ],
+            [
+                'long', 'char', 'double', 'double', 'double', 'double',
+                'double', 'float', 'float', 'float', 'char',
+                'short', 'boolean', 'boolean', 'boolean', 'float', 'float', 'float',
+            ],
+            [
+                '', '', 'deg', 'deg', 'mas / yr', 'mas / yr',
+                'mas', 'mas', 'km / s', 'km / s', '',
+                '', '', '', '', 'mag', '', '',
+            ],
+            [[20, 'Gaia DR3 20', 2.7167, -54.2906, 3.0, -4.0, 1.2, 0.04,
+              -5.0, 0.5, 'CONSTANT', 0, False, False, False, 11.5, 100.0, 1.03]],
+        )
+        recorded_sql = []
+
+        def fake_get(url, params):
+            if 'QUERY' in params:
+                recorded_sql.append(params['QUERY'])
+            if 'columns' in params:
+                assert_in('gMeanKronMag', params['columns'])
+                return SimpleNamespace(text=ps1_csv)
+            if params.get('CAT') == 'GSC242':
+                return SimpleNamespace(content=gsc_xml)
+            if 'synthetic_photometry_gspc' in params.get('QUERY', ''):
+                return SimpleNamespace(content=synt_xml)
+            if 'public.tycho2' in params.get('QUERY', ''):
+                return SimpleNamespace(content=tyc_xml)
+            return SimpleNamespace(content=gaia_xml)
+
+        monkeypatch.setattr(ab, '_get_with_retry', fake_get)
+
+        ps1_alt = vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'],
+                             backend='alternative', extra_columns='gMeanKronMag')
+        assert_in('gMeanKronMag', ps1_alt.query_table.colnames)
+
+        gsc_alt = vizier.gsc242((2.7167, -54.2906), '1 arcmin', band=['G'],
+                                backend='alternative', extra_columns=['class'])
+        assert_in('class', gsc_alt.query_table.colnames)
+
+        synt_alt = vizier.gaia_syntphot(
+            (2.7167, -54.2906), '1 arcmin', band=['V'], backend='alternative',
+            extra_columns=['ra', 'r_jkc_mag', 'g.parallax'],
+        )
+        assert_in('s.r_jkc_mag', recorded_sql[-1])
+        assert_in('g.parallax', recorded_sql[-1])
+        assert_in('r_jkc_mag', synt_alt.query_table.colnames)
+
+        tyc_alt = vizier.tycho2((2.7167, -54.2906), '1 arcmin', band=['VT'],
+                                backend='alternative', extra_columns=['ra'])
+        assert_in('ra', tyc_alt.query_table.colnames)
+        assert_not_in('dec', tyc_alt.query_table.colnames)
+
+        gaia_alt = gaia.gaiadr3((2.7167, -54.2906), '1 arcmin', band=['G'],
+                                backend='alternative', extra_columns=['ruwe'])
+        assert_equal(gaia_alt.extra_columns, ['ruwe'])
+        assert_in('ruwe', recorded_sql[-1])
+        assert_in('ruwe', gaia_alt.query_table.colnames)
+
+        # GaiaDR3 VizieR requested columns with extra_columns
+        captured_gaia = []
+
+        class RecordingGaiaVizier:
+            ROW_LIMIT = -1
+
+            def __init__(self, **kwargs):
+                captured_gaia.append(kwargs.get('columns'))
+
+        monkeypatch.setattr(gaia, 'Vizier', RecordingGaiaVizier)
+        monkeypatch.setattr(
+            ab, '_vizier_query_region',
+            lambda *a, **kw: [Table({
+                'Source': np.array([20], dtype=np.int64),
+                'DR3Name': ['Gaia DR3 20'],
+                'RA_ICRS': [2.7167] * u.deg,
+                'DE_ICRS': [-54.2906] * u.deg,
+                'pmRA': [1.0] * (u.mas / u.yr),
+                'pmDE': [1.0] * (u.mas / u.yr),
+                'Plx': [1.0] * u.mas,
+                'e_Plx': [0.1] * u.mas,
+                'RV': [0.0] * (u.km / u.s),
+                'e_RV': [1.0] * (u.km / u.s),
+                'VarFlag': ['CONSTANT'],
+                'NSS': [0],
+                'Gal': [0],
+                'QSO': [0],
+                'Dup': [0],
+                'Gmag': [11.5] * u.mag,
+                'e_Gmag': [0.01] * u.mag,
+                'RUWE': [1.01],
+            })],
+        )
+        gaia_viz = gaia.gaiadr3((2.7167, -54.2906), '1 arcmin', band=['G'],
+                                backend='vizier', extra_columns='RUWE')
+        assert_in('RUWE', captured_gaia[0])
+        assert_in('RUWE', gaia_viz.query_table.colnames)
+
+        # SIMBAD extra_columns forwarded to add_votable_fields and retained
+        added_fields = []
+
+        class FakeSimbad:
+            ROW_LIMIT = -1
+
+            def __init__(self, **kwargs):
+                pass
+
+            def add_votable_fields(self, *fields):
+                added_fields.extend(fields)
+
+            def query_region(self, center, radius):
+                return Table({
+                    'main_id': ['* alf CMa'],
+                    'ra': [101.287] * u.deg,
+                    'dec': [-16.716] * u.deg,
+                    'pmra': [0.0] * (u.mas / u.yr),
+                    'pmdec': [0.0] * (u.mas / u.yr),
+                    'coo_bibcode': ['bib'],
+                    'otype': ['Star'],
+                })
+
+            def list_votable_fields(self):
+                return Table({'name': ['main_id', 'ra', 'dec', 'otype']})
+
+        monkeypatch.setattr(simbad_mod, 'Simbad', FakeSimbad)
+        sim_cat = simbad_mod.SimbadSourcesCatalog(
+            (101.287, -16.716), '10 arcsec', extra_columns='otype'
+        )
+        assert_in('otype', added_fields)
+        assert_equal(sim_cat.extra_columns, ['otype'])
+        assert_in('otype', sim_cat.query_table.colnames)
+        assert_in('otype', sim_cat.available_columns())
+        assert_in('otype', simbad_mod.SimbadSourcesCatalog.available_columns())
+
+    def test_available_columns_vizier_alternative_and_fallback(self, monkeypatch, caplog):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+        from astropop.catalogs import _online_tools as ot
+        from astropop.catalogs import gaia
+
+        with pytest.raises(ValueError, match='Call available_columns'):
+            vizier.VizierSourcesCatalog.available_columns()
+        with pytest.raises(ValueError, match='No alternative backend'):
+            ab.alternative_available_columns('ucac4')
+
+        schema_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<RESOURCE><TABLE>'
+            b'<FIELD name="RAJ2000" datatype="double" unit="deg"/>'
+            b'<FIELD name="DEJ2000" datatype="double" unit="deg"/>'
+            b'<FIELD name="Vmag" datatype="float" unit="mag"/>'
+            b'</TABLE></RESOURCE></VOTABLE>'
+        )
+        err_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<INFO name="Error" value="busy"/>'
+            b'</VOTABLE>'
+        )
+        empty_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<RESOURCE/>'
+            b'</VOTABLE>'
+        )
+
+        # Direct _vizier_available_columns tests (XML error failover, non-XML/empty)
+        schema_mode = {'value': 'failover'}
+
+        class SchemaVizier:
+            VIZIER_SERVER = 'vizier.cds.unistra.fr'
+            ROW_LIMIT = -1
+
+            def __init__(self, **kwargs):
+                self.columns = kwargs.get('columns')
+
+            def query_region_async(self, center, radius):
+                mode = schema_mode['value']
+                if mode == 'failover':
+                    if self.VIZIER_SERVER == 'vizier.cds.unistra.fr':
+                        return SimpleNamespace(content=err_xml, raise_for_status=lambda: None)
+                    return SimpleNamespace(content=schema_xml, raise_for_status=lambda: None)
+                if mode == 'non_xml':
+                    return SimpleNamespace(content=b'not xml', raise_for_status=lambda: None)
+                if mode == 'empty':
+                    return SimpleNamespace(content=empty_xml, raise_for_status=lambda: None)
+                raise TimeoutError('vizier offline')
+
+        monkeypatch.setattr(ot, 'Vizier', SchemaVizier)
+        cols = ot._vizier_available_columns('II/349/ps1')
+        assert_equal(cols, ['RAJ2000', 'DEJ2000', 'Vmag'])
+        assert_equal(
+            vizier.ucac4.available_columns(backend='auto'),
+            ['RAJ2000', 'DEJ2000', 'Vmag'],
+        )
+
+        schema_mode['value'] = 'non_xml'
+        assert_equal(ot._vizier_available_columns('II/349/ps1'), [])
+        schema_mode['value'] = 'empty'
+        assert_equal(ot._vizier_available_columns('II/349/ps1'), [])
+
+        # Alternative backend metadata lookups (TAP, PS1 metadata.json, GSC242 SR=0)
+        tap_cols_xml = self._make_votable_bytes(
+            ['column_name'], ['char'], [''], [['source_id'], ['c_star']],
+        )
+        gsc_schema_xml = (
+            b'<?xml version="1.0"?>'
+            b'<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+            b'<RESOURCE><TABLE>'
+            b'<FIELD name="hstID" datatype="char"/>'
+            b'<FIELD name="ra" datatype="double" unit="deg"/>'
+            b'</TABLE></RESOURCE></VOTABLE>'
+        )
+
+        def fake_alt_get(url, params):
+            if 'metadata.json' in url:
+                return SimpleNamespace(
+                    json=lambda: [{'name': 'objID'}, {'name': 'gMeanKronMag'}]
+                )
+            if params.get('CAT') == 'GSC242':
+                return SimpleNamespace(content=gsc_schema_xml)
+            return SimpleNamespace(content=tap_cols_xml)
+
+        monkeypatch.setattr(ab, '_get_with_retry', fake_alt_get)
+        assert_equal(
+            vizier.ps1.available_columns(backend='alternative'),
+            ['objID', 'gMeanKronMag'],
+        )
+        assert_equal(
+            vizier.gsc242.available_columns(backend='alternative'),
+            ['hstID', 'ra'],
+        )
+        assert_equal(
+            vizier.gaia_syntphot.available_columns(backend='alternative'),
+            ['ra', 'dec', 'source_id', 'c_star'],
+        )
+        assert_equal(
+            gaia.gaiadr3.available_columns(backend='alternative'),
+            ['source_id', 'c_star'],
+        )
+
+        # Fallback on empty VizieR schema -> alternative, and strict vizier failure
+        with caplog.at_level('WARNING', logger='astropop'):
+            assert_equal(
+                vizier.ps1.available_columns(backend='auto'),
+                ['objID', 'gMeanKronMag'],
+            )
+        assert_in('no schema columns', caplog.text)
+        with pytest.raises(RuntimeError, match='Could not retrieve available columns'):
+            vizier.ps1.available_columns(backend='vizier')
+
+        # Fallback on VizieR error -> alternative, and strict vizier re-raises
+        schema_mode['value'] = 'timeout'
+        caplog.clear()
+        with caplog.at_level('WARNING', logger='astropop'):
+            assert_equal(
+                gaia.gaiadr3.available_columns(backend='auto'),
+                ['source_id', 'c_star'],
+            )
+        assert_in('schema lookup failed', caplog.text)
+        with pytest.raises(TimeoutError, match='TimeOut obtained'):
+            gaia.gaiadr3.available_columns(backend='vizier')
+
+        # Instance calls on VizierSourcesCatalog and GaiaDR3SourcesCatalog
+        ps1_csv = (
+            'objID,raMean,decMean,epochMean,qualityFlag,nDetections\n'
+            '1,101.287,-16.716,56000.0,16,5\n'
+        )
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: (
+                SimpleNamespace(json=lambda: [{'name': 'objID'}, {'name': 'raMean'}])
+                if 'metadata.json' in url
+                else SimpleNamespace(content=tap_cols_xml)
+                if 'tap_schema' in params.get('QUERY', '')
+                else SimpleNamespace(text=ps1_csv)
+            ),
+        )
+        ps1_inst = vizier.ps1((101.287, -16.716), '1 arcmin',
+                              band=None, backend='alternative')
+        assert_equal(ps1_inst.available_columns(), ['objID', 'raMean'])
+
+        gaia_xml = self._make_votable_bytes(
+            [
+                'source_id', 'designation', 'ra', 'dec', 'pmra', 'pmdec',
+                'parallax', 'parallax_error', 'radial_velocity',
+                'radial_velocity_error', 'phot_variable_flag',
+                'non_single_star', 'in_galaxy_candidates',
+                'in_qso_candidates', 'duplicated_source',
+            ],
+            [
+                'long', 'char', 'double', 'double', 'double', 'double',
+                'double', 'float', 'float', 'float', 'char',
+                'short', 'boolean', 'boolean', 'boolean',
+            ],
+            [
+                '', '', 'deg', 'deg', 'mas / yr', 'mas / yr',
+                'mas', 'mas', 'km / s', 'km / s', '',
+                '', '', '', '',
+            ],
+            [[20, 'Gaia DR3 20', 2.7167, -54.2906, 3.0, -4.0, 1.2, 0.04,
+              -5.0, 0.5, 'CONSTANT', 0, False, False, False]],
+        )
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: (
+                SimpleNamespace(content=tap_cols_xml)
+                if 'tap_schema' in params.get('QUERY', '')
+                else SimpleNamespace(content=gaia_xml)
+            ),
+        )
+        gaia_inst = gaia.gaiadr3((2.7167, -54.2906), '1 arcmin',
+                                 band=None, backend='alternative')
+        assert_equal(gaia_inst.available_columns(), ['source_id', 'c_star'])

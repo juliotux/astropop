@@ -14,16 +14,20 @@ from astropy.time import Time
 from astroquery.vizier import Vizier
 
 from ._archive_backends import (
+    available_columns_with_fallback,
     query_gaiadr3_esa,
     query_with_vizier_fallback,
     validate_backend,
 )
 from ._online_tools import (
+    _append_unique_columns,
+    _ClassOrInstanceMethod,
     _column_quantity,
     _create_astroquery_client,
     _masked_to_bool,
     _masked_to_float,
     _masked_to_int,
+    _normalize_extra_columns,
 )
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ..math import QFloat
@@ -72,11 +76,16 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         automatically fall back to the ESA Gaia Archive TAP service if VizieR
         fails or returns no rows. ``'vizier'`` disables the ESA fallback, and
         ``'alternative'`` queries the ESA Gaia Archive directly.
+    extra_columns
+        Optional column name or sequence of extra column names to include
+        in the query table beyond the catalog's default columns and requested
+        ``band`` magnitudes. Columns are retained on ``query_table``.
 
     Raises
     ------
     ValueError
-        If a ``band`` not available in the filters is passed.
+        If a ``band`` not available in the filters is passed or ``extra_columns``
+        contains non-string/empty entries.
 
     References
     ----------
@@ -122,19 +131,50 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         *,
         find_mirror: bool=False,
         backend: _t.Literal['auto', 'vizier', 'alternative']='auto',
+        extra_columns: _t.Sequence[str] | str | None=None,
     ) -> None:
         """Configure the Gaia query and immediately retrieve the requested field."""
         self._max_g_mag = max_g_mag
         self._backend = validate_backend(backend, 'gaiadr3')
+        self._extra_columns = _normalize_extra_columns(extra_columns)
         super().__init__(center, radius=radius, band=band,
                          find_mirror=find_mirror)
+
+    @property
+    def extra_columns(self) -> list[str]:
+        """Return requested extra query column names."""
+        return list(self._extra_columns)
+
+    @_ClassOrInstanceMethod
+    def available_columns(
+        cls,
+        backend: _t.Literal['auto', 'vizier', 'alternative'] | None=None,
+        *,
+        find_mirror: bool=False,
+    ) -> list[str]:
+        """List available Gaia DR3 column names on VizieR or ESA Gaia TAP."""
+        if isinstance(cls, GaiaDR3SourcesCatalog):
+            resolved_backend = cls._backend if backend is None else backend
+            resolved_mirror = find_mirror or cls._find_mirror
+        else:
+            resolved_backend = 'auto' if backend is None else backend
+            resolved_mirror = find_mirror
+        return available_columns_with_fallback(
+            'gaiadr3',
+            GaiaDR3SourcesCatalog._table,
+            resolved_backend,
+            find_mirror=resolved_mirror,
+        )
 
     def _requested_columns(self) -> list[str]:
         """Return VizieR columns restricted to requested photometric bands."""
         mag_cols: list[str] = []
         for band in self.filters:
             mag_cols.extend(self._mag_columns[band])
-        return [*self._base_pre_columns, *mag_cols, *self._base_post_columns]
+        return _append_unique_columns(
+            [*self._base_pre_columns, *mag_cols, *self._base_post_columns],
+            self._extra_columns,
+        )
 
     def _setup_catalog(self) -> None:
         """Configure the VizieR Gaia DR3 client without a client-side row limit."""
@@ -223,6 +263,7 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
                 self._radius,
                 self.filters,
                 max_g_mag=self._max_g_mag,
+                extra_columns=self._extra_columns,
             ),
             empty_error='No online catalog result found.',
         )

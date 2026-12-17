@@ -20,15 +20,19 @@ from astroquery.vizier import Vizier
 from astropy.time import Time
 
 from ._archive_backends import (
+    available_columns_with_fallback,
     query_alternative_backend,
     query_with_vizier_fallback,
     validate_backend,
 )
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ._online_tools import (
+    _append_unique_columns,
+    _ClassOrInstanceMethod,
     _column_quantity,
     _create_astroquery_client,
     _masked_to_float,
+    _normalize_extra_columns,
 )
 from ..py_utils import string_fix
 from ..math import qfloat
@@ -90,12 +94,17 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         ``gaia_syntphot``) automatically fall back to that archive if VizieR
         fails or returns an empty result. ``'vizier'`` forces VizieR only, and
         ``'alternative'`` queries the archive backend directly.
+    extra_columns
+        Optional column name or sequence of extra column names to include
+        in the query table beyond the catalog's default columns and requested
+        ``band`` magnitudes. Columns are retained on ``query_table``.
 
     Raises
     ------
     ValueError
-        If a ``band`` not available in the filters is passed or ``backend``
-        is invalid or unsupported for the catalog.
+        If a ``band`` not available in the filters is passed, ``backend``
+        is invalid or unsupported for the catalog, or ``extra_columns``
+        contains non-string/empty entries.
 
     References
     ----------
@@ -104,6 +113,9 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
        Supplement Series, 143, 23-32, :doi:`10.1051/aas:2000169`,
        :bibcode:`2000A&AS..143...23O`.
     """
+
+    _catalog_name: str | None = None
+    _table: str | None = None
 
     def __init__(
         self,
@@ -114,16 +126,54 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         *,
         find_mirror: bool=False,
         backend: _t.Literal['auto', 'vizier', 'alternative']='auto',
+        extra_columns: _t.Sequence[str] | str | None=None,
     ) -> None:
         """Load the YAML schema, configure VizieR and query the requested field."""
         self.name = path.splitext(path.basename(config_file))[0]
         self._backend = validate_backend(backend, self.name)
+        self._extra_columns = _normalize_extra_columns(extra_columns)
         with open(config_file, 'r', encoding='utf-8') as f:
             self._conf = yaml.safe_load(f)
         self._table = self._conf['table']
         self._available_filters = self._get_available_filters()
 
         super().__init__(center, radius, band=band, find_mirror=find_mirror)
+
+    @property
+    def extra_columns(self) -> list[str]:
+        """Return requested extra query column names."""
+        return list(self._extra_columns)
+
+    @_ClassOrInstanceMethod
+    def available_columns(
+        cls,
+        backend: _t.Literal['auto', 'vizier', 'alternative'] | None=None,
+        *,
+        find_mirror: bool=False,
+    ) -> list[str]:
+        """List available column names on VizieR or its alternative backend."""
+        if isinstance(cls, VizierSourcesCatalog):
+            catalog_name = cls.name
+            table = cls._table
+            resolved_backend = cls._backend if backend is None else backend
+            resolved_mirror = find_mirror or cls._find_mirror
+        else:
+            catalog_name = cls._catalog_name or ''
+            table = cls._table
+            resolved_backend = 'auto' if backend is None else backend
+            resolved_mirror = find_mirror
+
+        if not table or not catalog_name:
+            raise ValueError(
+                'Call available_columns() on a packaged catalog class '
+                '(e.g. vizier.ps1.available_columns()) or a catalog instance.'
+            )
+        return available_columns_with_fallback(
+            catalog_name,
+            table,
+            resolved_backend,
+            find_mirror=resolved_mirror,
+        )
 
     def _get_available_filters(self) -> list[str] | None:
         """Get the available filters."""
@@ -261,9 +311,10 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         if self._backend == 'alternative':
             self._v = None
             return
-        raw_columns = list(dict.fromkeys(
-            list(self._conf['columns']) + self._get_mag_columns(self.filters)
-        ))
+        raw_columns = _append_unique_columns(
+            list(self._conf['columns']) + self._get_mag_columns(self.filters),
+            self._extra_columns,
+        )
         original_names = {alias: original for original, alias in
                           self._conf.get('column_aliases', {}).items()}
         self._columns = [original_names.get(column, column)
@@ -285,7 +336,11 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
             self._center,
             self._radius,
             lambda: query_alternative_backend(
-                self.name, self._center, self._radius, self.filters
+                self.name,
+                self._center,
+                self._radius,
+                self.filters,
+                extra_columns=self._extra_columns,
             ),
         )
 
@@ -387,6 +442,8 @@ def __getattr__(name: str) -> type[VizierSourcesCatalog]:
         NewViz.__name__ = name
         NewViz.__qualname__ = name
         NewViz.__module__ = __name__
+        NewViz._catalog_name = name
+        NewViz._table = conf['table']
         NewViz.__doc__ = f"``{name}`` Vizier catalog."
         NewViz.help = staticmethod(help)
         NewViz.__doc__ += VizierSourcesCatalog.__doc__

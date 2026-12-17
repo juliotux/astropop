@@ -15,8 +15,15 @@ import warnings
 from astroquery.simbad import Simbad
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import _column_quantity, _create_astroquery_client, \
-                           _timeout_retry, astroquery_query, astroquery_skycoord
+from ._online_tools import (
+    _ClassOrInstanceMethod,
+    _column_quantity,
+    _create_astroquery_client,
+    _normalize_extra_columns,
+    _timeout_retry,
+    astroquery_query,
+    astroquery_skycoord,
+)
 from ..py_utils import string_fix
 
 
@@ -231,11 +238,16 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         If `True`, ask Astroquery to select the fastest available SIMBAD
         mirror. Requires ``astroquery>=0.4.12``; older versions emit a warning
         and use the default server. Default is `False`.
+    extra_columns
+        Optional VOTable field name or sequence of field names to request via
+        ``Simbad.add_votable_fields`` beyond the default coordinate, proper-motion
+        and bibcode columns. Fields are retained on ``query_table``.
 
     Raises
     ------
     ValueError
-        If a ``band`` not available in the filters is passed.
+        If a ``band`` not available in the filters is passed or ``extra_columns``
+        contains non-string/empty entries.
 
     References
     ----------
@@ -256,11 +268,37 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         band: str | _t.Sequence[str] | None=None,
         *,
         find_mirror: bool=False,
+        extra_columns: _t.Sequence[str] | str | None=None,
     ) -> None:
         """Query the requested field, leaving photometry disabled by default."""
+        self._extra_columns = _normalize_extra_columns(extra_columns)
         # Just change the default behavior of band to None
         super(SimbadSourcesCatalog, self).__init__(
             center, radius, band, find_mirror=find_mirror)
+
+    @property
+    def extra_columns(self) -> list[str]:
+        """Return requested extra SIMBAD VOTable field names."""
+        return list(self._extra_columns)
+
+    @_ClassOrInstanceMethod
+    def available_columns(
+        cls,
+        *,
+        find_mirror: bool=False,
+    ) -> list[str]:
+        """List available SIMBAD VOTable field names from Astroquery."""
+        if isinstance(cls, SimbadSourcesCatalog):
+            resolved_mirror = find_mirror or cls._find_mirror
+            client = (
+                cls._s
+                if cls._s is not None and not find_mirror
+                else _create_astroquery_client(Simbad, find_mirror=resolved_mirror)
+            )
+        else:
+            client = _create_astroquery_client(Simbad, find_mirror=find_mirror)
+        fields = _timeout_retry(client.list_votable_fields)
+        return [str(name) for name in fields['name']]
 
     def _resolve_center(
         self,
@@ -300,6 +338,8 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         self._s.add_votable_fields('pmra', 'pmdec', 'coo_bibcode')
         if self.filters:
             self._s.add_votable_fields('flux')
+        if self._extra_columns:
+            self._s.add_votable_fields(*self._extra_columns)
 
     def _do_query(self) -> None:
         """Query SIMBAD and populate identifiers, coordinates and photometry.
