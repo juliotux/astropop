@@ -431,11 +431,7 @@ def _vizier_available_columns(table: str, *, find_mirror: bool=False) -> list[st
     center = SkyCoord(0.0, 0.0, unit='deg')
     radius = Angle('1 arcsec')
 
-    def _fetch_schema(max_retries: int) -> list[str]:
-        response: _t.Any = _timeout_retry(
-            client.query_region_async, center, radius=radius,
-            max_retries=max_retries
-        )
+    def _parse_fields(response: _t.Any) -> list[str]:
         if hasattr(response, 'raise_for_status'):
             response.raise_for_status()
         err_msg = _votable_error_message(response)
@@ -449,6 +445,25 @@ def _vizier_available_columns(table: str, *, find_mirror: bool=False) -> list[st
         if not tables:
             return []
         return [str(field.name) for field in tables[0].fields]
+
+    def _fetch_schema(max_retries: int) -> list[str]:
+        response: _t.Any = _timeout_retry(
+            client.query_region_async, center, radius=radius,
+            max_retries=max_retries
+        )
+        cols = _parse_fields(response)
+        if cols:
+            return cols
+        # Some VizieR mirrors omit <TABLE> when ROW_LIMIT=0 matches 0 rows.
+        client.ROW_LIMIT = 1
+        try:
+            fallback_resp: _t.Any = _timeout_retry(
+                client.query_region_async, center, radius=Angle('1 deg'),
+                max_retries=max_retries
+            )
+            return _parse_fields(fallback_resp)
+        finally:
+            client.ROW_LIMIT = 0
 
     return _vizier_execute_with_failover(client, _fetch_schema)
 
