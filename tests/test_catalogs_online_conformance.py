@@ -315,3 +315,104 @@ class Test_VizierConformance(_SchemaChecks):
                     self.column(table, key, 'fiu', u.mag)
         if len(table) == 0:
             pytest.skip(f'VizieR ({name}): server returned valid schema with 0 rows')
+
+
+class Test_AlternativeBackendsConformance(_SchemaChecks):
+    def test_gsc242_stsci_schema(self):
+        with self._skip_on_connection_error('STScI GSC2.4.2'):
+            r = requests.get(
+                'https://gsss.stsci.edu/webservices/vo/ConeSearch.aspx',
+                params={'CAT': 'GSC242', 'RA': 2.716748, 'DEC': -54.290647,
+                        'SR': 0.005},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'hstID', 'USO')
+        self.column(table, 'ra', 'f', u.deg)
+        self.column(table, 'dec', 'f', u.deg)
+        self.column(table, 'rapm', 'f', u.mas / u.yr)
+        self.column(table, 'decpm', 'f', u.mas / u.yr)
+        self.column(table, 'epoch', 'f', u.yr)
+        self.column(table, 'VMag', 'f', u.mag)
+        self.column(table, 'VMagErr', 'f', u.mag)
+
+    def test_skymapper_tap_schema(self):
+        query = (
+            'SELECT TOP 5 object_id, smss_j, raj2000, dej2000, '
+            'mean_epoch, flags, class_star, g_psf, e_g_psf FROM dr4.master '
+            "WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
+            "CIRCLE('ICRS', 2.716748, -54.290647, 0.0167))"
+        )
+        with self._skip_on_connection_error('ANU SkyMapper DR4 TAP'):
+            r = requests.get(
+                'https://api.skymapper.nci.org.au/public/tap/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'object_id', 'iu')
+        self.column(table, 'smss_j', 'USO')
+        self.column(table, 'raj2000', 'f', u.deg)
+        self.column(table, 'dej2000', 'f', u.deg)
+        self.column(table, 'mean_epoch', 'f', u.d)
+        self.column(table, 'g_psf', 'f', u.mag)
+        self.column(table, 'e_g_psf', 'f', u.mag)
+
+    def test_ps1_mast_schema(self):
+        with self._skip_on_connection_error('STScI MAST PS1'):
+            r = requests.get(
+                'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr1/mean.csv',
+                params={'ra': 101.28715, 'dec': -16.7161158, 'radius': 0.0167,
+                        'pagesize': 5,
+                        'columns': '[objID,raMean,decMean,epochMean,'
+                                   'gMeanPSFMag,gMeanPSFMagErr]'},
+                timeout=30,
+            )
+            r.raise_for_status()
+            table = Table.read(io.BytesIO(r.content), format='ascii.csv')
+
+        assert len(table) > 0
+        self.column(table, 'objID', 'iu')
+        self.column(table, 'raMean', 'f')
+        self.column(table, 'decMean', 'f')
+        self.column(table, 'epochMean', 'f')
+        self.column(table, 'gMeanPSFMag', 'f')
+        self.column(table, 'gMeanPSFMagErr', 'f')
+
+    @pytest.mark.gaia_query
+    def test_gaia_syntphot_esa_schema(self):
+        query = (
+            'SELECT TOP 5 g.source_id, g.ra, g.dec, s.c_star, '
+            's.v_jkc_mag, s.y_ps1_mag '
+            'FROM gaiadr3.gaia_source AS g '
+            'JOIN gaiadr3.synthetic_photometry_gspc AS s USING(source_id) '
+            "WHERE 1=CONTAINS(POINT('ICRS', g.ra, g.dec), "
+            "CIRCLE('ICRS', 2.716748, -54.290647, 0.05))"
+        )
+        with self._skip_on_connection_error('ESA Gaia TAP'):
+            r = requests.get(
+                'https://gea.esac.esa.int/tap-server/tap/sync',
+                params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                        'FORMAT': 'votable', 'QUERY': query},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'source_id', 'iu')
+        self.column(table, 'ra', 'f', u.deg)
+        self.column(table, 'dec', 'f', u.deg)
+        self.column(table, 'c_star', 'f')
+        self.column(table, 'v_jkc_mag', 'f', u.mag)
+        self.column(table, 'y_ps1_mag', 'f', u.mag)

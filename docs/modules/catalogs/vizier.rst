@@ -22,16 +22,30 @@ recipe makes a live query; its result count depends on the service:
     >>> print('Bands:', catalog.filters)  # doctest: +SKIP
     >>> print(catalog.table()[:5])  # doctest: +SKIP
 
-Constructors accept ``center``, ``radius``, ``band``, and ``find_mirror``.
-``band='all'`` selects all configured filters; ``band=None`` disables normalized
-photometry; a list selects named filters. Pass ``find_mirror=True`` (requires
-``astroquery>=0.4.12``; older versions warn and keep the default server) to ask
-Astroquery to select the fastest responding VizieR mirror, and the fastest
-SIMBAD mirror when resolving object-name centers. ``find_mirror`` defaults to
-``False``. Column requests are assembled from the configuration,
-including its available magnitude columns, so selecting fewer bands does not
-guarantee a smaller remote response. Use :doc:`selection` for
-service selection, query provenance and failure handling.
+Constructors accept ``center``, ``radius``, ``band``, ``find_mirror``, and
+``backend``. ``band='all'`` selects all configured filters; ``band=None``
+disables normalized photometry; a list selects named filters. Pass
+``find_mirror=True`` (requires ``astroquery>=0.4.12``; older versions warn and
+keep the default server) to ask Astroquery to select the fastest responding
+VizieR mirror, and the fastest SIMBAD mirror when resolving object-name centers.
+``find_mirror`` defaults to ``False``.
+
+Use ``backend`` (``'auto'``, ``'vizier'``, or ``'alternative'``) to control
+archive routing. With the default ``backend='auto'``, catalogs that have a
+configured official non-VizieR archive backend automatically fall back to that
+archive when VizieR fails or returns no tables:
+
+* ``vizier.gsc242`` -> STScI GSSS GSC 2.4.2 IVOA ConeSearch
+* ``vizier.skymapper`` -> ANU/NCI SkyMapper DR4 TAP (``dr4.master``)
+* ``vizier.ps1`` -> STScI MAST Pan-STARRS DR1 API (``panstarrs/dr1/mean``)
+* ``vizier.gaia_syntphot`` -> ESA Gaia Archive TAP (``gaiadr3.synthetic_photometry_gspc``)
+
+Pass ``backend='vizier'`` to disable fallback, or ``backend='alternative'`` to
+query the primary archive directly (which raises ``ValueError`` for catalogs
+without a configured alternative backend). Column requests for VizieR are
+assembled from the configuration, including its available magnitude columns, so
+selecting fewer bands does not guarantee a smaller remote response. Use
+:doc:`selection` for service selection, query provenance and failure handling.
 
 Inspect packaged descriptions without a query:
 
