@@ -18,11 +18,15 @@ Archive table. The release content, selection and
 limitations are described by `Gaia Collaboration et al. (2023), A&A 674, A1
 <https://arxiv.org/abs/2208.00211>`_ [2]_.
 
-|GaiaDR3SourcesCatalog| uses ``astroquery.vizier.Vizier`` to query
-``I/355/gaiadr3`` when constructed. Supply a center, radius and optional bands;
-the |gaiadr3| callable is an alias for the same class. Pass
-``find_mirror=True`` (requires ``astroquery>=0.4.12``) to select the fastest
-responding VizieR and SIMBAD mirrors automatically; it defaults to ``False``.
+|GaiaDR3SourcesCatalog| queries VizieR table ``I/355/gaiadr3`` by default and
+automatically falls back to the official ESA Gaia Archive TAP service
+(``gaiadr3.gaia_source``) when ``backend='auto'`` (default) and VizieR fails
+or returns no tables. Pass ``backend='vizier'`` to restrict queries to VizieR,
+or ``backend='alternative'`` to query the ESA Gaia Archive directly. Supply a
+center, radius and optional bands; the |gaiadr3| callable is an alias for the
+same class. Pass ``find_mirror=True`` (requires ``astroquery>=0.4.12``) to
+select the fastest responding VizieR and SIMBAD mirrors automatically; it
+defaults to ``False``.
 Name centers such as Sirius can involve name resolution as well as the catalog
 request. These live-query recipes are not executed by documentation builds;
 the returned rows depend on the service:
