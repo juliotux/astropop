@@ -13,8 +13,6 @@ from astropy.time import Time as _Time
 from astropy.table import Column as _Column, MaskedColumn as _MaskedColumn, Table
 from .._typing import QuantityInput as _QuantityInput
 
-import copy
-import abc
 import numpy as np
 from astropy.coordinates import SkyCoord, Angle
 
