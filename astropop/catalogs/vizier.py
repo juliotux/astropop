@@ -16,12 +16,18 @@ from pathlib import Path
 import numpy as np
 import yaml
 from astropy.coordinates import Angle, SkyCoord
+from astroquery.exceptions import RemoteServiceError, TableParseError, TimeoutError as AstroqueryTimeoutError
 from astroquery.vizier import Vizier
 from astropy.time import Time
+import requests
 
+from ._archive_backends import (alternative_backend_name,
+                                has_alternative_backend,
+                                query_alternative_backend)
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ._online_tools import _column_quantity, _create_astroquery_client, \
                            _masked_to_float, _vizier_query_region
+from ..logger import logger
 from ..py_utils import string_fix
 from ..math import qfloat
 
@@ -74,11 +80,19 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         (and SIMBAD mirror when resolving object-name centers). Requires
         ``astroquery>=0.4.12``; older versions emit a warning and use the
         default servers. Default is `False`.
+    backend
+        Query backend selector: ``'auto'`` (default), ``'vizier'``, or
+        ``'alternative'``. With ``'auto'``, catalogs that have an official
+        non-VizieR archive backend (``gsc242``, ``skymapper``, ``ps1``, and
+        ``gaia_syntphot``) automatically fall back to that archive if VizieR
+        fails or returns an empty result. ``'vizier'`` forces VizieR only, and
+        ``'alternative'`` queries the archive backend directly.
 
     Raises
     ------
     ValueError
-        If a ``band`` not available in the filters is passed.
+        If a ``band`` not available in the filters is passed or ``backend``
+        is invalid or unsupported for the catalog.
 
     References
     ----------
@@ -96,9 +110,20 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         band: str | _t.Sequence[str] | None='all',
         *,
         find_mirror: bool=False,
+        backend: _t.Literal['auto', 'vizier', 'alternative']='auto',
     ) -> None:
         """Load the YAML schema, configure VizieR and query the requested field."""
         self.name = path.splitext(path.basename(config_file))[0]
+        if backend not in ('auto', 'vizier', 'alternative'):
+            raise ValueError(
+                f'Unknown backend {backend!r}. '
+                'Expected "auto", "vizier", or "alternative".'
+            )
+        if backend == 'alternative' and not has_alternative_backend(self.name):
+            raise ValueError(
+                f'No alternative backend available for catalog {self.name!r}.'
+            )
+        self._backend = backend
         with open(config_file, 'r', encoding='utf-8') as f:
             self._conf = yaml.safe_load(f)
         self._table = self._conf['table']
@@ -239,6 +264,9 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
 
     def _setup_catalog(self) -> None:
         """Configure the VizieR table and columns without a client-side row limit."""
+        if self._backend == 'alternative':
+            self._v = None
+            return
         raw_columns = list(dict.fromkeys(
             list(self._conf['columns']) + self._get_mag_columns(self.filters)
         ))
@@ -254,16 +282,63 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         )
         self._v.ROW_LIMIT = -1
 
+    def _query_backend_table(self) -> _Table:
+        """Fetch raw query rows from VizieR and/or the alternative backend."""
+        if self._backend == 'alternative':
+            return query_alternative_backend(
+                self.name, self._center, self._radius, self.filters
+            )
+
+        fallback_errors = (
+            TimeoutError,
+            AstroqueryTimeoutError,
+            requests.exceptions.RequestException,
+            TableParseError,
+            RemoteServiceError,
+        )
+        can_fallback = (
+            self._backend == 'auto' and has_alternative_backend(self.name)
+        )
+        try:
+            q = _vizier_query_region(self._v, self._center, self._radius)
+        except fallback_errors as exc:
+            if not can_fallback:
+                raise
+            logger.warning(
+                'VizieR query failed for %r (%s); falling back to %s.',
+                self.name,
+                exc,
+                alternative_backend_name(self.name),
+            )
+            return query_alternative_backend(
+                self.name, self._center, self._radius, self.filters
+            )
+
+        if q is not None and len(q) > 0:
+            return q[0]
+
+        if can_fallback:
+            logger.warning(
+                'VizieR returned no rows for %r; falling back to %s.',
+                self.name,
+                alternative_backend_name(self.name),
+            )
+            return query_alternative_backend(
+                self.name, self._center, self._radius, self.filters
+            )
+
+        raise RuntimeError('An error occured during online query.')
+
     def _do_query(self) -> None:
-        """Query VizieR and populate the catalog using its configured schema.
+        """Query VizieR (or alternative archive) and populate the catalog.
 
         Rename configured column aliases before extracting identifiers, photometry,
-        coordinates and epoch. An empty table list raises RuntimeError.
+        coordinates and epoch. An empty table raises RuntimeError.
         """
-        q = _vizier_query_region(self._v, self._center, self._radius)
-        if q is None or len(q) == 0:
+        table = self._query_backend_table()
+        if table is None or len(table) == 0:
             raise RuntimeError('An error occured during online query.')
-        self._query = q[0]
+        self._query = table
         # Recent Astroquery keeps the original VizieR column names instead
         # of converting punctuation and leading digits to underscores.
         for original, alias in self._conf.get('column_aliases', {}).items():

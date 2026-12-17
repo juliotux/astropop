@@ -2761,3 +2761,285 @@ class Test_FindMirror:
         table['Gmag'].unit = u.UnrecognizedUnit('unknown_mag')
         qmag_unknown = GaiaDR3SourcesCatalog._filter_magnitudes(table, 'G')
         assert_equal(str(qmag_unknown.unit), 'mag')
+
+
+class Test_AlternativeBackends:
+    @staticmethod
+    def _make_votable_bytes(colnames, types, units, rows, infos=()):
+        parts = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<VOTABLE version="1.4" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">',
+            '<RESOURCE>',
+        ]
+        for name, val, text in infos:
+            parts.append(f'<INFO name="{name}" value="{val}">{text}</INFO>')
+        if colnames:
+            parts.append('<TABLE>')
+            for col, dt, unit in zip(colnames, types, units):
+                unit_attr = f' unit="{unit}"' if unit else ''
+                arr = ' arraysize="*"' if dt == 'char' else ''
+                parts.append(
+                    f'<FIELD name="{col}" datatype="{dt}"{arr}{unit_attr}/>'
+                )
+            parts.append('<DATA><TABLEDATA>')
+            for row in rows:
+                tds = ''.join(f'<TD>{v}</TD>' for v in row)
+                parts.append(f'<TR>{tds}</TR>')
+            parts.append('</TABLEDATA></DATA></TABLE>')
+        parts.append('</RESOURCE></VOTABLE>')
+        return '\n'.join(parts).encode('utf-8')
+
+    def test_backend_registry_and_helpers(self, monkeypatch, caplog):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        assert_true(ab.has_alternative_backend('gsc242'))
+        assert_true(ab.has_alternative_backend('skymapper'))
+        assert_true(ab.has_alternative_backend('ps1'))
+        assert_true(ab.has_alternative_backend('gaia_syntphot'))
+        assert_false(ab.has_alternative_backend('ucac4'))
+        assert_is_not_none(ab.alternative_backend_name('ps1'))
+        assert_is_none(ab.alternative_backend_name('ucac4'))
+
+        with pytest.raises(ValueError, match='No alternative backend'):
+            ab.query_alternative_backend(
+                'ucac4', SkyCoord(10.0, 20.0, unit='deg'), Angle('1 arcmin')
+            )
+
+        # _mask_sentinel edge cases
+        tbl = Table({'a': [1.0, -999.0] * u.mag})
+        ab._mask_sentinel(tbl, 'missing')
+        ab._mask_sentinel(tbl, 'a')
+        assert_true(np.isnan(tbl['a'][1]))
+        assert_equal(tbl['a'].unit, u.mag)
+
+        empty_tbl = Table()
+        ab._mask_sentinel(empty_tbl, 'a')
+        assert_is(
+            ab._sort_by_separation(empty_tbl, SkyCoord(0, 0, unit='deg'), 'a', 'b'),
+            empty_tbl,
+        )
+
+        # _parse_votable_response: empty, overflow warning, error INFO
+        assert_equal(len(ab._parse_votable_response(self._make_votable_bytes([], [], [], []))), 0)
+
+        overflow_xml = self._make_votable_bytes(
+            ['x'], ['double'], ['deg'], [[1.0]],
+            infos=[('QUERY_STATUS', 'OVERFLOW', '')],
+        )
+        with caplog.at_level('WARNING', logger='astropop'):
+            otbl = ab._parse_votable_response(overflow_xml)
+        assert_equal(len(otbl), 1)
+        assert_in('OVERFLOW', caplog.text)
+
+        err_xml = self._make_votable_bytes(
+            [], [], [], [], infos=[('QUERY_STATUS', 'ERROR', 'bad adql')]
+        )
+        with pytest.raises(RuntimeError, match='Archive query error'):
+            ab._parse_votable_response(err_xml)
+
+        # _get_with_retry retries transient timeout once
+        calls = {'n': 0}
+
+        def fake_get(url, params=None, timeout=30.0):
+            calls['n'] += 1
+            if calls['n'] == 1:
+                raise TimeoutError('slow')
+            return SimpleNamespace(content=b'ok', raise_for_status=lambda: None)
+
+        monkeypatch.setattr(ab.requests, 'get', fake_get)
+        monkeypatch.setattr('time.sleep', lambda *_: None)
+        resp = ab._get_with_retry('https://example.test', {'a': 1})
+        assert_equal(resp.content, b'ok')
+        assert_equal(calls['n'], 2)
+
+    def test_query_gsc242_stsci_mocked(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        xml = self._make_votable_bytes(
+            ['hstID', 'ra', 'dec', 'rapm', 'decpm', 'epoch',
+             'VMag', 'VMagErr', 'BMag', 'BMagErr'],
+            ['char', 'double', 'double', 'float', 'float', 'float',
+             'float', 'float', 'float', 'float'],
+            ['', 'deg', 'deg', 'mas/yr', 'mas/yr', 'yr',
+             'mag', 'mag', 'mag', 'mag'],
+            [
+                ['FAR', 2.75, -54.30, 1.0, 2.0, 2015.5, 13.0, 0.05, 13.5, 0.06],
+                ['S17J000168', 2.7168, -54.2906, 6.1, 9.7, 2015.5, 10.626, 0.043, 11.2, 0.05],
+            ],
+        )
+        empty_xml = self._make_votable_bytes([], [], [], [])
+        responses = [xml, empty_xml]
+
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: SimpleNamespace(content=responses.pop(0)),
+        )
+        cat = vizier.gsc242((2.7167, -54.2906), '1 arcmin',
+                            band=['V'], backend='alternative')
+        assert_is_none(cat._v)
+        assert_equal(list(cat.sources_id()), ['GSC2 S17J000168', 'GSC2 FAR'])
+        assert_almost_equal(cat.mag_list('V')[0], [10.626, 0.043], decimal=3)
+        assert_almost_equal(cat.skycoord().obstime.jyear, [2015.5, 2015.5])
+
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.gsc242((2.7167, -54.2906), '1 arcmin',
+                          band=['V'], backend='alternative')
+
+    def test_query_skymapper_tap_mocked(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        xml = self._make_votable_bytes(
+            ['object_id', 'smss_j', 'raj2000', 'dej2000', 'mean_epoch',
+             'flags', 'class_star', 'g_psf', 'e_g_psf'],
+            ['long', 'char', 'double', 'double', 'double',
+             'short', 'float', 'float', 'float'],
+            ['', '', 'deg', 'deg', 'd', '', '', 'mag', 'mag'],
+            [
+                [999, 'FAR', 2.75, -54.30, 58000.0, 0, 0.9, 14.0, 0.02],
+                [503264202, '001051.99-541726.1', 2.7168, -54.2906,
+                 57880.3866, 0, 0.95, 10.5768, 0.011],
+            ],
+        )
+        empty_xml = self._make_votable_bytes([], [], [], [])
+        responses = [xml, empty_xml]
+        captured_queries = []
+
+        def fake_get(url, params):
+            captured_queries.append(params['QUERY'])
+            return SimpleNamespace(content=responses.pop(0))
+
+        monkeypatch.setattr(ab, '_get_with_retry', fake_get)
+        cat = vizier.skymapper((2.7167, -54.2906), '1 arcmin',
+                               band=['g'], backend='alternative')
+        assert_in('g_psf, e_g_psf', captured_queries[0])
+        assert_equal(cat.sources_id()[0], 'SMSS-DR4 503264202')
+        assert_almost_equal(cat.mag_list('g')[0], [10.5768, 0.011], decimal=4)
+        assert_almost_equal(cat.skycoord().obstime.mjd[0], 57880.3866)
+
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.skymapper((2.7167, -54.2906), '1 arcmin',
+                             band=['g'], backend='alternative')
+
+    def test_query_ps1_mast_pagination_and_sentinels(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        page1 = (
+            'objID,raMean,decMean,epochMean,qualityFlag,nDetections,gMeanPSFMag,gMeanPSFMagErr\n'
+            '200,101.30,-16.72,56000.0,16,5,15.0,0.02\n'
+            '100,101.287,-16.716,-999.0,16,5,-999.0,-999.0\n'
+        )
+        page2 = (
+            'objID,raMean,decMean,epochMean,qualityFlag,nDetections,gMeanPSFMag,gMeanPSFMagErr\n'
+            '300,101.29,-16.718,56100.5,16,5,13.5,0.01\n'
+        )
+        empty_pages = ['', 'objID,raMean,decMean,epochMean,qualityFlag,nDetections,gMeanPSFMag,gMeanPSFMagErr\n']
+        pages = [page1, page2, empty_pages[0], empty_pages[1]]
+
+        monkeypatch.setattr(ab, '_MAST_PS1_PAGESIZE', 2)
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: SimpleNamespace(text=pages.pop(0)),
+        )
+        cat = vizier.ps1((101.28715, -16.7161158), '1 arcmin',
+                         band=['g'], backend='alternative')
+        assert_equal(list(cat.sources_id()), ['PS1 100', 'PS1 300', 'PS1 200'])
+        assert_true(np.isnan(cat.magnitude('g').nominal[0]))
+        assert_true(np.isnan(cat.magnitude('g').std_dev[0]))
+        assert_almost_equal(cat.mag_list('g')[1], [13.5, 0.01], decimal=3)
+        assert_true(bool(cat.skycoord().obstime.mask[0]))
+
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match='An error occured during online query.'):
+                vizier.ps1((101.28715, -16.7161158), '1 arcmin',
+                           band=['g'], backend='alternative')
+
+    def test_query_gaia_syntphot_esa_mocked(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        xml = self._make_votable_bytes(
+            ['source_id', 'ra', 'dec', 'c_star', 'v_jkc_mag', 'y_ps1_mag'],
+            ['long', 'double', 'double', 'float', 'float', 'float'],
+            ['', 'deg', 'deg', '', 'mag', 'mag'],
+            [
+                [111, 2.75, -54.30, 0.0, 14.0, 13.8],
+                [4923784391133336960, 2.7168, -54.2906, -0.0028, 10.5963, 10.123],
+            ],
+        )
+        empty_xml = self._make_votable_bytes([], [], [], [])
+        responses = [xml, empty_xml]
+
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: SimpleNamespace(content=responses.pop(0)),
+        )
+        cat = vizier.gaia_syntphot((2.7167, -54.2906), '1 arcmin',
+                                   band=['V', 'y'], backend='alternative')
+        assert_equal(cat.sources_id()[0], 'Gaia DR3 4923784391133336960')
+        assert_almost_equal(cat.magnitude('V').nominal[0], 10.5963, decimal=4)
+        assert_almost_equal(cat.magnitude('y').nominal[0], 10.123, decimal=4)
+        assert_almost_equal(cat.skycoord().obstime.jyear, 2016.0)
+
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.gaia_syntphot((2.7167, -54.2906), '1 arcmin',
+                                 band=['V'], backend='alternative')
+
+    def test_vizier_backend_selection_and_auto_fallback(self, monkeypatch, caplog):
+        from astroquery.utils import TableList
+
+        with pytest.raises(ValueError, match='Unknown backend'):
+            vizier.ps1((101.287, -16.716), '1 arcmin', backend='bad')
+        with pytest.raises(ValueError, match='No alternative backend'):
+            vizier.ucac4((20.0, -2.0), '1 arcmin', backend='alternative')
+
+        fallback_table = Table({
+            'objID': [1],
+            'RAJ2000': [101.287] * u.deg,
+            'DEJ2000': [-16.716] * u.deg,
+            'Epoch': [56000.0] * u.d,
+            'gmag': [14.2] * u.mag,
+            'e_gmag': [0.02] * u.mag,
+        })
+        monkeypatch.setattr(vizier, 'query_alternative_backend',
+                            lambda name, center, radius, filters: fallback_table)
+
+        class DummyVizier:
+            def __init__(self, **kwargs):
+                self.ROW_LIMIT = 50
+
+        monkeypatch.setattr(vizier, 'Vizier', DummyVizier)
+
+        # 1. VizieR raises transient error -> auto falls back cleanly
+        monkeypatch.setattr(
+            vizier, '_vizier_query_region',
+            lambda *a, **kw: (_ for _ in ()).throw(TimeoutError('vizier down')),
+        )
+        with caplog.at_level('WARNING', logger='astropop'):
+            cat_err = vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'])
+        assert_equal(cat_err.sources_id(), ['PS1 1'])
+        assert_in('falling back', caplog.text)
+
+        # 2. backend='vizier' disables fallback and raises original error
+        with pytest.raises(TimeoutError, match='vizier down'):
+            vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'],
+                       backend='vizier')
+
+        # 3. Unsupported catalog with backend='auto' raises original error
+        with pytest.raises(TimeoutError, match='vizier down'):
+            vizier.ucac4((20.0, -2.0), '1 arcmin', band=['V'], backend='auto')
+
+        # 4. VizieR returns empty TableList -> auto falls back; vizier raises RuntimeError
+        monkeypatch.setattr(vizier, '_vizier_query_region', lambda *a, **kw: TableList([]))
+        caplog.clear()
+        with caplog.at_level('WARNING', logger='astropop'):
+            cat_empty = vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'])
+        assert_equal(cat_empty.sources_id(), ['PS1 1'])
+        assert_in('returned no rows', caplog.text)
+
+        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'],
+                       backend='vizier')
