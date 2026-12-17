@@ -28,6 +28,8 @@ Python code. Never use Black or Ruff vertical-explosion formatting.
 - **Blank lines:** Follow PEP 8 spacing (two blank lines around top-level
   definitions, one between methods) and use single blank lines between logical
   code blocks inside functions to keep code readable.
+- **Code quality checks:** During development, run `ruff`, `pylance`, and
+  `pyright` to catch lint, type, and static-analysis issues early.
 
 ## Style Reference Examples
 
