@@ -317,13 +317,9 @@ class SourcesCatalog:
         except ValueError:
             return copy.copy(sk)
 
-    def match_objects(
-        self,
-        ra: _npt.ArrayLike,
-        dec: _npt.ArrayLike,
-        limit_angle: float | str | bytes | Angle | _u.Quantity,
-        obstime: _Time | None=None,
-    ) -> SourcesCatalog:
+    def match_objects(self, ra: _npt.ArrayLike, dec: _npt.ArrayLike,
+                      limit_angle: float | str | bytes | Angle | _u.Quantity,
+                      obstime: _Time | None=None) -> SourcesCatalog:
         """Find catalog objects matching the given coordinates.
 
         The matching is performed by getting the nearest catalog object from
@@ -392,10 +388,7 @@ class SourcesCatalog:
                 _null_query_rows(ncat._query, nulls)
         return ncat
 
-    def __getitem__(
-        self,
-        item: str | int | np.integer | slice | _npt.ArrayLike,
-    ) -> SourcesCatalog | _Column:
+    def __getitem__(self, item: str | int | np.integer | slice | _npt.ArrayLike) -> SourcesCatalog | _Column:
         """Get items from the catalog.
 
         A new catalog with only the selected sources is returned.
@@ -526,9 +519,7 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
                     self._center, self._radius)
         self._do_query()
 
-    def _resolve_center(
-        self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray
-    ) -> SkyCoord:
+    def _resolve_center(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray) -> SkyCoord:
         """Resolve search coordinates, reusing mirror preferences."""
         return astroquery_skycoord(center, find_mirror=self._find_mirror)
 

@@ -83,15 +83,9 @@ def _strip_spaces(name: str | bytes) -> str:
     return cleaned.removeprefix('NAME ').lstrip('* ').strip()
 
 
-def _simbad_query_id(
-    ra: float,
-    dec: float,
-    limit_angle: float | str | bytes | Angle | _u.Quantity,
-    name_order: _t.Sequence[str] | None=None,
-    *,
-    find_mirror: bool=False,
-    simbad: _SimbadClass | None=None,
-) -> str:
+def _simbad_query_id(ra: float, dec: float, limit_angle: float | str | bytes | Angle | _u.Quantity,
+                     name_order: _t.Sequence[str] | None=None, *, find_mirror: bool=False,
+                     simbad: _SimbadClass | None=None) -> str:
     """Query name ids for a star in Simbad. See simbad_query_id.
 
     Parameters
@@ -157,14 +151,10 @@ def _simbad_query_id(
     return ''
 
 
-def simbad_query_id(
-    ra: _npt.ArrayLike,
-    dec: _npt.ArrayLike,
-    limit_angle: float | str | bytes | Angle | _u.Quantity,
-    name_order: _t.Sequence[str] | None=None,
-    *,
-    find_mirror: bool=False,
-) -> str | list[str]:
+def simbad_query_id(ra: _npt.ArrayLike, dec: _npt.ArrayLike,
+                    limit_angle: float | str | bytes | Angle | _u.Quantity,
+                    name_order: _t.Sequence[str] | None=None, *,
+                    find_mirror: bool=False) -> str | list[str]:
     """Query name ids for a star in Simbad.
 
     Parameters
@@ -285,10 +275,7 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         fields = _timeout_retry(client.list_votable_fields)
         return [str(name) for name in fields['name']]
 
-    def _resolve_center(
-        self,
-        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
-    ) -> SkyCoord:
+    def _resolve_center(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray) -> SkyCoord:
         """Resolve search coordinates, reusing this catalog's SIMBAD client."""
         if isinstance(center, bytes):
             center = string_fix(center)

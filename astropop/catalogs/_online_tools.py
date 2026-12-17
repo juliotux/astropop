@@ -74,11 +74,7 @@ def _masked_to_float(col: _t.Any, dtype: _npt.DTypeLike=float) -> _npt.NDArray:
     return arr
 
 
-def _masked_to_int(
-    col: _t.Any,
-    dtype: _npt.DTypeLike=np.int16,
-    fill_value: int=0,
-) -> _npt.NDArray:
+def _masked_to_int(col: _t.Any, dtype: _npt.DTypeLike=np.int16, fill_value: int=0) -> _npt.NDArray:
     """Convert an optional masked table column to a NumPy integer array."""
     if hasattr(col, 'filled'):
         return np.asarray(col.filled(fill_value), dtype=dtype)
@@ -237,10 +233,8 @@ def _create_astroquery_client(client_factory: _t.Callable[..., _R], *args: _t.An
     return _patch_safe_remove_cache_file(client_factory(*args, find_mirror=True, **kwargs))
 
 
-def astroquery_skycoord(
-    center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
-    simbad: _SimbadClass | None=None, *, find_mirror: bool=False
-) -> SkyCoord:
+def astroquery_skycoord(center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+                      simbad: _SimbadClass | None=None, *, find_mirror: bool=False) -> SkyCoord:
     """Translate center coordinates to SkyCoord object.
 
     Parameters

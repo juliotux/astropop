@@ -33,11 +33,8 @@ __all__ = ['VizierSourcesCatalog', 'list_vizier_catalogs']
 _VIZIER_CATALOG_CLASSES: dict[str, type[VizierSourcesCatalog]] = {}
 
 
-def _print_help(
-    name: str,
-    conf: _t.Mapping[str, _t.Any],
-    available_filters: _t.Sequence[str] | None,
-) -> str:
+def _print_help(name: str, conf: _t.Mapping[str, _t.Any],
+                available_filters: _t.Sequence[str] | None) -> str:
     """Print the help for a catalog."""
     help = f"{name}: {conf['description']}\n"
     help += f"bibcode: {conf['bibcode']}\n\n"
@@ -202,12 +199,7 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
                     mag_err = mag_err / 100.0
         return qfloat(mag, uncertainty=mag_err, unit=unit)
 
-    def _filter_coordinates(
-        self,
-        query: _Table,
-        obstime: Time | None,
-        frame: str,
-    ) -> SkyCoord:
+    def _filter_coordinates(self, query: _Table, obstime: Time | None, frame: str) -> SkyCoord:
         """Get the SkyCoord coordinates."""
         coord_conf = self._conf['coordinates']
         rakey = coord_conf['ra_column']
