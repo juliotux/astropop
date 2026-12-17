@@ -23,7 +23,7 @@ from ._online_tools import astroquery_radius, \
 
 
 def _mask_skycoord(skycoord: SkyCoord, nulls: _t.Sequence[int]) -> SkyCoord:
-    """Return a copy of ``skycoord`` with NaN components at ``nulls`` indices."""
+    """Return a copy of ``skycoord`` with NaN components at ``nulls``."""
     if not nulls:
         return skycoord.copy()
 
@@ -89,7 +89,7 @@ def _null_query_rows(table: Table, nulls: _t.Sequence[int]) -> None:
 
 
 class SourcesCatalog:
-    """Store source identifiers, equatorial coordinates and optional magnitudes.
+    """Store source identifiers, coordinates and optional magnitudes.
 
     Coordinate arguments are forwarded to `~astropy.coordinates.SkyCoord`.
     This class wraps SkyCoord rather than subclassing it. Auxiliary query
@@ -103,8 +103,8 @@ class SourcesCatalog:
     mag
         Dictionary of photometric magnitudes for each available filter. The
         keys are the names of the filters and the values are the photometric
-        magnitudes of the object in a `~astropop.math.physical.QFloat` array. Photometry
-        will be only available if this argument is set.
+        magnitudes of the object in a `~astropop.math.physical.QFloat` array.
+        Photometry will be only available if this argument is set.
     ra, dec : `~numpy.typing.ArrayLike`, optional
         Right ascension and declination forwarded to SkyCoord. Supply explicit
         angular units for plain numerical arrays, for example ``unit='deg'``.
@@ -152,19 +152,14 @@ class SourcesCatalog:
     _mags_table = None  # Store magnitudes with filter colname in QFloat format
     _query = None  # Query table
 
-    def __init__(
-        self,
-        *args: _t.Any,
-        ids: _npt.ArrayLike | None=None,
-        mag: _t.Mapping[str, _QuantityInput] | None=None,
-        query_table: Table | None=None,
-        **kwargs: _t.Any,
-    ) -> None:
+    def __init__(self, *args: _t.Any, ids: _npt.ArrayLike | None=None,
+                 mag: _t.Mapping[str, _QuantityInput] | None=None,
+                 query_table: Table | None=None, **kwargs: _t.Any) -> None:
         """Build coordinate and identifier columns and optional photometry.
 
         Coordinate arguments are forwarded to SkyCoord with copying enabled.
-        Identifiers must form a one-dimensional array. Photometry is added by band;
-        an optional query table is retained as the underlying query result.
+        Identifiers must form a 1D array. Photometry is added by band; an
+        optional query table is retained as the underlying query result.
         """
         self._base_table = Table()
         # initializate coords and skycoords using default kwargs.
@@ -383,7 +378,7 @@ class SourcesCatalog:
         indx, dist, _ = obj_sk.match_to_catalog_sky(cat_sk)
         ncat = self.__getitem__(indx)
 
-        # Keep propagated coordinates, frame, distance, radial_velocity and obstime.
+        # Keep propagated coordinates, frame, radial_velocity and obstime.
         matched_sk = cat_sk[indx]
         limit = Angle(limit_angle)
         nulls = [i for i, d in enumerate(dist) if d > limit]
@@ -513,15 +508,11 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
     _available_filters = None
     _find_mirror: bool = False
 
-    def __init__(
-        self,
-        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
-        radius: float | str | bytes | Angle | _u.Quantity,
-        band: str | _t.Sequence[str] | None='all',
-        *,
-        find_mirror: bool=False,
-    ) -> None:
-        """Resolve search parameters, configure the service, and run the query."""
+    def __init__(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+                 radius: float | str | bytes | Angle | _u.Quantity,
+                 band: str | _t.Sequence[str] | None='all', *,
+                 find_mirror: bool=False) -> None:
+        """Resolve search parameters, configure service, and query."""
         self._find_mirror = bool(find_mirror)
         self._center = self._resolve_center(center)
         self._radius = astroquery_radius(radius)
@@ -536,10 +527,9 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
         self._do_query()
 
     def _resolve_center(
-        self,
-        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+        self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray
     ) -> SkyCoord:
-        """Resolve search center coordinates, reusing service mirror preferences."""
+        """Resolve search coordinates, reusing mirror preferences."""
         return astroquery_skycoord(center, find_mirror=self._find_mirror)
 
     def _setup_filters(self, band: str | _t.Sequence[str] | None) -> list[str]:

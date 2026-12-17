@@ -34,7 +34,8 @@ class SesameNameResolver:
     Raises
     ------
     ValueError
-        If ``mirrors`` or ``databases`` is empty, or ``timeout`` is not positive.
+        If ``mirrors`` or ``databases`` is empty, or ``timeout`` is not
+        positive.
 
     References
     ----------
@@ -49,16 +50,12 @@ class SesameNameResolver:
         'https://vizier.cfa.harvard.edu/viz-bin/nph-sesame',
         'https://vizier.idia.ac.za/viz-bin/nph-sesame',
         'https://vizier.cds.unistra.fr/viz-bin/nph-sesame',
-        'https://vizier.nao.ac.jp/viz-bin/nph-sesame',
+        'https://vizier.nao.ac.jp/viz-bin/nph-sesame'
     )
 
-    def __init__(
-        self,
-        mirrors: _t.Sequence[str] | None=None,
-        databases: str='SNV',
-        timeout: float=10.0,
-    ) -> None:
-        """Configure the ordered Sesame mirrors, database order, and timeout."""
+    def __init__(self, mirrors: _t.Sequence[str] | None=None, databases: str='SNV',
+                 timeout: float=10.0) -> None:
+        """Configure Sesame mirrors, database order, and timeout."""
         resolved_mirrors = (
             self.DEFAULT_MIRRORS if mirrors is None
             else tuple(m.rstrip('/') for m in mirrors if m.strip())
@@ -96,24 +93,11 @@ class SesameNameResolver:
         for base_url in self._mirrors:
             url = f'{base_url}/-oxp/{self._databases}?{encoded}'
             try:
-                response = _timeout_retry(
-                    requests.get,
-                    url,
-                    timeout=self._timeout,
-                    max_retries=0,
-                )
+                response = _timeout_retry(requests.get, url, timeout=self._timeout, max_retries=0)
                 response.raise_for_status()
                 return _ET.fromstring(response.content)
-            except (
-                requests.exceptions.RequestException,
-                TimeoutError,
-                _ET.ParseError,
-            ) as exc:
-                logger.warning(
-                    'Sesame lookup failed at %r (%s); trying next mirror.',
-                    base_url,
-                    exc,
-                )
+            except (requests.exceptions.RequestException, TimeoutError, _ET.ParseError) as exc:
+                logger.warning('Sesame lookup failed at %r (%s); trying next mirror.', base_url, exc)
                 last_exc = exc
         raise last_exc
 
@@ -123,7 +107,8 @@ class SesameNameResolver:
         Parameters
         ----------
         name
-            Target identifier to resolve (for example ``'M67'`` or ``'Sirius'``).
+            Target identifier to resolve (for example ``'M67'`` or
+            ``'Sirius'``).
 
         Returns
         -------

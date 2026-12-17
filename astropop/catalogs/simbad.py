@@ -15,15 +15,9 @@ import warnings
 from astroquery.simbad import Simbad
 
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import (
-    _ClassOrInstanceMethod,
-    _column_quantity,
-    _create_astroquery_client,
-    _normalize_extra_columns,
-    _timeout_retry,
-    astroquery_query,
-    astroquery_skycoord,
-)
+from ._online_tools import (_ClassOrInstanceMethod, _column_quantity, _create_astroquery_client,
+                            _normalize_extra_columns, _timeout_retry, astroquery_query,
+                            astroquery_skycoord)
 from ..py_utils import string_fix
 
 
@@ -240,14 +234,15 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         and use the default server. Default is `False`.
     extra_columns
         Optional VOTable field name or sequence of field names to request via
-        ``Simbad.add_votable_fields`` beyond the default coordinate, proper-motion
-        and bibcode columns. Fields are retained on ``query_table``.
+        ``Simbad.add_votable_fields`` beyond the default coordinate,
+        proper-motion and bibcode columns. Fields are retained on
+        ``query_table``.
 
     Raises
     ------
     ValueError
-        If a ``band`` not available in the filters is passed or ``extra_columns``
-        contains non-string/empty entries.
+        If a ``band`` not available in the filters is passed or
+        ``extra_columns`` contains non-string/empty entries.
 
     References
     ----------
@@ -261,20 +256,14 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
                           'u', 'g', 'r', 'i', 'z']
     _s: _SimbadClass | None = None
 
-    def __init__(
-        self,
-        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
-        radius: float | str | bytes | Angle | _u.Quantity,
-        band: str | _t.Sequence[str] | None=None,
-        *,
-        find_mirror: bool=False,
-        extra_columns: _t.Sequence[str] | str | None=None,
-    ) -> None:
-        """Query the requested field, leaving photometry disabled by default."""
+    def __init__(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+                 radius: float | str | bytes | Angle | _u.Quantity,
+                 band: str | _t.Sequence[str] | None=None, *, find_mirror: bool=False,
+                 extra_columns: _t.Sequence[str] | str | None=None) -> None:
+        """Query the requested field with photometry disabled by default."""
         self._extra_columns = _normalize_extra_columns(extra_columns)
         # Just change the default behavior of band to None
-        super(SimbadSourcesCatalog, self).__init__(
-            center, radius, band, find_mirror=find_mirror)
+        super(SimbadSourcesCatalog, self).__init__(center, radius, band, find_mirror=find_mirror)
 
     @property
     def extra_columns(self) -> list[str]:
@@ -282,11 +271,7 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         return list(self._extra_columns)
 
     @_ClassOrInstanceMethod
-    def available_columns(
-        cls,
-        *,
-        find_mirror: bool=False,
-    ) -> list[str]:
+    def available_columns(cls, *, find_mirror: bool=False) -> list[str]:
         """List available SIMBAD VOTable field names from Astroquery."""
         if isinstance(cls, SimbadSourcesCatalog):
             resolved_mirror = find_mirror or cls._find_mirror
@@ -317,11 +302,11 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         return astroquery_skycoord(center, find_mirror=self._find_mirror)
 
     def coordinates_bibcode(self) -> _npt.NDArray:
-        """Return coordinate-reference bibcodes in the catalog's source order."""
+        """Return coordinate-reference bibcodes in source order."""
         return np.array(self._query['COO_BIBCODE'])
 
     def magnitudes_bibcode(self, band: str) -> _npt.NDArray:
-        """Return photometry-reference bibcodes for a queried, case-sensitive band.
+        """Return photometry-reference bibcodes for a queried band.
 
         The band must be available in this catalog. Returned strings follow
         the source order; missing references may be empty strings.
@@ -330,7 +315,7 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         return np.array(self._query[f'FLUX_BIBCODE_{band}'])
 
     def _setup_catalog(self) -> None:
-        """Configure unlimited SIMBAD results and the requested query fields."""
+        """Configure unlimited SIMBAD results and requested query fields."""
         if self._s is None:
             self._s = _create_astroquery_client(
                 Simbad, find_mirror=self._find_mirror)
@@ -344,8 +329,8 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
     def _do_query(self) -> None:
         """Query SIMBAD and populate identifiers, coordinates and photometry.
 
-        Normalize TAP columns to the shared catalog schema and sort TAP results by
-        angular distance. Coordinates use ICRS at J2000 with proper motions.
+        Normalize TAP columns to the shared catalog schema and sort results
+        by angular distance. Coordinates use ICRS at J2000 with proper motions.
         """
         self._query = astroquery_query(self._s.query_region,
                                        self._center,

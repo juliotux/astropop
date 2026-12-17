@@ -8,25 +8,16 @@ import typing as _t
 
 import numpy as np
 import requests
-from astroquery.exceptions import (
-    RemoteServiceError,
-    TableParseError,
-    TimeoutError as AstroqueryTimeoutError,
-)
+from astroquery.exceptions import (RemoteServiceError, TableParseError,
+                                   TimeoutError as AstroqueryTimeoutError)
 from astropy import units as _u
 from astropy.coordinates import Angle, SkyCoord
 from astropy.io import votable
 from astropy.table import Table, vstack as _vstack
 
 from ..logger import logger
-from ._online_tools import (
-    _append_unique_columns,
-    _masked_to_float,
-    _masked_to_int,
-    _timeout_retry,
-    _vizier_available_columns,
-    _vizier_query_region,
-)
+from ._online_tools import (_append_unique_columns, _masked_to_float, _masked_to_int,
+                            _timeout_retry, _vizier_available_columns, _vizier_query_region)
 
 _DEFAULT_TIMEOUT = 30.0
 _DEFAULT_MAXREC = 100000
@@ -42,73 +33,45 @@ _MAST_PS1_METADATA_URL = (
 )
 
 _APASS9_BAND_MAP: dict[str, tuple[str, str, str, str]] = {
-    'B': ('bmag', 'e_bmag', 'Bmag', 'e_Bmag'),
-    'V': ('vmag', 'e_vmag', 'Vmag', 'e_Vmag'),
+    'B': ('bmag', 'e_bmag', 'Bmag', 'e_Bmag'), 'V': ('vmag', 'e_vmag', 'Vmag', 'e_Vmag'),
     'g_': ('g_mag', 'e_g_mag', "g'mag", "e_g'mag"),
     'r_': ('r_mag', 'e_r_mag', "r'mag", "e_r'mag"),
-    'i_': ('i_mag', 'e_i_mag', "i'mag", "e_i'mag"),
+    'i_': ('i_mag', 'e_i_mag', "i'mag", "e_i'mag")
 }
 
 _WISE_BAND_MAP: dict[str, tuple[str, str]] = {
-    'W1': ('w1mpro', 'w1sigmpro'),
-    'W2': ('w2mpro', 'w2sigmpro'),
-    'W3': ('w3mpro', 'w3sigmpro'),
-    'W4': ('w4mpro', 'w4sigmpro'),
-    'J': ('j_m_2mass', 'j_msig_2mass'),
-    'H': ('h_m_2mass', 'h_msig_2mass'),
-    'K': ('k_m_2mass', 'k_msig_2mass'),
+    'W1': ('w1mpro', 'w1sigmpro'), 'W2': ('w2mpro', 'w2sigmpro'),
+    'W3': ('w3mpro', 'w3sigmpro'), 'W4': ('w4mpro', 'w4sigmpro'),
+    'J': ('j_m_2mass', 'j_msig_2mass'), 'H': ('h_m_2mass', 'h_msig_2mass'),
+    'K': ('k_m_2mass', 'k_msig_2mass')
 }
 
 _GSC242_BAND_MAP: dict[str, tuple[str, str]] = {
-    'G': ('gaiaGMag', 'gaiaGMagErr'),
-    'RP': ('gaiaRpMag', 'gaiaRpMagErr'),
-    'BP': ('gaiaBpMag', 'gaiaBpMagErr'),
-    'Bj': ('JpgMag', 'JpgMagErr'),
-    'Fpg': ('FpgMag', 'FpgMagErr'),
-    'Epg': ('EpgMag', 'EpgMagErr'),
-    'Npg': ('NpgMag', 'NpgMagErr'),
-    'U': ('UMag', 'UMagErr'),
-    'B': ('BMag', 'BMagErr'),
-    'V': ('VMag', 'VMagErr'),
-    'u': ('SDSSuMag', 'SDSSuMagErr'),
-    'g': ('SDSSgMag', 'SDSSgMagErr'),
-    'r': ('SDSSrMag', 'SDSSrMagErr'),
-    'i': ('SDSSiMag', 'SDSSiMagErr'),
-    'z': ('SDSSzMag', 'SDSSzMagErr'),
-    'y': ('PS1yMag', 'PS1yMagErr'),
-    'J': ('tmassJMag', 'tmassJMagErr'),
-    'H': ('tmassHMag', 'tmassHMagErr'),
-    'Ks': ('tmassKsMag', 'tmassKsMagErr'),
-    'Z': ('vistaZMag', 'vistaZMagErr'),
-    'Y': ('vistaYMag', 'vistaYMagErr'),
-    'W1': ('WISEw1Mag', 'WISEw1MagErr'),
-    'W2': ('WISEw2Mag', 'WISEw2MagErr'),
-    'W3': ('WISEw3Mag', 'WISEw3MagErr'),
-    'W4': ('WISEw4Mag', 'WISEw4MagErr'),
-    'FUV': ('FUVMag', 'FUVMagErr'),
-    'NUV': ('NUVMag', 'NUVMagErr'),
+    'G': ('gaiaGMag', 'gaiaGMagErr'), 'RP': ('gaiaRpMag', 'gaiaRpMagErr'),
+    'BP': ('gaiaBpMag', 'gaiaBpMagErr'), 'Bj': ('JpgMag', 'JpgMagErr'),
+    'Fpg': ('FpgMag', 'FpgMagErr'), 'Epg': ('EpgMag', 'EpgMagErr'),
+    'Npg': ('NpgMag', 'NpgMagErr'), 'U': ('UMag', 'UMagErr'),
+    'B': ('BMag', 'BMagErr'), 'V': ('VMag', 'VMagErr'),
+    'u': ('SDSSuMag', 'SDSSuMagErr'), 'g': ('SDSSgMag', 'SDSSgMagErr'),
+    'r': ('SDSSrMag', 'SDSSrMagErr'), 'i': ('SDSSiMag', 'SDSSiMagErr'),
+    'z': ('SDSSzMag', 'SDSSzMagErr'), 'y': ('PS1yMag', 'PS1yMagErr'),
+    'J': ('tmassJMag', 'tmassJMagErr'), 'H': ('tmassHMag', 'tmassHMagErr'),
+    'Ks': ('tmassKsMag', 'tmassKsMagErr'), 'Z': ('vistaZMag', 'vistaZMagErr'),
+    'Y': ('vistaYMag', 'vistaYMagErr'), 'W1': ('WISEw1Mag', 'WISEw1MagErr'),
+    'W2': ('WISEw2Mag', 'WISEw2MagErr'), 'W3': ('WISEw3Mag', 'WISEw3MagErr'),
+    'W4': ('WISEw4Mag', 'WISEw4MagErr'), 'FUV': ('FUVMag', 'FUVMagErr'),
+    'NUV': ('NUVMag', 'NUVMagErr')
 }
 
 _GAIA_SYNTPHOT_BAND_MAP: dict[str, str] = {
-    'U': 'u_jkc_mag',
-    'B': 'b_jkc_mag',
-    'V': 'v_jkc_mag',
-    'R': 'r_jkc_mag',
-    'I': 'i_jkc_mag',
-    'u': 'u_sdss_mag',
-    'g': 'g_sdss_mag',
-    'r': 'r_sdss_mag',
-    'i': 'i_sdss_mag',
-    'z': 'z_sdss_mag',
-    'y': 'y_ps1_mag',
+    'U': 'u_jkc_mag', 'B': 'b_jkc_mag', 'V': 'v_jkc_mag', 'R': 'r_jkc_mag',
+    'I': 'i_jkc_mag', 'u': 'u_sdss_mag', 'g': 'g_sdss_mag', 'r': 'r_sdss_mag',
+    'i': 'i_sdss_mag', 'z': 'z_sdss_mag', 'y': 'y_ps1_mag'
 }
 
 
-def _get_with_retry(
-    url: str,
-    params: _t.Mapping[str, _t.Any],
-    timeout: float=_DEFAULT_TIMEOUT,
-) -> requests.Response:
+def _get_with_retry(url: str, params: _t.Mapping[str, _t.Any],
+                    timeout: float=_DEFAULT_TIMEOUT) -> requests.Response:
     """Perform an HTTP GET request with transient-error retries."""
     def _do_get() -> requests.Response:
         response = requests.get(url, params=params, timeout=timeout)
@@ -129,7 +92,7 @@ def _parse_votable_response(content: bytes) -> Table:
         name = str(info.name or '')
         value = str(info.value or '').strip()
         if name == 'Error' or (name == 'QUERY_STATUS' and value.upper() == 'ERROR'):
-            detail = f'{value} {info.content or ""}'.strip()
+            detail = f"{value} {info.content or ''}".strip()
             raise RuntimeError(f'Archive query error: {detail}')
         if name == 'QUERY_STATUS' and value.upper() == 'OVERFLOW':
             logger.warning('Archive query hit server row limit (OVERFLOW).')
@@ -144,13 +107,8 @@ def _query_tap_votable(url: str, query: str) -> Table:
     """Execute a synchronous ADQL query and parse the VOTable response."""
     response = _get_with_retry(
         url,
-        params={
-            'REQUEST': 'doQuery',
-            'LANG': 'ADQL',
-            'FORMAT': 'votable',
-            'MAXREC': _DEFAULT_MAXREC,
-            'QUERY': query,
-        },
+        params={'REQUEST': 'doQuery', 'LANG': 'ADQL', 'FORMAT': 'votable',
+                'MAXREC': _DEFAULT_MAXREC, 'QUERY': query}
     )
     return _parse_votable_response(response.content)
 
@@ -249,10 +207,9 @@ def _query_skymapper_tap(
         cols.extend([f'{band}_psf', f'e_{band}_psf'])
     cols = _append_unique_columns(cols, extra_columns)
     query = (
-        f'SELECT {", ".join(cols)} FROM dr4.master '
+        f"SELECT {', '.join(cols)} FROM dr4.master "
         f"WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
-        f'{radius.deg:.8f}))'
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_SKYMAPPER_TAP_URL, query)
     if len(table) == 0:
@@ -295,10 +252,9 @@ def _query_ps1_mast(
                 'ra': f'{center.ra.deg:.8f}',
                 'dec': f'{center.dec.deg:.8f}',
                 'radius': f'{radius.deg:.8f}',
-                'pagesize': _MAST_PS1_PAGESIZE,
-                'page': page,
-                'columns': f'[{",".join(cols)}]',
-            },
+                'pagesize': _MAST_PS1_PAGESIZE, 'page': page,
+                'columns': f"[{','.join(cols)}]"
+            }
         )
         text = response.text.strip()
         if not text:
@@ -356,12 +312,10 @@ def _query_gaia_syntphot_esa(
             continue
         cols.append(col if '.' in col else f's.{col}')
     query = (
-        f'SELECT {", ".join(cols)} '
-        'FROM gaiadr3.gaia_source AS g '
+        f"SELECT {', '.join(cols)} FROM gaiadr3.gaia_source AS g "
         'JOIN gaiadr3.synthetic_photometry_gspc AS s USING(source_id) '
         f"WHERE 1=CONTAINS(POINT('ICRS', g.ra, g.dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
-        f'{radius.deg:.8f}))'
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -410,7 +364,7 @@ def query_gaiadr3_esa(
 
     table = _query_tap_votable(
         _ESA_GAIA_TAP_URL,
-        f'SELECT {", ".join(cols)} FROM gaiadr3.gaia_source WHERE {where}',
+        f"SELECT {', '.join(cols)} FROM gaiadr3.gaia_source WHERE {where}"
     )
     if len(table) == 0:
         return table
@@ -469,10 +423,9 @@ def _query_apass9_esa(
     cols = _append_unique_columns(cols, extra_columns)
 
     query = (
-        f'SELECT {", ".join(cols)} FROM external.apassdr9 '
+        f"SELECT {', '.join(cols)} FROM external.apassdr9 "
         f"WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
-        f'{radius.deg:.8f}))'
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -505,10 +458,9 @@ def _query_tycho2_esa(
     cols = _append_unique_columns(cols, extra_columns)
 
     query = (
-        f'SELECT {", ".join(cols)} FROM public.tycho2 '
+        f"SELECT {', '.join(cols)} FROM public.tycho2 "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
-        f'{radius.deg:.8f}))'
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -561,10 +513,9 @@ def _query_hip_esa(
     cols = _append_unique_columns(cols, extra_columns)
 
     query = (
-        f'SELECT {", ".join(cols)} FROM public.hipparcos_newreduction '
+        f"SELECT {', '.join(cols)} FROM public.hipparcos_newreduction "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
-        f'{radius.deg:.8f}))'
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -596,10 +547,9 @@ def _query_twomass_irsa(
     cols = _append_unique_columns(cols, extra_columns)
 
     query = (
-        f'SELECT {", ".join(cols)} FROM fp_psc '
+        f"SELECT {', '.join(cols)} FROM fp_psc "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
-        f'{radius.deg:.8f}))'
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_IRSA_TAP_URL, query)
     if len(table) == 0:
@@ -635,10 +585,9 @@ def _query_wise_irsa_table(
     cols = _append_unique_columns(cols, extra_columns)
 
     query = (
-        f'SELECT {", ".join(cols)} FROM {table_name} '
+        f"SELECT {', '.join(cols)} FROM {table_name} "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
-        f'{radius.deg:.8f}))'
+        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_IRSA_TAP_URL, query)
     if len(table) == 0:
@@ -725,17 +674,11 @@ def validate_backend(
     return _t.cast(_t.Literal['auto', 'vizier', 'alternative'], backend)
 
 
-def query_with_vizier_fallback(
-    catalog_name: str,
-    backend: str,
-    vizier_client: _t.Any,
-    center: SkyCoord,
-    radius: Angle,
-    alternative_fn: _t.Callable[[], Table],
-    *,
-    empty_error: str='An error occured during online query.',
-) -> Table:
-    """Query VizieR first and optionally fall back to the alternative backend."""
+def query_with_vizier_fallback(catalog_name: str, backend: str, vizier_client: _t.Any,
+                               center: SkyCoord, radius: Angle,
+                               alternative_fn: _t.Callable[[], Table], *,
+                               empty_error: str='An error occured during online query.') -> Table:
+    """Query VizieR first and optionally fall back to alternative backend."""
     if backend == 'alternative':
         return alternative_fn()
 
@@ -768,7 +711,7 @@ def query_with_vizier_fallback(
 
 
 def has_alternative_backend(catalog_name: str) -> bool:
-    """Return True if a bundled catalog has a configured non-VizieR fallback."""
+    """Return True if a bundled catalog has a non-VizieR fallback."""
     return catalog_name in _ALTERNATIVE_BACKENDS
 
 
@@ -820,14 +763,9 @@ def alternative_available_columns(catalog_name: str) -> list[str]:
     return [str(field.name) for field in vo_tree.get_first_table().fields]
 
 
-def available_columns_with_fallback(
-    catalog_name: str,
-    vizier_table: str,
-    backend: str='auto',
-    *,
-    find_mirror: bool=False,
-) -> list[str]:
-    """Return available columns from VizieR or its alternative archive backend."""
+def available_columns_with_fallback(catalog_name: str, vizier_table: str, backend: str='auto', *,
+                                    find_mirror: bool=False) -> list[str]:
+    """Return available columns from VizieR or its alternative backend."""
     resolved = validate_backend(backend, catalog_name)
     if resolved == 'alternative':
         return alternative_available_columns(catalog_name)

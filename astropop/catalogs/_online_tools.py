@@ -34,22 +34,14 @@ _R = _t.TypeVar('_R')
 MAX_RETRIES_TIMEOUT = 10
 
 
-def _timeout_retry(
-    func: _t.Callable[..., _R],
-    *args: _t.Any,
-    max_retries: int=MAX_RETRIES_TIMEOUT,
-    backoff: float=0.05,
-    **kwargs: _t.Any,
-) -> _R:
-    """Retry a callable on transient timeout or connection errors with backoff."""
+def _timeout_retry(func: _t.Callable[..., _R], *args: _t.Any,
+                   max_retries: int=MAX_RETRIES_TIMEOUT, backoff: float=0.05,
+                   **kwargs: _t.Any) -> _R:
+    """Retry a callable on transient timeout or connection errors."""
     if max_retries < 0:
         raise ValueError('max_retries must be non-negative.')
-    retry_exceptions = (
-        TimeoutError,
-        AstroqueryTimeoutError,
-        requests.exceptions.Timeout,
-        requests.exceptions.ConnectionError,
-    )
+    retry_exceptions = (TimeoutError, AstroqueryTimeoutError, requests.exceptions.Timeout,
+                        requests.exceptions.ConnectionError)
     for attempt in range(max_retries + 1):
         try:
             return func(*args, **kwargs)
@@ -72,11 +64,8 @@ def _fix_query_table(table: _Table) -> _Table:
     return table
 
 
-def _masked_to_float(
-    col: _t.Any,
-    dtype: _npt.DTypeLike=float,
-) -> _npt.NDArray:
-    """Convert an optional masked table column to a NumPy float array with NaN."""
+def _masked_to_float(col: _t.Any, dtype: _npt.DTypeLike=float) -> _npt.NDArray:
+    """Convert an optional masked column to a float array with NaN."""
     arr = np.asarray(col, dtype=dtype)
     mask = getattr(col, 'mask', None)
     if mask is not None and mask is not np.ma.nomask and np.any(mask):
@@ -104,18 +93,15 @@ def _masked_to_bool(col: _t.Any) -> _npt.NDArray[np.bool_]:
 
 
 def _column_quantity(col: _t.Any, default_unit: _u.UnitBase) -> _u.Quantity:
-    """Convert a column to an Astropy Quantity, replacing unrecognized units."""
+    """Convert a column to a Quantity, replacing unrecognized units."""
     unit = getattr(col, 'unit', None)
     if unit is None or isinstance(unit, _u.UnrecognizedUnit):
         unit = default_unit
     return _masked_to_float(col) * unit
 
 
-def get_center_radius(
-    ra: _npt.ArrayLike,
-    dec: _npt.ArrayLike,
-) -> tuple[float, float, float]:
-    """Get the spherical center and enclosing angular radius of sky coordinates.
+def get_center_radius(ra: _npt.ArrayLike, dec: _npt.ArrayLike) -> tuple[float, float, float]:
+    """Get the spherical center and enclosing radius of sky coordinates.
 
     Parameters
     ----------
@@ -129,7 +115,7 @@ def get_center_radius(
     center_dec
         Mean spherical declination in degrees.
     radius
-        Maximum angular separation from the center to any coordinate in degrees.
+        Maximum angular separation from the center to any coordinate.
     """
     ra_arr = np.asarray(ra, dtype=float).ravel()
     dec_arr = np.asarray(dec, dtype=float).ravel()
@@ -161,24 +147,20 @@ def _supports_find_mirror(client_factory: _t.Callable[..., _t.Any]) -> bool:
             call_signature = inspect.signature(client_factory)
             if 'find_mirror' in call_signature.parameters:
                 return True
-            # Astroquery singletons (Simbad, Vizier) inherit BaseQuery.__call__
-            # with (*args, **kwargs) and forward to self.__class__(*args, **kwargs).
+            # Astroquery singletons inherit BaseQuery.__call__ with
+            # (*args, **kwargs) and forward to self.__class__(*args, **kwargs).
             signature = inspect.signature(type(client_factory))
     except (TypeError, ValueError):
         return False
 
     params = signature.parameters
-    return (
-        'find_mirror' in params
-        or any(param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values())
-    )
+    return ('find_mirror' in params
+            or any(param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values()))
 
 
 _VIZIER_FALLBACK_MIRRORS: tuple[str, ...] = (
-    'vizier.cds.unistra.fr',
-    'vizier.cfa.harvard.edu',
-    'vizier.idia.ac.za',
-    'vizier.nao.ac.jp',
+    'vizier.cds.unistra.fr', 'vizier.cfa.harvard.edu',
+    'vizier.idia.ac.za', 'vizier.nao.ac.jp'
 )
 
 
@@ -190,26 +172,18 @@ class _ClassOrInstanceMethod:
         self.__doc__ = func.__doc__
         self.__name__ = func.__name__
 
-    def __get__(
-        self,
-        instance: _t.Any,
-        owner: type[_t.Any] | None=None,
-    ) -> _t.Callable[..., _t.Any]:
+    def __get__(self, instance: _t.Any, owner: type[_t.Any] | None=None) -> _t.Callable[..., _t.Any]:
         target = instance if instance is not None else owner
         return types.MethodType(self._func, target)
 
 
-def _normalize_extra_columns(
-    extra_columns: _t.Sequence[str] | str | None,
-) -> list[str]:
+def _normalize_extra_columns(extra_columns: _t.Sequence[str] | str | None) -> list[str]:
     """Normalize optional extra query column names into a unique list."""
     if extra_columns is None:
         return []
     if isinstance(extra_columns, (bytes, bytearray)):
         raise ValueError('extra_columns entries must be non-empty strings.')
-    items: _t.Iterable[_t.Any] = (
-        (extra_columns,) if isinstance(extra_columns, str) else extra_columns
-    )
+    items: _t.Iterable[_t.Any] = (extra_columns,) if isinstance(extra_columns, str) else extra_columns
 
     cleaned: list[str] = []
     seen: set[str] = set()
@@ -223,10 +197,7 @@ def _normalize_extra_columns(
     return cleaned
 
 
-def _append_unique_columns(
-    base: _t.Sequence[str],
-    extra: _t.Sequence[str] | None,
-) -> list[str]:
+def _append_unique_columns(base: _t.Sequence[str], extra: _t.Sequence[str] | None) -> list[str]:
     """Append extra columns while preserving order and uniqueness."""
     return list(dict.fromkeys([*base, *(extra or ())]))
 
@@ -243,18 +214,14 @@ def _patch_safe_remove_cache_file(client: _R) -> _R:
             except FileNotFoundError:
                 return
 
-        _safe_remove_cache_file._astropop_safe = True  # type: ignore[attr-defined]
+        _safe_remove_cache_file._astropop_safe = True  # type: ignore
         client.remove_cache_file = _safe_remove_cache_file
     return client
 
 
-def _create_astroquery_client(
-    client_factory: _t.Callable[..., _R],
-    *args: _t.Any,
-    find_mirror: bool=False,
-    **kwargs: _t.Any,
-) -> _R:
-    """Instantiate an Astroquery client, enabling ``find_mirror`` when supported."""
+def _create_astroquery_client(client_factory: _t.Callable[..., _R], *args: _t.Any,
+                              find_mirror: bool=False, **kwargs: _t.Any) -> _R:
+    """Instantiate an Astroquery client with optional ``find_mirror``."""
     if not find_mirror:
         return _patch_safe_remove_cache_file(client_factory(*args, **kwargs))
 
@@ -263,21 +230,16 @@ def _create_astroquery_client(
         warnings.warn(
             f'{name} does not support find_mirror (requires astroquery>=0.4.12); '
             'using the default server.',
-            UserWarning,
-            stacklevel=3,
+            UserWarning, stacklevel=3
         )
         return _patch_safe_remove_cache_file(client_factory(*args, **kwargs))
 
-    return _patch_safe_remove_cache_file(
-        client_factory(*args, find_mirror=True, **kwargs)
-    )
+    return _patch_safe_remove_cache_file(client_factory(*args, find_mirror=True, **kwargs))
 
 
 def astroquery_skycoord(
     center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
-    simbad: _SimbadClass | None=None,
-    *,
-    find_mirror: bool=False,
+    simbad: _SimbadClass | None=None, *, find_mirror: bool=False
 ) -> SkyCoord:
     """Translate center coordinates to SkyCoord object.
 
@@ -285,7 +247,7 @@ def astroquery_skycoord(
     ----------
     center
         Target sky position as a coordinate object, coordinate string,
-        two-element ``(ra, dec)`` sequence, or astronomical object name resolved
+        two-element ``(ra, dec)`` pair, or astronomical object name resolved
         with SIMBAD.
     simbad
         Pre-configured Astroquery SIMBAD client used when ``center`` requires
@@ -312,32 +274,17 @@ def astroquery_skycoord(
         except (ValueError):
             if simbad is None:
                 simbad = _create_astroquery_client(Simbad, find_mirror=find_mirror)
-            simbad_errors = (
-                TimeoutError,
-                AstroqueryTimeoutError,
-                requests.exceptions.RequestException,
-                RemoteServiceError,
-                DALServiceError,
-                DALQueryError,
-            )
+            simbad_errors = (TimeoutError, AstroqueryTimeoutError, requests.exceptions.RequestException,
+                             RemoteServiceError, DALServiceError, DALQueryError)
             try:
                 t = _timeout_retry(simbad.query_object, center, max_retries=1)
             except simbad_errors as exc:
-                logger.warning(
-                    'SIMBAD name resolution failed for %r (%s); '
-                    'falling back to Sesame.',
-                    center,
-                    exc,
-                )
+                logger.warning('SIMBAD name resolution failed for %r (%s); falling back to Sesame.', center, exc)
                 from .sesame import SesameNameResolver
 
                 try:
                     return SesameNameResolver().resolve(center)
-                except (
-                    requests.exceptions.RequestException,
-                    TimeoutError,
-                    _XmlParseError,
-                ):
+                except (requests.exceptions.RequestException, TimeoutError, _XmlParseError):
                     raise exc
             if t is None or len(t) == 0:
                 raise ValueError(f'Coordinates {center} could not be'
@@ -399,29 +346,17 @@ def _votable_error_message(response: _t.Any) -> str:
             )
         )
         if is_error:
-            msg = f'{info.value or ""} {info.content or ""}'.strip()
+            msg = f"{info.value or ''} {info.content or ''}".strip()
             return msg or 'VizieR reported an error in VOTable response.'
     return ''
 
 
-def _query_vizier_once(
-    client: _t.Any,
-    center: SkyCoord,
-    radius: Angle,
-    *,
-    max_retries: int=0,
-) -> _t.Any:
+def _query_vizier_once(client: _t.Any, center: SkyCoord, radius: Angle, *,
+                       max_retries: int=0) -> _t.Any:
     """Execute one VizieR cone search and surface VOTable INFO errors."""
-    if (
-        callable(getattr(client, 'query_region_async', None))
-        and callable(getattr(client, '_parse_result', None))
-    ):
-        response = _timeout_retry(
-            client.query_region_async,
-            center,
-            radius=radius,
-            max_retries=max_retries,
-        )
+    if (callable(getattr(client, 'query_region_async', None))
+            and callable(getattr(client, '_parse_result', None))):
+        response = _timeout_retry(client.query_region_async, center, radius=radius, max_retries=max_retries)
         if hasattr(response, 'raise_for_status'):
             response.raise_for_status()
         result = client._parse_result(response)
@@ -431,27 +366,14 @@ def _query_vizier_once(
                 raise RemoteServiceError(err_msg)
         return result
 
-    return _timeout_retry(
-        client.query_region,
-        center,
-        radius=radius,
-        max_retries=max_retries,
-    )
+    return _timeout_retry(client.query_region, center, radius=radius, max_retries=max_retries)
 
 
-def _vizier_execute_with_failover(
-    client: _t.Any,
-    runner: _t.Callable[[int], _R],
-) -> _R:
-    """Execute a VizieR request callable, failing over across mirrors on error."""
+def _vizier_execute_with_failover(client: _t.Any, runner: _t.Callable[[int], _R]) -> _R:
+    """Execute a VizieR request callable with mirror failover."""
     _patch_safe_remove_cache_file(client)
-    transient_errors = (
-        TimeoutError,
-        AstroqueryTimeoutError,
-        requests.exceptions.RequestException,
-        TableParseError,
-        RemoteServiceError,
-    )
+    transient_errors = (TimeoutError, AstroqueryTimeoutError, requests.exceptions.RequestException,
+                        TableParseError, RemoteServiceError)
     has_mirror_attr = hasattr(client, 'VIZIER_SERVER')
     max_retries = 0 if has_mirror_attr else 1
 
@@ -478,11 +400,7 @@ def _vizier_execute_with_failover(
         if server in tried:
             continue
         tried.add(server)
-        logger.warning(
-            'VizieR query failed on mirror %r; temporarily falling back to %r.',
-            current_server,
-            server,
-        )
+        logger.warning('VizieR query failed on mirror %r; temporarily falling back to %r.', current_server, server)
         current_server = server
         result, last_exc = _run_attempt(server)
         if result is not None:
@@ -493,48 +411,27 @@ def _vizier_execute_with_failover(
     return result  # type: ignore[return-value]
 
 
-def _vizier_query_region(
-    client: _t.Any,
-    center: SkyCoord,
-    radius: Angle,
-) -> _t.Any:
-    """Query VizieR ``query_region`` with retry and fallback to alternate mirrors.
+def _vizier_query_region(client: _t.Any, center: SkyCoord, radius: Angle) -> _t.Any:
+    """Query VizieR ``query_region`` with retry and mirror fallback.
 
     Temporary workaround for unstable VizieR mirrors returning HTTP errors,
     timeouts, invalid HTML pages (``None`` or ``TableParseError``), or empty
     VOTables carrying ``<INFO name="Error">`` / ``QUERY_STATUS=ERROR``.
     """
     return _vizier_execute_with_failover(
-        client,
-        lambda max_retries: _query_vizier_once(
-            client, center, radius, max_retries=max_retries
-        ),
+        client, lambda max_retries: _query_vizier_once(client, center, radius, max_retries=max_retries)
     )
 
 
-def _vizier_available_columns(
-    table: str,
-    *,
-    find_mirror: bool=False,
-) -> list[str]:
-    """Retrieve available column names for a VizieR table from VOTable schema."""
-    client = _create_astroquery_client(
-        Vizier,
-        catalog=table,
-        columns=['**'],
-        find_mirror=find_mirror,
-    )
+def _vizier_available_columns(table: str, *, find_mirror: bool=False) -> list[str]:
+    """Retrieve available column names from a VizieR VOTable schema."""
+    client = _create_astroquery_client(Vizier, catalog=table, columns=['**'], find_mirror=find_mirror)
     client.ROW_LIMIT = 0
     center = SkyCoord(0.0, 0.0, unit='deg')
     radius = Angle('1 arcsec')
 
     def _fetch_schema(max_retries: int) -> list[str]:
-        response = _timeout_retry(
-            client.query_region_async,
-            center,
-            radius=radius,
-            max_retries=max_retries,
-        )
+        response = _timeout_retry(client.query_region_async, center, radius=radius, max_retries=max_retries)
         if hasattr(response, 'raise_for_status'):
             response.raise_for_status()
         err_msg = _votable_error_message(response)
@@ -552,13 +449,9 @@ def _vizier_available_columns(
     return _vizier_execute_with_failover(client, _fetch_schema)
 
 
-def astroquery_query(
-    querier: _t.Callable[..., _R],
-    *args: _t.Any,
-    **kwargs: _t.Any,
-) -> _R:
+def astroquery_query(querier: _t.Callable[..., _R], *args: _t.Any, **kwargs: _t.Any) -> _R:
     """Query an region using astroquery."""
     query = _timeout_retry(querier, *args, **kwargs)
     if query is None:
-        raise RuntimeError("No online catalog result found.")
+        raise RuntimeError('No online catalog result found.')
     return query

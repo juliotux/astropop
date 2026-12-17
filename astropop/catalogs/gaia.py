@@ -13,22 +13,11 @@ import numpy as np
 from astropy.time import Time
 from astroquery.vizier import Vizier
 
-from ._archive_backends import (
-    available_columns_with_fallback,
-    query_gaiadr3_esa,
-    query_with_vizier_fallback,
-    validate_backend,
-)
-from ._online_tools import (
-    _append_unique_columns,
-    _ClassOrInstanceMethod,
-    _column_quantity,
-    _create_astroquery_client,
-    _masked_to_bool,
-    _masked_to_float,
-    _masked_to_int,
-    _normalize_extra_columns,
-)
+from ._archive_backends import (available_columns_with_fallback, query_gaiadr3_esa,
+                                query_with_vizier_fallback, validate_backend)
+from ._online_tools import (_append_unique_columns, _ClassOrInstanceMethod, _column_quantity,
+                            _create_astroquery_client, _masked_to_bool, _masked_to_float,
+                            _masked_to_int, _normalize_extra_columns)
 from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
 from ..math import QFloat
 from ..py_utils import string_fix
@@ -43,8 +32,9 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
     This class queries the VizieR Gaia DR3 main catalog table
     (``I/355/gaiadr3``) directly through ``astroquery.vizier.Vizier``,
     keeping Gaia DR3 separate from the generic YAML VizieR catalog definitions
-    so Gaia-specific astrometric, variability and multiplicity indicators can be
-    exposed directly. It does not expose every supplementary Gaia Archive table.
+    so Gaia-specific astrometric, variability and multiplicity indicators can
+    be exposed directly. It does not expose every supplementary Gaia Archive
+    table.
 
     Parameters
     ----------
@@ -84,8 +74,8 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
     Raises
     ------
     ValueError
-        If a ``band`` not available in the filters is passed or ``extra_columns``
-        contains non-string/empty entries.
+        If a ``band`` not available in the filters is passed or
+        ``extra_columns`` contains non-string/empty entries.
 
     References
     ----------
@@ -105,35 +95,21 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
     _table: str = 'I/355/gaiadr3'
     _ref_epoch: float = 2016.0
     _available_filters: list[str] = ['G', 'BP', 'RP']
-    _base_pre_columns: list[str] = [
-        '+_r', 'DR3Name', 'Source', 'RA_ICRS', 'DE_ICRS', 'pmRA', 'pmDE',
-    ]
+    _base_pre_columns: list[str] = ['+_r', 'DR3Name', 'Source', 'RA_ICRS', 'DE_ICRS', 'pmRA', 'pmDE']
     _mag_columns: dict[str, tuple[str, str]] = {
-        'G': ('Gmag', 'e_Gmag'),
-        'BP': ('BPmag', 'e_BPmag'),
-        'RP': ('RPmag', 'e_RPmag'),
+        'G': ('Gmag', 'e_Gmag'), 'BP': ('BPmag', 'e_BPmag'), 'RP': ('RPmag', 'e_RPmag')
     }
-    _base_post_columns: list[str] = [
-        'Plx', 'e_Plx', 'RV', 'e_RV', 'VarFlag', 'NSS', 'Gal', 'QSO', 'Dup',
-    ]
+    _base_post_columns: list[str] = ['Plx', 'e_Plx', 'RV', 'e_RV', 'VarFlag', 'NSS', 'Gal', 'QSO', 'Dup']
     _columns: list[str] = [
-        *_base_pre_columns,
-        'Gmag', 'e_Gmag', 'BPmag', 'e_BPmag', 'RPmag', 'e_RPmag',
-        *_base_post_columns,
+        *_base_pre_columns, 'Gmag', 'e_Gmag', 'BPmag', 'e_BPmag', 'RPmag', 'e_RPmag', *_base_post_columns
     ]
 
-    def __init__(
-        self,
-        center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
-        radius: float | str | bytes | Angle | _u.Quantity,
-        band: str | _t.Sequence[str] | None='all',
-        max_g_mag: float | None=None,
-        *,
-        find_mirror: bool=False,
-        backend: _t.Literal['auto', 'vizier', 'alternative']='auto',
-        extra_columns: _t.Sequence[str] | str | None=None,
-    ) -> None:
-        """Configure the Gaia query and immediately retrieve the requested field."""
+    def __init__(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
+                 radius: float | str | bytes | Angle | _u.Quantity,
+                 band: str | _t.Sequence[str] | None='all', max_g_mag: float | None=None, *,
+                 find_mirror: bool=False, backend: _t.Literal['auto', 'vizier', 'alternative']='auto',
+                 extra_columns: _t.Sequence[str] | str | None=None) -> None:
+        """Configure the Gaia query and retrieve the requested field."""
         self._max_g_mag = max_g_mag
         self._backend = validate_backend(backend, 'gaiadr3')
         self._extra_columns = _normalize_extra_columns(extra_columns)
@@ -146,12 +122,8 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         return list(self._extra_columns)
 
     @_ClassOrInstanceMethod
-    def available_columns(
-        cls,
-        backend: _t.Literal['auto', 'vizier', 'alternative'] | None=None,
-        *,
-        find_mirror: bool=False,
-    ) -> list[str]:
+    def available_columns(cls, backend: _t.Literal['auto', 'vizier', 'alternative'] | None=None, *,
+                          find_mirror: bool=False) -> list[str]:
         """List available Gaia DR3 column names on VizieR or ESA Gaia TAP."""
         if isinstance(cls, GaiaDR3SourcesCatalog):
             resolved_backend = cls._backend if backend is None else backend
@@ -160,10 +132,7 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
             resolved_backend = 'auto' if backend is None else backend
             resolved_mirror = find_mirror
         return available_columns_with_fallback(
-            'gaiadr3',
-            GaiaDR3SourcesCatalog._table,
-            resolved_backend,
-            find_mirror=resolved_mirror,
+            'gaiadr3', GaiaDR3SourcesCatalog._table, resolved_backend, find_mirror=resolved_mirror
         )
 
     def _requested_columns(self) -> list[str]:
@@ -172,28 +141,23 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         for band in self.filters:
             mag_cols.extend(self._mag_columns[band])
         return _append_unique_columns(
-            [*self._base_pre_columns, *mag_cols, *self._base_post_columns],
-            self._extra_columns,
+            [*self._base_pre_columns, *mag_cols, *self._base_post_columns], self._extra_columns
         )
 
     def _setup_catalog(self) -> None:
-        """Configure the VizieR Gaia DR3 client without a client-side row limit."""
+        """Configure the VizieR Gaia DR3 client without a row limit."""
         if self._backend == 'alternative':
             self._v = None
             return
-        column_filters = ({'Gmag': f'<{self._max_g_mag}'}
-                          if self._max_g_mag is not None else {})
+        column_filters = ({'Gmag': f'<{self._max_g_mag}'} if self._max_g_mag is not None else {})
         self._v = _create_astroquery_client(
-            Vizier,
-            catalog=self._table,
-            columns=self._requested_columns(),
-            column_filters=column_filters,
-            find_mirror=self._find_mirror,
+            Vizier, catalog=self._table, columns=self._requested_columns(),
+            column_filters=column_filters, find_mirror=self._find_mirror
         )
         self._v.ROW_LIMIT = -1
 
     def source_id(self) -> _npt.NDArray[np.int64]:
-        """Return 64-bit Gaia DR3 numeric source identifiers in source order."""
+        """Return 64-bit Gaia DR3 numeric source IDs in source order."""
         return _masked_to_int(self._query['Source'], dtype=np.int64)
 
     def parallax(self) -> QFloat:
@@ -206,7 +170,7 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
                       unit='mas')
 
     def radial_velocity(self) -> QFloat:
-        """Return radial velocities and standard errors in km/s, in source order."""
+        """Return radial velocities and errors in km/s, in source order."""
         return QFloat(_masked_to_float(self._query['RV'], dtype='f4'),
                       _masked_to_float(self._query['e_RV'], dtype='f4'),
                       unit='km/s')
@@ -226,7 +190,7 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         return _masked_to_int(self._query['NSS'], dtype=np.int16)
 
     def in_galaxy_candidates(self) -> _npt.NDArray[np.bool_]:
-        """Return the DR3 galaxy-candidate indicator (``Gal``) in source order."""
+        """Return the DR3 galaxy-candidate flag (``Gal``) in source order."""
         return _masked_to_bool(self._query['Gal'])
 
     def in_qso_candidates(self) -> _npt.NDArray[np.bool_]:
@@ -239,7 +203,7 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
 
     @staticmethod
     def _filter_magnitudes(query: _Table, band: str) -> QFloat:
-        """Extract QFloat magnitudes and standard errors for a Gaia passband."""
+        """Extract QFloat magnitudes and errors for a Gaia passband."""
         mag_col = f'{band}mag'
         err_col = f'e_{band}mag'
         unit = query[mag_col].unit
@@ -253,19 +217,12 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
     def _query_backend_table(self) -> _Table:
         """Fetch raw Gaia DR3 rows from VizieR or ESA Gaia Archive TAP."""
         return query_with_vizier_fallback(
-            'gaiadr3',
-            self._backend,
-            self._v,
-            self._center,
-            self._radius,
+            'gaiadr3', self._backend, self._v, self._center, self._radius,
             lambda: query_gaiadr3_esa(
-                self._center,
-                self._radius,
-                self.filters,
-                max_g_mag=self._max_g_mag,
-                extra_columns=self._extra_columns,
+                self._center, self._radius, self.filters,
+                max_g_mag=self._max_g_mag, extra_columns=self._extra_columns
             ),
-            empty_error='No online catalog result found.',
+            empty_error='No online catalog result found.'
         )
 
     def _do_query(self) -> None:
