@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import typing as _t
 import urllib.parse
-import xml.etree.ElementTree as _ET
+import xml.parsers.expat as _expat
+from xml.etree.ElementTree import ParseError as _XmlParseError
 
 import requests
 from astropy.coordinates import SkyCoord
@@ -15,6 +16,55 @@ from ..logger import logger
 from ..py_utils import string_fix
 
 __all__ = ['SesameNameResolver']
+
+
+def _parse_sesame_coords(content: bytes) -> tuple[str | None, str | None]:
+    """Extract ``(jradeg, jdedeg)`` from Sesame XML without entity expansion."""
+    in_resolver = False
+    current_tag: str | None = None
+    buf: list[str] = []
+    ra: str | None = None
+    dec: str | None = None
+
+    def _reject_entity(*_args: _t.Any, **_kwargs: _t.Any) -> _t.NoReturn:
+        raise _XmlParseError('XML entity declarations are not permitted.')
+
+    def _start_element(name: str, _attrs: dict[str, str]) -> None:
+        nonlocal in_resolver, current_tag, buf
+        if name == 'Resolver':
+            in_resolver = True
+        elif in_resolver and name in ('jradeg', 'jdedeg'):
+            current_tag = name
+            buf = []
+
+    def _end_element(name: str) -> None:
+        nonlocal in_resolver, current_tag, ra, dec
+        if name == 'Resolver':
+            in_resolver = False
+        if name == current_tag:
+            text = ''.join(buf).strip()
+            if current_tag == 'jradeg' and ra is None and text:
+                ra = text
+            elif current_tag == 'jdedeg' and dec is None and text:
+                dec = text
+            current_tag = None
+
+    def _char_data(data: str) -> None:
+        if current_tag is not None:
+            buf.append(data)
+
+    parser = _expat.ParserCreate()
+    parser.EntityDeclHandler = _reject_entity
+    parser.UnparsedEntityDeclHandler = _reject_entity
+    parser.ExternalEntityRefHandler = _reject_entity
+    parser.StartElementHandler = _start_element
+    parser.EndElementHandler = _end_element
+    parser.CharacterDataHandler = _char_data
+    try:
+        parser.Parse(content, True)
+    except _expat.ExpatError as exc:
+        raise _XmlParseError(str(exc)) from exc
+    return ra, dec
 
 
 class SesameNameResolver:
@@ -86,8 +136,8 @@ class SesameNameResolver:
         """Per-request timeout in seconds."""
         return self._timeout
 
-    def _query_xml(self, name: str) -> _ET.Element:
-        """Fetch and parse a Sesame XML response across configured mirrors."""
+    def _query_coords(self, name: str) -> tuple[str | None, str | None]:
+        """Fetch and parse Sesame XML coordinates across configured mirrors."""
         encoded = urllib.parse.quote(name)
         last_exc: Exception = RuntimeError('No Sesame mirrors configured.')
         for base_url in self._mirrors:
@@ -95,8 +145,8 @@ class SesameNameResolver:
             try:
                 response = _timeout_retry(requests.get, url, timeout=self._timeout, max_retries=0)
                 response.raise_for_status()
-                return _ET.fromstring(response.content)
-            except (requests.exceptions.RequestException, TimeoutError, _ET.ParseError) as exc:
+                return _parse_sesame_coords(response.content)
+            except (requests.exceptions.RequestException, TimeoutError, _XmlParseError) as exc:
                 logger.warning('Sesame lookup failed at %r (%s); trying next mirror.', base_url, exc)
                 last_exc = exc
         raise last_exc
@@ -126,9 +176,7 @@ class SesameNameResolver:
         if not object_name:
             raise ValueError('Object name must be a non-empty string.')
 
-        root = self._query_xml(object_name)
-        ra = root.findtext('.//Resolver/jradeg')
-        dec = root.findtext('.//Resolver/jdedeg')
+        ra, dec = self._query_coords(object_name)
         if ra is not None and dec is not None:
             return SkyCoord(float(ra), float(dec), unit='deg')
         raise ValueError(f'Coordinates {object_name} could not be resolved.')

@@ -3835,3 +3835,20 @@ class Test_AlternativeBackends:
         cat._query = None
         with pytest.raises(RuntimeError, match='not been populated'):
             cat._require_query()
+
+    def test_sesame_xml_security_and_parse_errors(self):
+        from xml.etree.ElementTree import ParseError
+        from astropop.catalogs.sesame import _parse_sesame_coords
+
+        with pytest.raises(ParseError):
+            _parse_sesame_coords(b'<Sesame><unclosed>')
+
+        xxe_xml = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE foo [<!ENTITY xxe "test">]>'
+            b'<Sesame><Target><Resolver>'
+            b'<jradeg>10.0</jradeg><jdedeg>20.0</jdedeg>'
+            b'</Resolver></Target></Sesame>'
+        )
+        with pytest.raises(ParseError, match='entity declarations'):
+            _parse_sesame_coords(xxe_xml)
