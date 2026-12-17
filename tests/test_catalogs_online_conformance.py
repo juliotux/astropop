@@ -9,6 +9,7 @@ request service metadata during client setup.
 """
 
 from contextlib import contextmanager
+import io
 import socket
 import ssl
 
@@ -17,6 +18,7 @@ import pytest
 import requests
 from astropy import units as u
 from astropy.coordinates import SkyCoord
+from astropy.io import votable
 from astropy.table import Table
 from astroquery.exceptions import RemoteServiceError
 from astroquery.exceptions import TimeoutError as AstroqueryTimeoutError
@@ -129,10 +131,70 @@ class _SchemaChecks:
         return col
 
     @staticmethod
+    def _extract_empty_vizier_schema(response):
+        """Extract a 0-row schema table from an empty VizieR VOTable or report errors."""
+        content = getattr(response, 'content', b'') or b''
+        if not content.lstrip().startswith(b'<'):
+            raise AssertionError('Empty server response')
+
+        vo_tree = votable.parse(io.BytesIO(content), verify='ignore')
+        infos = list(vo_tree.infos)
+        for resource in vo_tree.resources:
+            infos.extend(resource.infos)
+
+        transient_tokens = (
+            '(pipe)', 'interrupted', 'too busy', 'unavailable',
+            'timeout', 'timed out', 'try later',
+        )
+        for info in infos:
+            is_error = (
+                info.name == 'Error'
+                or (info.name == 'QUERY_STATUS'
+                    and str(info.value).strip().upper() == 'ERROR')
+            )
+            if is_error:
+                msg = f'{info.value or ""} {info.content or ""}'.strip()
+                if any(tok in msg.lower() for tok in transient_tokens):
+                    raise ConnectionError(f'VizieR query interrupted: {msg}')
+                raise AssertionError(f'VizieR query error: {msg}')
+
+        tables = [t.to_table(use_names_over_ids=True)
+                  for t in vo_tree.iter_tables()]
+        assert len(tables) > 0, 'Empty server response'
+        return tables[0]
+
+    @staticmethod
     def query(catalog, client, row_limit=5):
         """One bounded search without Astropop's retry/normalization path."""
         client.ROW_LIMIT = row_limit
         client.TIMEOUT = 30
+        if hasattr(client, 'VIZIER_SERVER') and hasattr(client, 'query_region_async'):
+            orig_payload = getattr(client, '_args_to_payload', None)
+            if callable(orig_payload):
+                def _full_votable_payload(*args, **kwargs):
+                    payload = orig_payload(*args, **kwargs)
+                    return '\n'.join(
+                        line for line in payload.splitlines()
+                        if line != '-out.form=mini'
+                    )
+
+                client._args_to_payload = _full_votable_payload
+            try:
+                response = client.query_region_async(catalog.center,
+                                                     radius=catalog.radius)
+            finally:
+                if callable(orig_payload):
+                    client._args_to_payload = orig_payload
+            if hasattr(response, 'raise_for_status'):
+                response.raise_for_status()
+            result = client._parse_result(response)
+            if result is not None and len(result):
+                table = result if isinstance(result, Table) else result[0]
+                assert len(table) > 0, 'Choose a populated field for schema checks'
+                assert len(table) <= row_limit
+                return table
+            return _SchemaChecks._extract_empty_vizier_schema(response)
+
         # The cache fixture disables caching; SIMBAD deprecated its cache argument.
         result = client.query_region(catalog.center, radius=catalog.radius)
         assert result is not None and len(result), 'Empty server response'
@@ -189,6 +251,8 @@ class Test_GaiaDR3Conformance(_SchemaChecks):
             self.column(table, f'e_{band}mag', 'f', u.mag)
         for key in ('NSS', 'Gal', 'QSO', 'Dup'):
             self.column(table, key, 'iub')
+        if len(table) == 0:
+            pytest.skip('Gaia DR3 (VizieR): server returned valid schema with 0 rows')
 
 
 class Test_VizierConformance(_SchemaChecks):
@@ -249,3 +313,5 @@ class Test_VizierConformance(_SchemaChecks):
                 # Missing error columns are supported (e.g. UCAC5).
                 if key in table.colnames:
                     self.column(table, key, 'fiu', u.mag)
+        if len(table) == 0:
+            pytest.skip(f'VizieR ({name}): server returned valid schema with 0 rows')
