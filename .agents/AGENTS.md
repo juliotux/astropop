@@ -1,6 +1,14 @@
 # Working on Astropop
 
-Read [.agents/rules/development.md](rules/development.md) before changing this repository. These instructions apply throughout the checkout; explicit user instructions take precedence.
+Read the relevant rules under `.agents/rules/` before changing this repository. These instructions apply throughout the checkout; explicit user instructions take precedence.
+
+| Rule | Use when |
+| --- | --- |
+| [git-workflow.md](rules/git-workflow.md) | Managing branches, scope, commits, and PR handoffs. |
+| [implementation.md](rules/implementation.md) | Writing or refactoring code and tests. |
+| [python-codestyle.md](rules/python-codestyle.md) | Formatting Python code, imports, and docstrings. |
+| [documentation.md](rules/documentation.md) | Writing module guides, tutorials, plots, or diagrams. |
+| [validation.md](rules/validation.md) | Running tests, coverage, CI, and reporting results. |
 
 ## Commit messages
 
