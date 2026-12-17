@@ -36,12 +36,12 @@ def _normalize_tap_result(query: _Table, filters: _t.Sequence[str]) -> _Table:
     """
     source_rows: dict[object, int] = {}
     first_indices: list[int] = []
-    for idx, source in enumerate(query['main_id']):
+    for idx, source in enumerate(query['main_id']):  # type: ignore[arg-type]
         if source not in source_rows:
             source_rows[source] = len(first_indices)
             first_indices.append(idx)
 
-    result = query[first_indices].copy()
+    result: _Table = query[first_indices].copy()  # type: ignore[assignment,union-attr]
     for key in ('main_id', 'ra', 'dec', 'pmra', 'pmdec', 'coo_bibcode'):
         result.rename_column(key, key.upper())
 
@@ -55,20 +55,20 @@ def _normalize_tap_result(query: _Table, filters: _t.Sequence[str]) -> _Table:
     seen_band = {band: [False] * n_sources for band in filters}
 
     filter_set = set(filters)
-    for row in query:
-        band = row['flux.filter']
+    for row in query:  # type: ignore[assignment]
+        band: str = row['flux.filter']  # type: ignore[index]
         if band not in filter_set:
             continue
-        row_idx = source_rows[row['main_id']]
+        row_idx = source_rows[row['main_id']]  # type: ignore[index]
         if seen_band[band][row_idx]:
             continue
         seen_band[band][row_idx] = True
-        if not np.ma.is_masked(row['flux']):
-            values[band][row_idx] = row['flux']
-        if not np.ma.is_masked(row['flux_err']):
-            errors[band][row_idx] = row['flux_err']
-        if not np.ma.is_masked(row['flux.bibcode']):
-            bibcodes[band][row_idx] = string_fix(row['flux.bibcode'])
+        if not np.ma.is_masked(row['flux']):  # type: ignore[index]
+            values[band][row_idx] = row['flux']  # type: ignore[index]
+        if not np.ma.is_masked(row['flux_err']):  # type: ignore[index]
+            errors[band][row_idx] = row['flux_err']  # type: ignore[index]
+        if not np.ma.is_masked(row['flux.bibcode']):  # type: ignore[index]
+            bibcodes[band][row_idx] = string_fix(row['flux.bibcode'])  # type: ignore[index]
 
     for band in filters:
         result[f'FLUX_{band}'] = values[band]
@@ -115,10 +115,8 @@ def _simbad_query_id(ra: float, dec: float, limit_angle: float | str | bytes | A
         a string is returned. If a list of objects is queried, a list
         of strings is returned.
     """
-    if name_order is None:
-        name_order = _DEFAULT_NAME_ORDER
-
-    name_order = np.atleast_1d(name_order)
+    resolved_order = (list(_DEFAULT_NAME_ORDER) if name_order is None
+                      else [str(x) for x in np.atleast_1d(name_order)])
 
     s = (simbad if simbad is not None
          else _create_astroquery_client(Simbad, find_mirror=find_mirror))
@@ -135,7 +133,7 @@ def _simbad_query_id(ra: float, dec: float, limit_angle: float | str | bytes | A
         q = q[np.argsort(coords.separation(center))]
         name = string_fix(q['main_id'][0])
         ids: list[str] | None = None
-        for i in name_order:
+        for i in resolved_order:
             if i == 'MAIN_ID' or name.startswith(i + ' '):
                 return _strip_spaces(name)
             if ids is None:
@@ -182,7 +180,8 @@ def simbad_query_id(ra: _npt.ArrayLike, dec: _npt.ArrayLike,
     """
     s = _create_astroquery_client(Simbad, find_mirror=find_mirror)
     if np.ndim(ra) == 0 and np.ndim(dec) == 0:
-        return _simbad_query_id(float(ra), float(dec), limit_angle,
+        return _simbad_query_id(float(np.asarray(ra).item()),
+                                float(np.asarray(dec).item()), limit_angle,
                                 name_order=name_order,
                                 find_mirror=find_mirror, simbad=s)
 
@@ -290,7 +289,8 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
 
     def coordinates_bibcode(self) -> _npt.NDArray:
         """Return coordinate-reference bibcodes in source order."""
-        return np.array(self._query['COO_BIBCODE'])
+        query = self._require_query()
+        return np.array(query['COO_BIBCODE'])
 
     def magnitudes_bibcode(self, band: str) -> _npt.NDArray:
         """Return photometry-reference bibcodes for a queried band.
@@ -299,7 +299,8 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         the source order; missing references may be empty strings.
         """
         self._ensure_band(band)
-        return np.array(self._query[f'FLUX_BIBCODE_{band}'])
+        query = self._require_query()
+        return np.array(query[f'FLUX_BIBCODE_{band}'])
 
     def _setup_catalog(self) -> None:
         """Configure unlimited SIMBAD results and requested query fields."""
@@ -319,27 +320,28 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         Normalize TAP columns to the shared catalog schema and sort results
         by angular distance. Coordinates use ICRS at J2000 with proper motions.
         """
-        self._query = astroquery_query(self._s.query_region,
-                                       self._center,
-                                       radius=self._radius)
-        if len(self._query) == 0:
+        raw_query = astroquery_query(self._s.query_region,  # type: ignore[union-attr]
+                                     self._center,
+                                     radius=self._radius)
+        if len(raw_query) == 0:
             raise RuntimeError('No online catalog result found.')
-        self._query = _normalize_tap_result(self._query, self.filters)
-        coords = SkyCoord(self._query['RA'], self._query['DEC'], unit='deg')
+        query = _normalize_tap_result(raw_query, self.filters)  # type: ignore[arg-type]
+        coords = SkyCoord(query['RA'], query['DEC'], unit='deg')
         order = np.argsort(coords.separation(self._center))
-        self._query = self._query[order]
-        ids = np.array([string_fix(i) for i in self._query['MAIN_ID']])
+        query = query[order]  # type: ignore[assignment]
+        self._query = query  # type: ignore[assignment]
+        ids = np.array([string_fix(i) for i in query['MAIN_ID']])
         for band in self.filters:
             if self._mags_table is None:
                 self._mags_table = _Table()
-            m = np.array(self._query[f'FLUX_{band}'])
-            mags_error = np.array(self._query[f'FLUX_ERROR_{band}'])
+            m = np.array(query[f'FLUX_{band}'])
+            mags_error = np.array(query[f'FLUX_ERROR_{band}'])
             self._mags_table[f'{band}'] = m
             self._mags_table[f'{band}_error'] = mags_error
 
-        pmra = _column_quantity(self._query['PMRA'], _u.mas / _u.yr)
-        pmdec = _column_quantity(self._query['PMDEC'], _u.mas / _u.yr)
-        sk = SkyCoord(self._query['RA'], self._query['DEC'],
+        pmra = _column_quantity(query['PMRA'], _u.mas / _u.yr)
+        pmdec = _column_quantity(query['PMDEC'], _u.mas / _u.yr)
+        sk = SkyCoord(query['RA'], query['DEC'],
                       unit=('degree', 'degree'),
                       pm_ra_cosdec=pmra,
                       pm_dec=pmdec,

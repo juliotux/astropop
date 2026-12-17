@@ -28,14 +28,16 @@ def _mask_skycoord(skycoord: SkyCoord, nulls: _t.Sequence[int]) -> SkyCoord:
         return skycoord.copy()
 
     null_idx = np.asarray(nulls, dtype=int)
+    data: _t.Any = skycoord.data
+    frame: _t.Any = skycoord.frame
     data_kw: dict[str, _t.Any] = {}
-    for comp in skycoord.data.components:
-        arr = getattr(skycoord.data, comp).copy()
+    for comp in data.components:
+        arr = getattr(data, comp).copy()
         arr[null_idx] = np.nan * arr.unit
         data_kw[comp] = arr
 
-    if 's' in skycoord.data.differentials:
-        diff = skycoord.data.differentials['s']
+    if 's' in data.differentials:
+        diff = data.differentials['s']
         diff_kw: dict[str, _t.Any] = {}
         for comp in diff.components:
             arr = getattr(diff, comp).copy()
@@ -43,11 +45,10 @@ def _mask_skycoord(skycoord: SkyCoord, nulls: _t.Sequence[int]) -> SkyCoord:
             diff_kw[comp] = arr
         data_kw['differentials'] = type(diff)(**diff_kw, copy=False)
 
-    rep = type(skycoord.data)(**data_kw, copy=False)
-    frame_attrs = {k: getattr(skycoord.frame, k)
-                   for k in skycoord.frame.frame_attributes}
+    rep = type(data)(**data_kw, copy=False)
+    frame_attrs = {k: getattr(frame, k) for k in frame.frame_attributes}
     extra = {k: getattr(skycoord, k) for k in skycoord._extra_frameattr_names}
-    return SkyCoord(rep, frame=skycoord.frame.name,
+    return SkyCoord(rep, frame=frame.name,
                     representation_type=skycoord.representation_type,
                     **frame_attrs, **extra)
 
@@ -60,10 +61,10 @@ def _null_query_rows(table: Table, nulls: _t.Sequence[int]) -> None:
     for name in table.colnames:
         col = table[name]
         if isinstance(col, _MaskedColumn):
-            col.mask[null_idx] = True
+            col.mask[null_idx] = True  # type: ignore[index]
         elif isinstance(col, _u.Quantity):
             arr = col.astype(float, copy=True)
-            arr[null_idx] = np.nan * col.unit
+            arr[null_idx] = np.nan * col.unit  # type: ignore[operator]
             table[name] = arr
         elif isinstance(col, SkyCoord):
             table[name] = _mask_skycoord(col, nulls)
@@ -73,7 +74,7 @@ def _null_query_rows(table: Table, nulls: _t.Sequence[int]) -> None:
             table[name] = _Time(np.ma.array(col.value, mask=mask),
                                 format=col.format, scale=col.scale)
         else:
-            kind = col.dtype.kind
+            kind = col.dtype.kind  # type: ignore[union-attr]
             if kind == 'f':
                 col[null_idx] = np.nan
             elif kind == 'U':
@@ -148,9 +149,9 @@ class SourcesCatalog:
     [0.1, 0.2]
     """
 
-    _base_table = None  # Store array of ids
-    _mags_table = None  # Store magnitudes with filter colname in QFloat format
-    _query = None  # Query table
+    _base_table: Table  # Store array of ids
+    _mags_table: Table | None = None  # Store magnitudes with filter colname in QFloat format
+    _query: Table | None = None  # Query table
 
     def __init__(self, *args: _t.Any, ids: _npt.ArrayLike | None=None,
                  mag: _t.Mapping[str, _QuantityInput] | None=None,
@@ -163,10 +164,10 @@ class SourcesCatalog:
         """
         self._base_table = Table()
         # initializate coords and skycoords using default kwargs.
-        coords = SkyCoord(*args, **kwargs, copy=True)
+        coords = SkyCoord(*args, **kwargs, copy=True)  # type: ignore[call-overload]
 
         # IDs are stored in a numpy 1d-array
-        if len(np.shape(ids)) != 1:
+        if ids is None or np.asarray(ids).ndim != 1:
             raise ValueError('Sources ID must be a 1d array.')
 
         # initialize store table
@@ -209,17 +210,18 @@ class SourcesCatalog:
         self._mags_table[f'{band}'] = m.nominal
         self._mags_table[f'{band}_error'] = m.std_dev
 
-    def _ensure_band(self, band: str) -> None:
+    def _ensure_band(self, band: str) -> Table:
         """Ensure there is a mags_table and band is in it."""
-        if self._mags_table is None:
+        if self._mags_table is None or self.filters is None:
             raise ValueError('This SourcesCatalog has no photometric '
                              'information.')
         if band not in self.filters:
             raise ValueError(f'{band} not available.')
+        return self._mags_table
 
     def sources_id(self) -> _npt.NDArray:
         """Return the underlying identifier array; copy it before editing."""
-        return self._base_table['id'].value
+        return self._base_table['id'].value  # type: ignore[union-attr,return-value]
 
     def skycoord(self) -> SkyCoord:
         """Get the sources coordinates in SkyCoord format."""
@@ -228,15 +230,15 @@ class SourcesCatalog:
     def ra_dec_list(self) -> _npt.NDArray:
         """Return RA/Dec pairs in decimal degrees as a NumPy array."""
         sk = self.skycoord()
-        return np.column_stack((sk.ra.degree, sk.dec.degree))
+        return np.column_stack((sk.ra.degree, sk.dec.degree))  # type: ignore[union-attr]
 
     def ra(self) -> _npt.NDArray:
         """Get the sources right ascension in degrees."""
-        return np.array(self.skycoord().ra.degree)
+        return np.array(self.skycoord().ra.degree)  # type: ignore[union-attr]
 
     def dec(self) -> _npt.NDArray:
         """Get the sources declination in degrees."""
-        return np.array(self.skycoord().dec.degree)
+        return np.array(self.skycoord().dec.degree)  # type: ignore[union-attr]
 
     def magnitude(self, band: str) -> QFloat:
         """Get the sources magnitude in QFloat format.
@@ -261,9 +263,9 @@ class SourcesCatalog:
         >>> print(magnitude.nominal.tolist(), magnitude.uncertainty.tolist())
         [12.0] [0.1]
         """
-        self._ensure_band(band)
-        return QFloat(self._mags_table[f'{band}'],
-                      self._mags_table[f'{band}_error'],
+        mags_table = self._ensure_band(band)
+        return QFloat(mags_table[f'{band}'],  # type: ignore[arg-type]
+                      mags_table[f'{band}_error'],  # type: ignore[arg-type]
                       'mag')
 
     def mag_list(self, band: str) -> _npt.NDArray:
@@ -311,11 +313,11 @@ class SourcesCatalog:
         """
         sk = self._base_table['coords']
         if obstime is None:
-            return copy.copy(sk)
+            return copy.copy(sk)  # type: ignore[return-value]
         try:
-            return sk.apply_space_motion(new_obstime=obstime)
+            return sk.apply_space_motion(new_obstime=obstime)  # type: ignore[union-attr]
         except ValueError:
-            return copy.copy(sk)
+            return copy.copy(sk)  # type: ignore[return-value]
 
     def match_objects(self, ra: _npt.ArrayLike, dec: _npt.ArrayLike,
                       limit_angle: float | str | bytes | Angle | _u.Quantity,
@@ -372,18 +374,18 @@ class SourcesCatalog:
                           unit=['deg', 'deg'])
         cat_sk = self.get_coordinates(obstime)
         indx, dist, _ = obj_sk.match_to_catalog_sky(cat_sk)
-        ncat = self.__getitem__(indx)
+        ncat: SourcesCatalog = self.__getitem__(indx)  # type: ignore[assignment]
 
         # Keep propagated coordinates, frame, radial_velocity and obstime.
         matched_sk = cat_sk[indx]
         limit = Angle(limit_angle)
         nulls = [i for i, d in enumerate(dist) if d > limit]
-        ncat._base_table['coords'] = _mask_skycoord(matched_sk, nulls)
+        ncat._base_table['coords'] = _mask_skycoord(matched_sk, nulls)  # type: ignore[arg-type]
         if nulls:
-            ncat._base_table['id'][nulls] = ''
+            ncat._base_table['id'][nulls] = ''  # type: ignore[index]
             if ncat._mags_table is not None:
                 for colname in ncat._mags_table.colnames:
-                    ncat._mags_table[colname][nulls] = np.nan
+                    ncat._mags_table[colname][nulls] = np.nan  # type: ignore[index]
             if ncat._query is not None:
                 _null_query_rows(ncat._query, nulls)
         return ncat
@@ -398,7 +400,7 @@ class SourcesCatalog:
         if isinstance(item, str):
             if self._query is None:
                 raise KeyError('Empty query.')
-            return copy.deepcopy(self._query[item])
+            return copy.deepcopy(self._query[item])  # type: ignore[return-value]
 
         if isinstance(item, (bool, np.bool_)):
             raise TypeError('Boolean scalars cannot index a SourcesCatalog.')
@@ -560,6 +562,12 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
     def radius(self) -> Angle:
         """Get the `~astropy.coordinates.Angle` of the search angle limit."""
         return Angle(self._radius)
+
+    def _require_query(self) -> Table:
+        """Return the populated query table or raise if not queried yet."""
+        if self._query is None:
+            raise RuntimeError('Catalog query has not been populated.')
+        return self._query
 
     @property
     def filters(self) -> list[str]:

@@ -16,8 +16,9 @@ from astropy.io import votable
 from astropy.table import Table, vstack as _vstack
 
 from ..logger import logger
-from ._online_tools import (_append_unique_columns, _masked_to_float, _masked_to_int,
-                            _timeout_retry, _vizier_available_columns, _vizier_query_region)
+from ._online_tools import (_append_unique_columns, _coord_deg, _masked_to_float,
+                            _masked_to_int, _timeout_retry, _vizier_available_columns,
+                            _vizier_query_region)
 
 _DEFAULT_TIMEOUT = 30.0
 _DEFAULT_MAXREC = 100000
@@ -129,8 +130,8 @@ def _sort_by_separation(table: Table, center: SkyCoord, ra_col: str, dec_col: st
     sep_arcmin = coords.separation(center).to(_u.arcmin)
     order = np.argsort(sep_arcmin.value)
     sorted_table = table[order]
-    sorted_table['_r'] = sep_arcmin[order]
-    return sorted_table
+    sorted_table['_r'] = sep_arcmin[order]  # type: ignore[index]
+    return sorted_table  # type: ignore[return-value]
 
 
 def _mask_sentinel(table: Table, colname: str, sentinel: float=-999.0) -> None:
@@ -149,10 +150,11 @@ def _mask_sentinel(table: Table, colname: str, sentinel: float=-999.0) -> None:
 def _query_gsc242_stsci(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] | None,
                         extra_columns: _t.Sequence[str] | None=None) -> Table:
     """Query GSC 2.4.2 via STScI GSSS IVOA ConeSearch."""
+    ra_deg, dec_deg = _coord_deg(center)
     response = _get_with_retry(
         _GSC242_SCS_URL,
-        params={'CAT': 'GSC242', 'RA': f'{center.ra.deg:.8f}',
-                'DEC': f'{center.dec.deg:.8f}', 'SR': f'{radius.deg:.8f}'}
+        params={'CAT': 'GSC242', 'RA': f'{ra_deg:.8f}',
+                'DEC': f'{dec_deg:.8f}', 'SR': f'{radius.deg:.8f}'}
     )
     table = _parse_votable_response(response.content)
     if len(table) == 0:
@@ -171,8 +173,8 @@ def _query_gsc242_stsci(center: SkyCoord, radius: Angle, filters: _t.Sequence[st
     for band in filters or ():
         keep.extend([f'{band}mag', f'e_{band}mag'])
     keep = _append_unique_columns(keep, extra_columns)
-    table = table[[c for c in keep if c in table.colnames]]
-    return _sort_by_separation(table, center, 'RA_ICRS', 'DE_ICRS')
+    sub_table = table[[c for c in keep if c in table.colnames]]
+    return _sort_by_separation(sub_table, center, 'RA_ICRS', 'DE_ICRS')  # type: ignore[arg-type]
 
 
 def _query_skymapper_tap(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] | None,
@@ -182,10 +184,11 @@ def _query_skymapper_tap(center: SkyCoord, radius: Angle, filters: _t.Sequence[s
     for band in filters or ():
         cols.extend([f'{band}_psf', f'e_{band}_psf'])
     cols = _append_unique_columns(cols, extra_columns)
+    ra_deg, dec_deg = _coord_deg(center)
     query = (
         f"SELECT {', '.join(cols)} FROM dr4.master "
         f"WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_SKYMAPPER_TAP_URL, query)
     if len(table) == 0:
@@ -209,14 +212,15 @@ def _query_ps1_mast(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] |
         cols.extend([f'{band}MeanPSFMag', f'{band}MeanPSFMagErr'])
     cols = _append_unique_columns(cols, extra_columns)
 
+    ra_deg, dec_deg = _coord_deg(center)
     chunks: list[Table] = []
     page = 1
     while True:
         response = _get_with_retry(
             _MAST_PS1_URL,
             params={
-                'ra': f'{center.ra.deg:.8f}',
-                'dec': f'{center.dec.deg:.8f}',
+                'ra': f'{ra_deg:.8f}',
+                'dec': f'{dec_deg:.8f}',
                 'radius': f'{radius.deg:.8f}',
                 'pagesize': _MAST_PS1_PAGESIZE, 'page': page,
                 'columns': f"[{','.join(cols)}]"
@@ -245,12 +249,12 @@ def _query_ps1_mast(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] |
     _rename_columns(table, mapping)
 
     for coord_col in ('RAJ2000', 'DEJ2000'):
-        table[coord_col].unit = _u.deg
+        table[coord_col].unit = _u.deg  # type: ignore[union-attr]
     _mask_sentinel(table, 'Epoch')
     for band in filters or ():
         for mag_col in (f'{band}mag', f'e_{band}mag'):
             if mag_col in table.colnames:
-                table[mag_col].unit = _u.mag
+                table[mag_col].unit = _u.mag  # type: ignore[union-attr]
                 _mask_sentinel(table, mag_col)
 
     return _sort_by_separation(table, center, 'RAJ2000', 'DEJ2000')
@@ -268,11 +272,12 @@ def _query_gaia_syntphot_esa(center: SkyCoord, radius: Angle, filters: _t.Sequen
         if col in existing_bare or col in cols:
             continue
         cols.append(col if '.' in col else f's.{col}')
+    ra_deg, dec_deg = _coord_deg(center)
     query = (
         f"SELECT {', '.join(cols)} FROM gaiadr3.gaia_source AS g "
         'JOIN gaiadr3.synthetic_photometry_gspc AS s USING(source_id) '
         f"WHERE 1=CONTAINS(POINT('ICRS', g.ra, g.dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -299,9 +304,10 @@ def query_gaiadr3_esa(center: SkyCoord, radius: Angle, filters: _t.Sequence[str]
         cols.extend([f'phot_{b}_mean_mag', f'phot_{b}_mean_flux_over_error'])
     cols = _append_unique_columns(cols, extra_columns)
 
+    ra_deg, dec_deg = _coord_deg(center)
     where = (
         f"1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, "
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, "
         f'{radius.deg:.8f}))'
     )
     if max_g_mag is not None:
@@ -353,10 +359,11 @@ def _query_apass9_esa(center: SkyCoord, radius: Angle, filters: _t.Sequence[str]
             mapping[err_src] = err_dst
     cols = _append_unique_columns(cols, extra_columns)
 
+    ra_deg, dec_deg = _coord_deg(center)
     query = (
         f"SELECT {', '.join(cols)} FROM external.apassdr9 "
         f"WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -378,10 +385,11 @@ def _query_tycho2_esa(center: SkyCoord, radius: Angle, filters: _t.Sequence[str]
             mapping[f'e_{b}_mag'] = f'e_{band}mag'
     cols = _append_unique_columns(cols, extra_columns)
 
+    ra_deg, dec_deg = _coord_deg(center)
     query = (
         f"SELECT {', '.join(cols)} FROM public.tycho2 "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -419,10 +427,11 @@ def _query_hip_esa(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] | 
         mapping['e_hp_mag'] = 'e_Hpmag'
     cols = _append_unique_columns(cols, extra_columns)
 
+    ra_deg, dec_deg = _coord_deg(center)
     query = (
         f"SELECT {', '.join(cols)} FROM public.hipparcos_newreduction "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_ESA_GAIA_TAP_URL, query)
     if len(table) == 0:
@@ -444,10 +453,11 @@ def _query_twomass_irsa(center: SkyCoord, radius: Angle, filters: _t.Sequence[st
             mapping[f'{b}_msigcom'] = f'e_{band}mag'
     cols = _append_unique_columns(cols, extra_columns)
 
+    ra_deg, dec_deg = _coord_deg(center)
     query = (
         f"SELECT {', '.join(cols)} FROM fp_psc "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_IRSA_TAP_URL, query)
     if len(table) == 0:
@@ -475,10 +485,11 @@ def _query_wise_irsa_table(table_name: str, id_col: str, center: SkyCoord, radiu
             mapping[err_src] = f'e_{band}mag'
     cols = _append_unique_columns(cols, extra_columns)
 
+    ra_deg, dec_deg = _coord_deg(center)
     query = (
         f"SELECT {', '.join(cols)} FROM {table_name} "
         f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {center.ra.deg:.8f}, {center.dec.deg:.8f}, {radius.deg:.8f}))"
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
     )
     table = _query_tap_votable(_IRSA_TAP_URL, query)
     if len(table) == 0:

@@ -158,21 +158,24 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
 
     def source_id(self) -> _npt.NDArray[np.int64]:
         """Return 64-bit Gaia DR3 numeric source IDs in source order."""
-        return _masked_to_int(self._query['Source'], dtype=np.int64)
+        query = self._require_query()
+        return _masked_to_int(query['Source'], dtype=np.int64)
 
     def parallax(self) -> QFloat:
         """Return measured parallaxes and standard errors in milliarcseconds.
 
         Values follow catalog source order; no distance inference is performed.
         """
-        return QFloat(_masked_to_float(self._query['Plx']),
-                      _masked_to_float(self._query['e_Plx']),
+        query = self._require_query()
+        return QFloat(_masked_to_float(query['Plx']),
+                      _masked_to_float(query['e_Plx']),
                       unit='mas')
 
     def radial_velocity(self) -> QFloat:
         """Return radial velocities and errors in km/s, in source order."""
-        return QFloat(_masked_to_float(self._query['RV'], dtype='f4'),
-                      _masked_to_float(self._query['e_RV'], dtype='f4'),
+        query = self._require_query()
+        return QFloat(_masked_to_float(query['RV'], dtype='f4'),
+                      _masked_to_float(query['e_RV'], dtype='f4'),
                       unit='km/s')
 
     def phot_variable_flag(self) -> _npt.NDArray[np.bool_]:
@@ -182,31 +185,36 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
         the original ``VarFlag`` query column before interpreting True as
         variability.
         """
+        query = self._require_query()
         return np.array([string_fix(val) != 'CONSTANT'
-                         for val in self._query['VarFlag']], dtype=bool)
+                         for val in query['VarFlag']], dtype=bool)
 
     def non_single_star(self) -> _npt.NDArray[np.int16]:
         """Return the stored DR3 non-single-star (``NSS``) bitmask."""
-        return _masked_to_int(self._query['NSS'], dtype=np.int16)
+        query = self._require_query()
+        return _masked_to_int(query['NSS'], dtype=np.int16)
 
     def in_galaxy_candidates(self) -> _npt.NDArray[np.bool_]:
         """Return the DR3 galaxy-candidate flag (``Gal``) in source order."""
-        return _masked_to_bool(self._query['Gal'])
+        query = self._require_query()
+        return _masked_to_bool(query['Gal'])
 
     def in_qso_candidates(self) -> _npt.NDArray[np.bool_]:
         """Return the DR3 QSO-candidate indicator (``QSO``) in source order."""
-        return _masked_to_bool(self._query['QSO'])
+        query = self._require_query()
+        return _masked_to_bool(query['QSO'])
 
     def duplicated_source(self) -> _npt.NDArray[np.bool_]:
         """Return the DR3 duplicated-source flag (``Dup``) in source order."""
-        return _masked_to_bool(self._query['Dup'])
+        query = self._require_query()
+        return _masked_to_bool(query['Dup'])
 
     @staticmethod
     def _filter_magnitudes(query: _Table, band: str) -> QFloat:
         """Extract QFloat magnitudes and errors for a Gaia passband."""
         mag_col = f'{band}mag'
         err_col = f'e_{band}mag'
-        unit = query[mag_col].unit
+        unit = query[mag_col].unit  # type: ignore[union-attr]
         if unit is None or isinstance(unit, _u.UnrecognizedUnit):
             unit = _u.mag
         mag = _masked_to_float(query[mag_col])

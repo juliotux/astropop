@@ -22,7 +22,7 @@ import numpy as np
 from astroquery.simbad import Simbad
 from astroquery.vizier import Vizier
 from astroquery.exceptions import RemoteServiceError, TableParseError, TimeoutError as AstroqueryTimeoutError
-from astropy.coordinates import SkyCoord, Angle, CartesianRepresentation
+from astropy.coordinates import Angle, CartesianRepresentation, SkyCoord
 from astropy.units import UnitTypeError
 from ..astrometry.coords_utils import guess_coordinates
 from ..logger import logger
@@ -42,7 +42,8 @@ def _timeout_retry(func: _t.Callable[..., _R], *args: _t.Any,
         raise ValueError('max_retries must be non-negative.')
     retry_exceptions = (TimeoutError, AstroqueryTimeoutError, requests.exceptions.Timeout,
                         requests.exceptions.ConnectionError)
-    for attempt in range(max_retries + 1):
+    attempt = 0
+    while True:
         try:
             return func(*args, **kwargs)
         except retry_exceptions as exc:
@@ -52,12 +53,13 @@ def _timeout_retry(func: _t.Callable[..., _R], *args: _t.Any,
                 ) from exc
             if backoff > 0:
                 time.sleep(min(backoff * (2 ** attempt), 2.0))
+            attempt += 1
 
 
 def _fix_query_table(table: _Table) -> _Table:
     """Fix bytes and objects columns to strings."""
     for i in table.columns:
-        tdtype = table[i].dtype.char
+        tdtype = table[i].dtype.char  # type: ignore[union-attr]
         if tdtype in ('S', 'O'):
             row = [string_fix(r) for r in table[i]]
             table[i] = np.array(row, dtype=str)
@@ -119,18 +121,18 @@ def get_center_radius(ra: _npt.ArrayLike, dec: _npt.ArrayLike) -> tuple[float, f
         raise ValueError('ra and dec must be non-empty arrays with equal size.')
 
     coords = SkyCoord(ra_arr % 360.0, dec_arr, unit='deg')
-    mean_vec = np.mean(coords.cartesian.xyz.value, axis=1)
+    mean_vec = np.mean(coords.cartesian.xyz.value, axis=1)  # type: ignore[union-attr]
     if np.linalg.norm(mean_vec) > 1e-12:
         center = SkyCoord(CartesianRepresentation(*mean_vec)).spherical
-        center_ra = float(center.lon.deg % 360.0)
-        center_dec = float(center.lat.deg)
+        center_ra = float(center.lon.deg % 360.0)  # type: ignore[attr-defined]
+        center_dec = float(center.lat.deg)  # type: ignore[attr-defined]
         center_coord = SkyCoord(center_ra, center_dec, unit='deg')
     else:
         center_ra = float(ra_arr[0] % 360.0)
         center_dec = float(dec_arr[0])
         center_coord = SkyCoord(center_ra, center_dec, unit='deg')
 
-    radius = float(np.max(center_coord.separation(coords).deg))
+    radius = float(np.max(center_coord.separation(coords).deg))  # type: ignore[arg-type]
     return center_ra, center_dec, radius
 
 
@@ -211,7 +213,7 @@ def _patch_safe_remove_cache_file(client: _R) -> _R:
                 return
 
         _safe_remove_cache_file._astropop_safe = True  # type: ignore
-        client.remove_cache_file = _safe_remove_cache_file
+        setattr(client, 'remove_cache_file', _safe_remove_cache_file)
     return client
 
 
@@ -287,11 +289,16 @@ def astroquery_skycoord(center: SkyCoord | str | bytes | _t.Sequence[float | str
     if isinstance(center, (tuple, list, np.ndarray)):
         coords_arr = np.asarray(center)
         if coords_arr.ndim == 1 and len(coords_arr) == 2:
-            return guess_coordinates(center[0], center[1], skycoord=True)
+            return guess_coordinates(center[0], center[1], skycoord=True)  # type: ignore[return-value]
     if isinstance(center, SkyCoord):
         return center
 
     raise ValueError(f'Center coordinates {center} not understood.')
+
+
+def _coord_deg(center: SkyCoord) -> tuple[float, float]:
+    """Return ICRS right ascension and declination in degrees."""
+    return float(center.ra.deg), float(center.dec.deg)  # type: ignore[union-attr,arg-type]
 
 
 def astroquery_radius(radius: float | str | bytes | Angle | _u.Quantity) -> Angle:
@@ -425,7 +432,10 @@ def _vizier_available_columns(table: str, *, find_mirror: bool=False) -> list[st
     radius = Angle('1 arcsec')
 
     def _fetch_schema(max_retries: int) -> list[str]:
-        response = _timeout_retry(client.query_region_async, center, radius=radius, max_retries=max_retries)
+        response: _t.Any = _timeout_retry(
+            client.query_region_async, center, radius=radius,
+            max_retries=max_retries
+        )
         if hasattr(response, 'raise_for_status'):
             response.raise_for_status()
         err_msg = _votable_error_message(response)

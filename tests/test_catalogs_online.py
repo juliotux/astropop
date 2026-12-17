@@ -3829,3 +3829,9 @@ class Test_AlternativeBackends:
         gaia_inst = gaia.gaiadr3((2.7167, -54.2906), '1 arcmin',
                                  band=None, backend='alternative')
         assert_equal(gaia_inst.available_columns(), ['source_id', 'c_star'])
+
+    def test_require_query_raises_when_unpopulated(self):
+        cat = DummySourcesCatalog((10.0, 20.0), '1 arcmin')
+        cat._query = None
+        with pytest.raises(RuntimeError, match='not been populated'):
+            cat._require_query()

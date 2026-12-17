@@ -178,7 +178,7 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         mag_key = mag_conf['mag_column'].format(band=band)
         err_mag_template = mag_conf.get('err_mag_column')
 
-        unit = query[mag_key].unit
+        unit = query[mag_key].unit  # type: ignore[union-attr]
         if unit is None or isinstance(unit, _u.UnrecognizedUnit):
             unit = _u.mag
         mag = _masked_to_float(query[mag_key])
@@ -188,7 +188,7 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
             if err_mag_key in query.colnames:
                 err_col = query[err_mag_key]
                 err_unit = getattr(err_col, 'unit', None)
-                if err_col.dtype.kind in ('U', 'S', 'O'):
+                if err_col.dtype.kind in ('U', 'S', 'O'):  # type: ignore[union-attr]
                     vals = [string_fix(i) if not np.ma.is_masked(i) else ''
                             for i in err_col]
                     mag_err = np.array([float(i) if i != '' else np.nan
@@ -261,7 +261,7 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
             for i in column:
                 if i in query.colnames:
                     col = query[i]
-                    if col.dtype.kind in ('i', 'u', 'f'):
+                    if col.dtype.kind in ('i', 'u', 'f'):  # type: ignore[union-attr]
                         vals = _masked_to_float(col)
                         invalid = ~np.isfinite(vals)
                         if np.any(invalid):
@@ -363,7 +363,7 @@ def list_vizier_catalogs() -> str:
     return catalogs
 
 
-list_vizier_catalogs.__doc__ = (_cleandoc(list_vizier_catalogs.__doc__)
+list_vizier_catalogs.__doc__ = (_cleandoc(list_vizier_catalogs.__doc__ or '')
                                + '\n\nNotes\n-----\n' + list_vizier_catalogs())
 
 
@@ -401,9 +401,9 @@ def __getattr__(name: str) -> type[VizierSourcesCatalog]:
         NewViz.__module__ = __name__
         NewViz._catalog_name = name
         NewViz._table = conf['table']
-        NewViz.__doc__ = f"``{name}`` Vizier catalog."
-        NewViz.help = staticmethod(help)
-        NewViz.__doc__ += VizierSourcesCatalog.__doc__
+        setattr(NewViz, 'help', staticmethod(help))
+        NewViz.__doc__ = (f'``{name}`` Vizier catalog.'
+                          f"{VizierSourcesCatalog.__doc__ or ''}")
         _VIZIER_CATALOG_CLASSES[name] = NewViz
         return NewViz
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
