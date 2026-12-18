@@ -31,7 +31,10 @@ def unit_property(cls: _C) -> _C:
         if value is None:
             obj._unit = None
             return
-        unit = units.Unit(value)
+        # Unit's metaclass accepts quantities and units as well as strings.
+        # Its constructor hints describe only the string overload.
+        unit_factory = _t.cast(_t.Callable[[str | units.UnitBase | units.Quantity], units.UnitBase], units.Unit)
+        unit = unit_factory(value)
         obj._unit = None if unit == units.dimensionless_unscaled else unit
 
     cls._unit = None

@@ -15,7 +15,8 @@ class DummyClass():
 
 
 @pytest.mark.parametrize('unit,expect', [('meter', units.m), (units.adu, units.adu),
-                                         (None, units.dimensionless_unscaled), ('', units.dimensionless_unscaled)])
+                                         (None, units.dimensionless_unscaled), ('', units.dimensionless_unscaled),
+                                         (1 * units.m, units.m)])
 def test_qfloat_unit_property(unit, expect):
     # Getter test
     c = DummyClass(unit)
