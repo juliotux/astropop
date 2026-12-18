@@ -395,21 +395,21 @@ class Test_FitsFileGroup_Paths():
         for f in fg.files:
             assert_equal(fg.full_path(f), str(f))
 
-    def test_fg_full_path_file_db(self, tmpdir):
+    def test_fg_full_path_file_cache(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False, database=tmpdir / 'fits' / 'database.db')
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False, cache_table=tmpdir / 'fits' / 'headers.ecsv')
 
         for i in range(len(fg)):
             assert_equal(fg.full_path(i), str(flist['fits'][i]))
         for f in fg.files:
             assert_equal(fg.full_path(f), str(f))
 
-        # but the files must be stored relativelly in database
+        # but the files must be stored relativelly in the cached table
         for i in range(len(fg)):
             assert_equal(fg['__file'][i], os.path.relpath(flist['fits'][i], tmpdir / 'fits'))
 
     def test_fg_relative_path_file(self, tmpdir):
-        # no database means full paths
+        # no cache means full paths
         tmpdir, flist = tmpdir
         fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i in range(len(fg)):
@@ -418,10 +418,10 @@ class Test_FitsFileGroup_Paths():
         for f in fg.files:
             assert_equal(fg.relative_path(f), f)
 
-    def test_fg_relative_path_file_db(self, tmpdir):
-        # database means relative paths
+    def test_fg_relative_path_file_cache(self, tmpdir):
+        # a cache means relative paths
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False, database=tmpdir / 'fits' / 'database.db')
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False, cache_table=tmpdir / 'fits' / 'headers.ecsv')
         for i in range(len(fg)):
             assert_equal(fg.relative_path(flist['fits'][i]), os.path.relpath(flist['fits'][i], tmpdir / 'fits'))
 
@@ -464,17 +464,16 @@ class Test_FitsFileGroup_Yielders:
             assert_equal(d.data, frame.data)
             assert_equal(d.header, frame.header)
 
-    def test_fg_yield_headers_disk_db(self, tmp_path):
+    def test_fg_yield_headers_disk_cache(self, tmp_path):
         f1 = tmp_path / 'a.fits'
         fits.PrimaryHDU(np.ones((2, 2))).writeto(f1)
-        fg = FitsFileGroup(location=tmp_path, database=tmp_path / 'index.db')
+        fg = FitsFileGroup(location=tmp_path, cache_table=tmp_path / 'index.ecsv')
         headers = list(fg.headers())
         assert_equal(len(headers), 1)
         assert_equal(headers[0]['NAXIS1'], 2)
 
-    def test_fg_unknown_kwarg_and_copy_and_edge_cases(self, tmp_path, monkeypatch, caplog):
+    def test_fg_unknown_kwarg_and_copy_and_edge_cases(self, tmp_path, caplog):
         import copy
-        import sqlite3
 
         with pytest.raises(ValueError, match='Unknown parameter: bad_arg'):
             FitsFileGroup(bad_arg=True)
@@ -491,13 +490,6 @@ class Test_FitsFileGroup_Yielders:
 
         fg_copy = copy.copy(fg)
         assert_equal(fg_copy.files, fg.files)
-
-        # Cover the sqlite OperationalError fallback in filtered.
-        def raise_operational_error(*args, **kwargs):
-            raise sqlite3.OperationalError('db error')
-
-        monkeypatch.setattr(fg._table, 'select', raise_operational_error)
-        assert_equal(len(fg.filtered({'object': 'x'})), 0)
 
         fg.update()
         assert_equal(len(fg), 1)
@@ -571,7 +563,7 @@ class Test_FitsFileGroup_Regressions:
         assert_equal(list_fits_files(bracket_dir, fits_extensions=[]), [])
 
     def test_init_update_and_structured_metadata_roundtrip(self, tmp_path):
-        db_path = tmp_path / 'headers.db'
+        cache_path = tmp_path / 'headers.ecsv'
         f1 = tmp_path / 'bias_1.myfits'
         f2 = tmp_path / 'flat_1.otherfits'
         for path, name in ((f1, 'bias'), (f2, 'flat')):
@@ -581,7 +573,7 @@ class Test_FitsFileGroup_Regressions:
             ]).writeto(path)
 
         fg = FitsFileGroup(location=tmp_path, ext=('SCI', 2), fits_ext=['.myfits', '.otherfits'],
-                           glob_include=['*bias*', '*flat*'], glob_exclude='json:ignore*', database=db_path)
+                           glob_include=['*bias*', '*flat*'], glob_exclude='json:ignore*', cache_table=cache_path)
         assert_equal(len(fg), 2)
         del fg
 
@@ -593,19 +585,21 @@ class Test_FitsFileGroup_Regressions:
             fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'bias2'}), name='SCI', ver=2)
         ]).writeto(f3)
 
-        reopened = FitsFileGroup(database=db_path, update=False)
+        reopened = FitsFileGroup(cache_table=cache_path, update=False)
         assert_equal(len(reopened), 2)
         assert_equal(reopened._ext, ('SCI', 2))
         del reopened
 
-        refreshed = FitsFileGroup(database=db_path, update=True)
+        refreshed = FitsFileGroup(cache_table=cache_path, update=True)
         assert_equal(len(refreshed), 3)
         assert_equal(len(list(refreshed.headers())), 3)
         del refreshed
 
-        # Also check np.int64 ext encoding
-        fg_np_ext = FitsFileGroup(files=[f1], ext=np.int64(0))
+        # NumPy integer extension selectors survive caching too.
+        numeric_cache = tmp_path / 'numeric_ext.ecsv'
+        fg_np_ext = FitsFileGroup(files=[f1], ext=np.int64(0), cache_table=numeric_cache)
         assert_equal(len(fg_np_ext), 1)
+        assert_equal(FitsFileGroup(cache_table=numeric_cache)._ext, 0)
 
     def test_copy_slice_filtered_update_and_override_fallbacks(self, tmp_path):
         f_plain = tmp_path / 'a.fits'
@@ -666,15 +660,13 @@ class Test_FitsFileGroup_Regressions:
         with pytest.raises(IndexError):
             _ = fg[np.array([True])]
 
-        # Path and np.integer removal work on in-memory DB
+        # Path and np.integer removal work on in-memory table
         fg.remove_file(Path(f1))
         assert_equal(fg.files, [str(f2)])
         fg.remove_file(np.int64(0))
         assert_equal(len(fg), 0)
 
-    def test_sqlite_table_edge_cases_and_legacy_b32(self, tmp_path):
-        import base64
-        import sqlite3
+    def test_table_missing_headers_and_column_assignment(self, tmp_path):
 
         f1 = tmp_path / 'a.fits'
         f2 = tmp_path / 'b.fits'
@@ -690,7 +682,7 @@ class Test_FitsFileGroup_Regressions:
         assert_equal(len(empty_sub.summary), 0)
         assert_in('object', empty_sub.summary.colnames)
 
-        # Filtering by None matches NULL entries via IS NULL
+        # Missing header values can be selected explicitly with None.
         null_sub = fg.filtered({'optkey': None})
         assert_equal(null_sub.files, [str(f2)])
 
@@ -703,7 +695,7 @@ class Test_FitsFileGroup_Regressions:
         # Assigning a new column directly creates and populates it; existing
         # errors propagate
         fg['direct_col'] = [np.bool_(True), np.bool_(False)]
-        assert_equal(fg['direct_col'], [1, 0])
+        assert_equal(fg['direct_col'], [True, False])
         with pytest.raises(ValueError, match='already exists'):
             fg.add_column('direct_col')
         with pytest.raises(ValueError, match='same length'):
@@ -711,34 +703,121 @@ class Test_FitsFileGroup_Regressions:
         with pytest.raises(ValueError, match='same length'):
             fg['direct_col'] = [True]
         with pytest.raises(KeyError):
-            fg._table[('direct_col', True)] = 1
-        with pytest.raises(KeyError):
-            fg._table[123] = 1
+            fg['direct_col', True] = 1
         with pytest.raises(IndexError):
             fg.remove_file(99)
-        with pytest.raises(KeyError):
-            fg._db.add_rows('headers', {'no_such_col': 1}, add_columns=False)
-        with pytest.raises(TypeError):
-            fg.filtered({'object': object()})
 
-        # Legacy Base32-encoded column names in existing SQLite DBs remain
-        # readable
-        legacy_db = tmp_path / 'legacy.db'
-        b32_name = '__b32__' + base64.b32encode(b'space key').decode('ascii').rstrip('=')
-        con = sqlite3.connect(legacy_db)
-        con.execute('CREATE TABLE astropop_metadata (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
-                    'glob_include, glob_exclude, location, compression, ext, fits_ext);')
-        con.execute(
-            'INSERT INTO astropop_metadata (glob_include, glob_exclude, location, '
-            'compression, ext, fits_ext) VALUES (?, ?, ?, ?, ?, ?);', (None, None, None, 0, 0, None))
-        con.execute(f'CREATE TABLE headers (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
-                    f'__file, "{b32_name}");')
-        con.execute(f'INSERT INTO headers (__file, "{b32_name}") VALUES (?, ?);', ('a.fits', 7))
-        con.commit()
-        con.close()
 
-        reopened_legacy = FitsFileGroup(database=legacy_db)
-        assert_in('space key', reopened_legacy.keys)
-        assert_equal(reopened_legacy['space key'], [7])
-        assert_equal(reopened_legacy.filtered({'SPACE KEY': 7}).files, [str(f1)])
-        del reopened_legacy
+class Test_FitsFileGroup_Cache:
+
+    def test_cache_roundtrip_and_mutations(self, tmp_path, monkeypatch):
+        from astropy.table import Table
+
+        cache = tmp_path / 'headers.ecsv'
+        first = tmp_path / 'a.fits'
+        second = tmp_path / 'b.fits'
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'a', 'EMPTY': ''})).writeto(first)
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'longer name', 'ADDED': 4})).writeto(second)
+        group = FitsFileGroup(files=[first], cache_table=cache)
+        assert_is_instance(group._table, Table)
+        assert_equal(Table.read(cache, format='ascii.ecsv')['object'].tolist(), ['a'])
+
+        group.add_file(second)
+        group.add_column('reviewed', [True, False])
+        group['object', 0] = 'a much longer name'
+        group['reviewed', 1] = True
+        group.add_column('unmeasured')
+
+        # Loading a cache uses only the table, even when FITS reads would fail.
+        with monkeypatch.context() as patch:
+
+            def unexpected_read(*args, **kwargs):
+                raise AssertionError('Cached collection reread FITS headers')
+
+            patch.setattr(fits, 'open', unexpected_read)
+            reopened = FitsFileGroup(cache_table=cache)
+        assert_equal(reopened.files, [str(first), str(second)])
+        assert_equal(reopened['object'], ['a much longer name', 'longer name'])
+        assert_equal(reopened['reviewed'], [True, True])
+        assert_equal(reopened['empty'], ['', None])
+        assert_equal(reopened['added'], [None, 4])
+        assert_equal(reopened['unmeasured'], [None, None])
+        assert_equal(reopened.filtered({'ADDED': None}).files, [str(first)])
+
+        # Summary copies can be edited without changing the group or its cache.
+        summary = reopened.summary
+        summary['object'][0] = 'changed'
+        assert_equal(reopened['object'][0], 'a much longer name')
+        reopened.remove_file(first)
+        assert_equal(FitsFileGroup(cache_table=cache).files, [str(second)])
+        reopened.remove_file(0)
+        assert_equal(len(FitsFileGroup(cache_table=cache)), 0)
+
+    def test_empty_cache_and_later_additions(self, tmp_path):
+        cache = tmp_path / 'empty.ecsv'
+        group = FitsFileGroup(cache_table=cache)
+        assert_equal(group.files, [])
+        assert_equal(FitsFileGroup(cache_table=cache).keys, ['__file'])
+        filename = tmp_path / 'image.fits'
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(filename)
+        group.add_file(filename)
+        assert_equal(FitsFileGroup(cache_table=cache).files, [str(filename)])
+
+    def test_selections_never_overwrite_parent_cache(self, tmp_path):
+        import copy
+
+        cache = tmp_path / 'headers.ecsv'
+        paths = [tmp_path / 'a.fits', tmp_path / 'b.fits']
+        for filename, band in zip(paths, ['R', 'B']):
+            fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'FILTER': band})).writeto(filename)
+        group = FitsFileGroup(files=paths, cache_table=cache)
+        subsets = [copy.copy(group), group[:1], group.filtered({'filter': 'R'}), next(group.group_by('filter'))]
+        for subset in subsets:
+            subset.add_column('local', [True] * len(subset))
+            subset.remove_file(0)
+            subset.update(files=[paths[1]])
+            assert_equal(subset.files, [str(paths[1])])
+            assert_equal(FitsFileGroup(cache_table=cache).files, [str(p) for p in paths])
+            assert 'local' not in group.keys
+
+    def test_cache_and_observations_can_move_together(self, tmp_path):
+        import shutil
+
+        original = tmp_path / 'original'
+        original.mkdir()
+        filename = original / 'a.fits'
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(filename)
+        FitsFileGroup(location=original, cache_table=original / 'headers.ecsv')
+        relocated = tmp_path / 'relocated'
+        shutil.move(original, relocated)
+        group = FitsFileGroup(cache_table=relocated / 'headers.ecsv')
+        assert_equal(group.files, [str(relocated / 'a.fits')])
+        group.update()
+        assert_equal(len(group), 1)
+        assert_equal(len(list(group.headers())), 1)
+
+    def test_scan_settings_saved_after_update(self, tmp_path):
+        first = tmp_path / 'first'
+        second = tmp_path / 'second'
+        first.mkdir()
+        second.mkdir()
+        for directory in (first, second):
+            fits.PrimaryHDU(np.ones((2, 2))).writeto(directory / 'a.fits')
+            fits.PrimaryHDU(np.ones((2, 2))).writeto(directory / 'b.fits.gz')
+        cache = tmp_path / 'headers.ecsv'
+        group = FitsFileGroup(location=first, compression=True, cache_table=cache)
+        group.update(location=second, compression=False)
+        reopened = FitsFileGroup(cache_table=cache, update=True)
+        assert_equal(reopened.files, [str(second / 'a.fits')])
+
+    def test_cache_validation_and_removed_database_argument(self, tmp_path):
+        from astropy.table import Table
+
+        cache = tmp_path / 'invalid.ecsv'
+        Table({'object': ['star']}).write(cache, format='ascii.ecsv')
+        with pytest.raises(ValueError, match='__file'):
+            FitsFileGroup(cache_table=cache)
+        with pytest.raises(ValueError, match='Unknown parameter: database'):
+            FitsFileGroup(database='old.db')
+        with pytest.raises(ValueError, match='either files or location'):
+            FitsFileGroup(files=[], location=tmp_path, cache_table=cache)
