@@ -514,8 +514,10 @@ class Test_AlternativeBackendsConformance(_SchemaChecks):
                 'magv, sigmagv FROM ucac4.main '
                 "WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
                 "CIRCLE('ICRS', 2.716748, -54.290647, 0.05))",
+                # ADQL ignores case; raw VOTable names preserve it.
                 (('ucacid', 'USO', None), ('raj2000', 'f', u.deg),
-                 ('pmra', 'f', u.deg / u.yr), ('magv', 'f', u.mag)),
+                 ('pmra', 'f', u.deg / u.yr), ('magV', 'f', u.mag),
+                 ('sigmagV', 'f', u.mag)),
             ),
             (
                 'GAVO UCAC5 TAP',
