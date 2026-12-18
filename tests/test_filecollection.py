@@ -833,3 +833,125 @@ class Test_FitsFileGroup_Cache:
             FitsFileGroup(database='old.db')
         with pytest.raises(ValueError, match='either files or location'):
             FitsFileGroup(files=[], location=tmp_path, cache_table=cache)
+
+
+class Test_FitsFileGroup_Parallel:
+
+    @pytest.mark.parametrize('workers', [1, 3])
+    @pytest.mark.parametrize('ext', [0, ('SCI', 2)])
+    def test_compressed_headers_keep_order_and_skip_failures(self, tmp_path, caplog, workers, ext):
+        paths = [tmp_path / f'image_{i}.fts.bz2' for i in range(3)]
+        for i, path in enumerate(paths):
+            header = fits.Header({'OBJECT': f'star{i}'})
+            if i:
+                header['FILTER'] = 'R'
+            fits.HDUList([fits.PrimaryHDU(np.ones((3, 3)), header=header),
+                          fits.ImageHDU(np.ones((3, 3)), header=header, name='SCI', ver=2)]).writeto(path)
+        bad = tmp_path / 'bad.fts.bz2'
+        bad.write_bytes(b'not compressed FITS')
+        files = [paths[2], bad, paths[0], paths[1]]
+        sequential = FitsFileGroup(files=files, ext=ext, cache_table=tmp_path / 'sequential.ecsv')
+        caplog.clear()
+
+        cache = tmp_path / 'parallel.ecsv'
+        with caplog.at_level('ERROR', logger='astropop'):
+            group = FitsFileGroup(files=files, ext=ext, workers=workers, show_progress_bar=True, cache_table=cache)
+        assert_equal(group.files, [str(paths[i]) for i in [2, 0, 1]])
+        assert_equal(group.summary.as_array(), sequential.summary.as_array())
+        assert_in(str(bad), caplog.text)
+        assert_equal(FitsFileGroup(cache_table=cache).summary.as_array(), group.summary.as_array())
+        group.update()
+        assert_equal(group.files, sequential.files)
+
+    def test_reads_overlap_and_cache_is_written_after_completion(self, tmp_path, monkeypatch):
+        import threading
+        from contextlib import contextmanager
+
+        files = [tmp_path / f'image_{i}.fits' for i in range(3)]
+        for i, filename in enumerate(files):
+            fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'SEQ': i})).writeto(filename)
+        cache = tmp_path / 'headers.ecsv'
+        barrier = threading.Barrier(3)
+        last_finished = threading.Event()
+        threads = set()
+        handles = []
+        lock = threading.Lock()
+        real_open = fits.open
+
+        @contextmanager
+        def overlapping_open(filename, *args, **kwargs):
+            with real_open(filename, *args, **kwargs) as hdul:
+                with lock:
+                    threads.add(threading.get_ident())
+                    handles.append(hdul)
+                barrier.wait(timeout=10)
+                # Force the last file to finish before the first one. Result
+                # order must still follow the supplied list, not completion.
+                if filename == files[0]:
+                    assert last_finished.wait(timeout=10)
+                assert not cache.exists()
+                yield hdul
+                if filename == files[-1]:
+                    last_finished.set()
+
+        monkeypatch.setattr(fits, 'open', overlapping_open)
+        group = FitsFileGroup(files=files, workers=3, cache_table=cache)
+        assert_equal(len(threads), 3)
+        assert threading.get_ident() not in threads
+        assert_equal(group['seq'], [0, 1, 2])
+        assert_equal(FitsFileGroup(cache_table=cache)['seq'], [0, 1, 2])
+        for handle in handles:
+            assert handle._file is None or handle._file.closed
+
+    @pytest.mark.parametrize('workers,error', [(0, ValueError), (-2, ValueError), (True, TypeError),
+                                               (False, TypeError), (np.bool_(True), TypeError),
+                                               (1.5, TypeError), ('4', TypeError)])
+    def test_invalid_workers_rejected_before_modifying_cache(self, tmp_path, workers, error):
+        with pytest.raises(error, match='workers must be a positive integer'):
+            FitsFileGroup(workers=workers)
+        cache = tmp_path / 'empty.ecsv'
+        group = FitsFileGroup(cache_table=cache)
+        original = cache.read_bytes()
+        with pytest.raises(error, match='workers must be a positive integer'):
+            group.update(workers=workers)
+        assert_equal(cache.read_bytes(), original)
+        assert_equal(group.files, [])
+
+    def test_update_worker_override_and_copies(self, tmp_path, monkeypatch):
+        import copy
+        import threading
+
+        filename = tmp_path / 'image.fits'
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(filename)
+        real_open = fits.open
+        reader_threads = []
+        main_thread = threading.get_ident()
+
+        def tracking_open(*args, **kwargs):
+            reader_threads.append(threading.get_ident())
+            return real_open(*args, **kwargs)
+
+        monkeypatch.setattr(fits, 'open', tracking_open)
+        cache = tmp_path / 'headers.ecsv'
+        group = FitsFileGroup(files=[filename], cache_table=cache)
+        assert_equal(reader_threads[-1], main_thread)
+        group.update(workers=np.int64(2))
+        assert reader_threads[-1] != main_thread
+        group.update()
+        assert reader_threads[-1] != main_thread
+        copied = copy.copy(group)
+        copied.update()
+        assert reader_threads[-1] != main_thread
+        # Reopening a cache uses the requested execution settings, rather
+        # than persisting the worker count used to build it.
+        reopened = FitsFileGroup(cache_table=cache)
+        reopened.update()
+        assert_equal(reader_threads[-1], main_thread)
+        group.update(workers=1)
+        assert_equal(reader_threads[-1], main_thread)
+        assert_equal(group.files, [str(filename)])
+
+    def test_parallel_empty_scan(self):
+        group = FitsFileGroup(workers=3)
+        group.update()
+        assert_equal(group.files, [])

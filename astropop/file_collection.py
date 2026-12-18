@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import typing as _t
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -116,6 +117,15 @@ def _normalize_str_or_list(value: str | _t.Iterable[str] | None) -> str | list[s
     return list(value)
 
 
+def _validate_workers(workers: int | np.integer) -> int:
+    """Require a positive integer count without accepting Boolean values."""
+    if isinstance(workers, (bool, np.bool_)) or not isinstance(workers, (int, np.integer)):
+        raise TypeError('workers must be a positive integer.')
+    if workers < 1:
+        raise ValueError('workers must be a positive integer.')
+    return int(workers)
+
+
 class FitsFileGroup():
     """Manage and filter groups of FITS files by header keywords.
 
@@ -138,6 +148,13 @@ class FitsFileGroup():
         Default is `None`, which keeps the collection only in memory.
         Selections and copies have independent tables and do not write this
         cache.
+    workers
+        Maximum number of threads reading FITS headers concurrently during
+        construction and ``update()``.
+        ``1`` (default) reads sequentially. Larger values can speed up scans
+        of compressed files. Input file order is preserved, and unreadable
+        files are logged and skipped. The cache is saved after the scan.
+        This execution setting is not stored in the cached table.
     glob_include : str or list of str, optional
         Shell-style pattern (or sequence of patterns) matched against full
         discovered paths to include. Default is None. Used when scanning
@@ -161,7 +178,9 @@ class FitsFileGroup():
     ------
     ValueError
         If both ``location`` and ``files`` are specified, or if an unknown
-        keyword argument is passed.
+        keyword argument is passed, or if ``workers`` is less than one.
+    TypeError
+        If ``workers`` is not an integer or is a Boolean.
 
     Examples
     --------
@@ -183,9 +202,10 @@ class FitsFileGroup():
 
     def __init__(self, location: _PathLike | None = None, files: _t.Sequence[_PathLike] | None = None,
                  ext: _Extension = 0, compression: bool = False, cache_table: _PathLike | None = None,
-                 **kwargs: _t.Any) -> None:
+                 workers: int | np.integer = 1, **kwargs: _t.Any) -> None:
         """Load a cached table or build a collection from FITS headers."""
         self._ext = ext
+        self._workers = _validate_workers(workers)
         self._extensions = _normalize_str_or_list(kwargs.pop('fits_ext', None))
         self._include = _normalize_str_or_list(kwargs.pop('glob_include', None))
         self._exclude = _normalize_str_or_list(kwargs.pop('glob_exclude', None))
@@ -352,7 +372,7 @@ class FitsFileGroup():
             yield self.__copy__(indexes=list(g[id_key]))
 
     def update(self, files: _t.Sequence[_PathLike] | None = None, location: _PathLike | None = None,
-               compression: bool | None = None) -> None:
+               compression: bool | None = None, workers: int | np.integer | None = None) -> None:
         """Rebuild the header table and save the cache.
 
         Unreadable files are logged and skipped rather than aborting the scan.
@@ -368,7 +388,19 @@ class FitsFileGroup():
         compression
             If `True`, include compressed FITS extensions when scanning a
             directory. Defaults to the group's stored ``compression`` setting.
+        workers
+            Optional positive integer overriding the thread count for this
+            scan and subsequent updates. ``None`` keeps the current setting.
+
+        Raises
+        ------
+        ValueError
+            If both ``files`` and ``location`` are supplied, or ``workers``
+            is less than one.
+        TypeError
+            If ``workers`` is not an integer or is a Boolean.
         """
+        worker_count = self._workers if workers is None else _validate_workers(workers)
         if files is None and location is None:
             if self._location is None:
                 files = self.files or None
@@ -377,21 +409,36 @@ class FitsFileGroup():
         if compression is None:
             compression = self._compression
         resolved_files = self._list_files(files, location, compression)
+        headers = self._iter_headers(resolved_files, worker_count)
         if self._progress:
             from tqdm import tqdm
-            resolved_files = tqdm(resolved_files)
-        rows = []
-        for file in resolved_files:
-            try:
-                rows.append(self._read_header(file))
-            except Exception as e:
-                logger.error('Error reading file %s: %s', file, e)
+            headers = tqdm(headers, total=len(resolved_files))
+        rows = [row for row in headers if row is not None]
         # Construct all columns together to promote dtypes across the scan.
         # Missing header keys become masked entries, not placeholder values.
         self._table = Table(rows=rows, masked=True) if rows else Table(names=[_files_col], dtype=['U1'], masked=True)
         self._location = None if location is None else os.fspath(location)
         self._compression = bool(compression)
+        self._workers = worker_count
         self._write_cache()
+
+    def _iter_headers(self, files: _t.Sequence[_PathLike], workers: int) -> _t.Iterator[dict[str, object] | None]:
+        """Read independent files while yielding results in input order."""
+        if workers == 1:
+            yield from map(self._read_header_safe, files)
+        else:
+            # Each task owns its FITS handle. Only the caller builds the table
+            # and writes the cache after every worker has finished.
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                yield from pool.map(self._read_header_safe, files)
+
+    def _read_header_safe(self, file: _PathLike) -> dict[str, object] | None:
+        """Log unreadable files and keep the rest of a header scan usable."""
+        try:
+            return self._read_header(file)
+        except Exception as error:
+            logger.error('Error reading file %s: %s', file, error)
+            return None
 
     def values(self, keyword: str, unique: bool = False) -> list[_t.Any]:
         """Return the values of a keyword in the summary.
