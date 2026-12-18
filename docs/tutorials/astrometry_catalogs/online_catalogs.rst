@@ -49,10 +49,11 @@ footprint rather than only its center pixel:
 
 Inspect the returned row count and columns before accessing a row. Keep
 timeout or service errors visible rather than silently swallowing them.
-``VizierSourcesCatalog`` and ``GaiaDR3SourcesCatalog`` raise ``RuntimeError``
-when VizieR returns an empty table list. If a table is returned with zero rows,
-the adapter can instead construct an empty catalog; inspect its length before
-indexing. Do not classify every ``RuntimeError`` as an empty scientific result.
+``VizierSourcesCatalog``, ``GaiaDR3SourcesCatalog``, and
+``SimbadSourcesCatalog`` raise :class:`~astropop.catalogs.EmptyCatalogError`
+(a ``RuntimeError`` subclass) when a service responds normally with zero
+sources, and plain ``RuntimeError`` when a query fails or returns no table.
+Do not classify every ``RuntimeError`` as an empty scientific result.
 The shared ``table()`` contains normalized IDs, coordinates, and magnitudes,
 while ``query_table``
 retains service-specific auxiliary columns. Check survey quality, missing

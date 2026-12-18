@@ -465,6 +465,10 @@ class SourcesCatalog:
             return [i for i in self._mags_table.keys() if '_error' not in i]
 
 
+class EmptyCatalogError(RuntimeError):
+    """Raised when an online catalog query succeeds but returns zero sources."""
+
+
 class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
     """Base class for source catalogs populated from online queries.
 

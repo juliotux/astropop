@@ -18,7 +18,7 @@ from ._archive_backends import (available_columns_with_fallback, query_gaiadr3_e
 from ._online_tools import (_append_unique_columns, _ClassOrInstanceMethod, _column_quantity,
                             _create_astroquery_client, _masked_to_bool, _masked_to_float,
                             _masked_to_int, _normalize_extra_columns)
-from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
+from ._sources_catalog import EmptyCatalogError, _OnlineSourcesCatalog, SourcesCatalog
 from ..math import QFloat
 from ..py_utils import string_fix
 
@@ -236,8 +236,12 @@ class GaiaDR3SourcesCatalog(_OnlineSourcesCatalog):
     def _do_query(self) -> None:
         """Query Gaia DR3 and populate coordinates, IDs and photometry."""
         table = self._query_backend_table()
-        if table is None or len(table) == 0:
+        if table is None:
             raise RuntimeError('No online catalog result found.')
+        if len(table) == 0:
+            raise EmptyCatalogError(
+                "No sources found in 'gaiadr3' for the requested region."
+            )
         self._query = table
 
         ra = _column_quantity(self._query['RA_ICRS'], _u.deg)

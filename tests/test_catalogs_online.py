@@ -19,7 +19,7 @@ from astroquery.utils import TableList
 from erfa import ErfaWarning
 from astropop.catalogs.simbad import SimbadSourcesCatalog, simbad_query_id, \
                                       _normalize_tap_result
-from astropop.catalogs import vizier
+from astropop.catalogs import EmptyCatalogError, vizier
 from astropop.catalogs.gaia import GaiaDR3SourcesCatalog, gaiadr3
 from astropop.catalogs._online_tools import _timeout_retry, \
                                             _fix_query_table, \
@@ -855,7 +855,7 @@ class Test_SimbadTAP:
                               'pmra': [], 'pmdec': [], 'coo_bibcode': []})
 
         monkeypatch.setattr(module, 'Simbad', EmptySimbad)
-        with pytest.raises(RuntimeError, match='No online catalog result found.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             module.SimbadSourcesCatalog((20., -2.), '1 arcmin')
 
         class MaskedPMSimbad(EmptySimbad):
@@ -1143,8 +1143,8 @@ class Test_VizierGeneral:
             'Notes\n-----\n' + vizier.list_vizier_catalogs()))
 
     def test_query_fail(self):
-        with pytest.raises(RuntimeError,
-                           match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError,
+                           match='No sources found in'):
             vizier.vsx('HD 674', '0.5 arcsec')
 
     def test_create_with_file(self):
@@ -2358,10 +2358,10 @@ class Test_GaiaDR3Unit:
                 return TableList([])
 
         monkeypatch.setattr(gaia_mod, 'Vizier', EmptyVizier())
-        with pytest.raises(RuntimeError, match='No online catalog result found.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg', backend='vizier')
         monkeypatch.setattr(gaia_mod, 'query_gaiadr3_esa', lambda *a, **kw: Table())
-        with pytest.raises(RuntimeError, match='No online catalog result found.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             GaiaDR3SourcesCatalog((10.0, -20.0), '0.1 deg')
 
     def test_gaia_find_mirror_forwarding(self, monkeypatch):
@@ -2984,13 +2984,16 @@ class Test_AlternativeBackends:
         assert_true(ab.has_alternative_backend('skymapper'))
         assert_true(ab.has_alternative_backend('ps1'))
         assert_true(ab.has_alternative_backend('gaia_syntphot'))
-        assert_false(ab.has_alternative_backend('ucac4'))
+        assert_true(ab.has_alternative_backend('ucac4'))
+        assert_true(ab.has_alternative_backend('ucac5'))
+        assert_true(ab.has_alternative_backend('sdss16'))
+        assert_false(ab.has_alternative_backend('denis'))
         assert_is_not_none(ab.alternative_backend_name('ps1'))
-        assert_is_none(ab.alternative_backend_name('ucac4'))
+        assert_is_none(ab.alternative_backend_name('denis'))
 
         with pytest.raises(ValueError, match='No alternative backend'):
             ab.query_alternative_backend(
-                'ucac4', SkyCoord(10.0, 20.0, unit='deg'), Angle('1 arcmin')
+                'denis', SkyCoord(10.0, 20.0, unit='deg'), Angle('1 arcmin')
             )
 
         # _mask_sentinel edge cases
@@ -3070,7 +3073,7 @@ class Test_AlternativeBackends:
         assert_almost_equal(cat.mag_list('V')[0], [10.626, 0.043], decimal=3)
         assert_almost_equal(cat.skycoord().obstime.jyear, [2015.5, 2015.5])
 
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.gsc242((2.7167, -54.2906), '1 arcmin',
                           band=['V'], backend='alternative')
 
@@ -3106,7 +3109,7 @@ class Test_AlternativeBackends:
         assert_almost_equal(cat.mag_list('g')[0], [10.5768, 0.011], decimal=4)
         assert_almost_equal(cat.skycoord().obstime.mjd[0], 57880.3866)
 
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.skymapper((2.7167, -54.2906), '1 arcmin',
                              band=['g'], backend='alternative')
 
@@ -3140,7 +3143,7 @@ class Test_AlternativeBackends:
         assert_true(bool(cat.skycoord().obstime.mask[0]))
 
         for _ in range(2):
-            with pytest.raises(RuntimeError, match='An error occured during online query.'):
+            with pytest.raises(EmptyCatalogError, match='No sources found in'):
                 vizier.ps1((101.28715, -16.7161158), '1 arcmin',
                            band=['g'], backend='alternative')
 
@@ -3171,7 +3174,7 @@ class Test_AlternativeBackends:
         assert_almost_equal(cat.magnitude('y').nominal[0], 10.123, decimal=4)
         assert_almost_equal(cat.skycoord().obstime.jyear, 2016.0)
 
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.gaia_syntphot((2.7167, -54.2906), '1 arcmin',
                                  band=['V'], backend='alternative')
 
@@ -3182,7 +3185,7 @@ class Test_AlternativeBackends:
         with pytest.raises(ValueError, match='Unknown backend'):
             vizier.ps1((101.287, -16.716), '1 arcmin', backend='bad')
         with pytest.raises(ValueError, match='No alternative backend'):
-            vizier.ucac4((20.0, -2.0), '1 arcmin', backend='alternative')
+            vizier.denis((20.0, -2.0), '1 arcmin', backend='alternative')
 
         fallback_table = Table({
             'objID': [1],
@@ -3220,9 +3223,9 @@ class Test_AlternativeBackends:
 
         # 3. Unsupported catalog with backend='auto' raises original error
         with pytest.raises(TimeoutError, match='vizier down'):
-            vizier.ucac4((20.0, -2.0), '1 arcmin', band=['V'], backend='auto')
+            vizier.denis((20.0, -2.0), '1 arcmin', band=['I'], backend='auto')
 
-        # 4. VizieR returns empty TableList -> auto falls back; vizier raises RuntimeError
+        # 4. VizieR returns empty TableList -> auto falls back; vizier raises EmptyCatalogError
         monkeypatch.setattr(ab, '_vizier_query_region', lambda *a, **kw: TableList([]))
         caplog.clear()
         with caplog.at_level('WARNING', logger='astropop'):
@@ -3230,7 +3233,7 @@ class Test_AlternativeBackends:
         assert_equal(cat_empty.sources_id(), ['PS1 1'])
         assert_in('returned no rows', caplog.text)
 
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.ps1((101.287, -16.716), '1 arcmin', band=['g'],
                        backend='vizier')
 
@@ -3282,7 +3285,7 @@ class Test_AlternativeBackends:
                             decimal=5)
         assert_true(np.isnan(cat.magnitude('G').std_dev[1]))
 
-        with pytest.raises(RuntimeError, match='No online catalog result found.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             gaia.gaiadr3((2.7167, -54.2906), '1 arcmin', band=['G'],
                          backend='alternative')
 
@@ -3356,21 +3359,21 @@ class Test_AlternativeBackends:
                            band=['V', 'g_'], backend='alternative')
         assert_almost_equal(ap.magnitude('V').nominal[0], 11.2, decimal=3)
         assert_almost_equal(ap.magnitude('g_').nominal[0], 11.6, decimal=3)
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.apass9((2.7167, -54.2906), '1 arcmin', band=['V'], backend='alternative')
 
         tyc = vizier.tycho2((2.7167, -54.2906), '1 arcmin',
                             band=['BT', 'VT'], backend='alternative')
         assert_equal(list(tyc.sources_id()), ['TYC 8463-1-1', 'TYC 8463-2-1'])
         assert_almost_equal(tyc.skycoord().ra.deg[1], 2.75, decimal=4)
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.tycho2((2.7167, -54.2906), '1 arcmin', band=['VT'], backend='alternative')
 
         hp = vizier.hip((101.287, -16.716), '1 deg',
                         band=['Hp'], backend='alternative')
         assert_equal(list(hp.sources_id()), ['HIP 32349', 'HIP 999'])
         assert_almost_equal(hp.magnitude('Hp').nominal[0], -1.09, decimal=2)
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.hip((101.287, -16.716), '1 deg', band=['Hp'], backend='alternative')
 
     def test_query_twomass_wise_allwise_irsa_mocked(self, monkeypatch):
@@ -3416,21 +3419,21 @@ class Test_AlternativeBackends:
                             band=['J', 'H', 'K'], backend='alternative')
         assert_equal(tm.sources_id()[0], '2MASS 001052-541726')
         assert_almost_equal(tm.magnitude('K').nominal[0], 9.6, decimal=2)
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.twomass((2.7167, -54.2906), '1 arcmin', band=['J'], backend='alternative')
 
         wi = vizier.wise((2.7167, -54.2906), '1 arcmin',
                          band=['W1', 'J'], backend='alternative')
         assert_equal(wi.sources_id(), ['WISE J001052.00-541726.3'])
         assert_almost_equal(wi.magnitude('W1').nominal[0], 9.5, decimal=2)
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.wise((2.7167, -54.2906), '1 arcmin', band=['W1'], backend='alternative')
 
         aw = vizier.allwise((2.7167, -54.2906), '1 arcmin',
                             band=['W1'], backend='alternative')
         assert_equal(aw.sources_id(), ['AllWISE J001052.00-541726.3'])
         assert_almost_equal(aw.skycoord().pm_ra_cosdec.value[0], 10.0, decimal=1)
-        with pytest.raises(RuntimeError, match='An error occured during online query.'):
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
             vizier.allwise((2.7167, -54.2906), '1 arcmin', band=['W1'], backend='alternative')
 
     def test_extra_columns_normalization_and_queries(self, monkeypatch):
@@ -3657,7 +3660,7 @@ class Test_AlternativeBackends:
         with pytest.raises(ValueError, match='Call available_columns'):
             vizier.VizierSourcesCatalog.available_columns()
         with pytest.raises(ValueError, match='No alternative backend'):
-            ab.alternative_available_columns('ucac4')
+            ab.alternative_available_columns('denis')
 
         schema_xml = (
             b'<?xml version="1.0"?>'
@@ -3707,7 +3710,7 @@ class Test_AlternativeBackends:
         cols = ot._vizier_available_columns('II/349/ps1')
         assert_equal(cols, ['RAJ2000', 'DEJ2000', 'Vmag'])
         assert_equal(
-            vizier.ucac4.available_columns(backend='auto'),
+            vizier.denis.available_columns(backend='auto'),
             ['RAJ2000', 'DEJ2000', 'Vmag'],
         )
 
@@ -3852,3 +3855,125 @@ class Test_AlternativeBackends:
         )
         with pytest.raises(ParseError, match='entity declarations'):
             _parse_sesame_coords(xxe_xml)
+
+    def test_query_ucac4_ucac5_sdss16_mocked(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropop.catalogs import _archive_backends as ab
+
+        ucac4_xml = self._make_votable_bytes(
+            ['ucacid', 'raj2000', 'dej2000', 'pmra', 'pmde', 'cepra',
+             'magB', 'sigmagB', 'magK_s', 'sigmagK_s', 'objt'],
+            ['char', 'double', 'double', 'double', 'double', 'double',
+             'float', 'float', 'float', 'float', 'short'],
+            ['', 'deg', 'deg', 'deg / yr', 'deg / yr', 'yr',
+             'mag', 'mag', 'mag', 'mag', ''],
+            [['UCAC4-179-000175', 2.7167, -54.2906, 1.0e-6, -2.0e-6, 2000.5,
+              11.2, 0.03, 9.8, 0.02, 0]],
+        )
+        ucac5_xml = self._make_votable_bytes(
+            ['source_id', 'ra', 'dec', 'pmra', 'pmde', 'gmag', 'umag', 'nu1'],
+            ['long', 'double', 'double', 'double', 'double',
+             'float', 'float', 'short'],
+            ['', 'deg', 'deg', 'deg / yr', 'deg / yr', 'mag', 'mag', ''],
+            [[4923784386836902144, 2.7167, -54.2906, 2.0e-6, 1.0e-6,
+              10.5, 11.1, 7]],
+        )
+        empty_xml = self._make_votable_bytes([], [], [], [])
+
+        sdss_csv = (
+            '#Table1\n'
+            'objID,ra,dec,mjd,mode,class,clean,flags,psfMag_g,psfMagErr_g,run\n'
+            '1237668298202021963,180.0008,20.0014,53500,1,6,1,202312,14.67,0.02,5322\n'
+        )
+        sdss_schema_csv = '#Table1\nCOLUMN_NAME\nobjID\nra\ndec\npsfMag_g\n'
+
+        tap_resps = [ucac4_xml, empty_xml, ucac5_xml, empty_xml]
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: SimpleNamespace(content=tap_resps.pop(0)),
+        )
+        u4 = vizier.ucac4((2.7167, -54.2906), '1 arcmin',
+                          band=['B', 'K'], extra_columns=['objt'],
+                          backend='alternative')
+        assert_equal(u4.sources_id(), ['UCAC4 UCAC4-179-000175'])
+        assert_almost_equal(u4.mag_list('B')[0], [11.2, 0.03], decimal=3)
+        assert_almost_equal(u4.mag_list('K')[0], [9.8, 0.02], decimal=3)
+        assert_almost_equal(u4.skycoord().pm_ra_cosdec.value[0], 3.6, decimal=3)
+        assert_in('objt', u4.query_table.colnames)
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
+            vizier.ucac4((2.7167, -54.2906), '1 arcmin',
+                         band=['B'], backend='alternative')
+
+        u5 = vizier.ucac5((2.7167, -54.2906), '1 arcmin',
+                          band=['G', 'f.'], extra_columns=['nu1'],
+                          backend='alternative')
+        assert_equal(u5.sources_id(), ['Gaia 4923784386836902144'])
+        assert_almost_equal(u5.magnitude('G').nominal[0], 10.5, decimal=3)
+        assert_almost_equal(u5.magnitude('f.').nominal[0], 11.1, decimal=3)
+        assert_almost_equal(u5.skycoord().pm_ra_cosdec.value[0], 7.2, decimal=3)
+        assert_in('nu1', u5.query_table.colnames)
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
+            vizier.ucac5((2.7167, -54.2906), '1 arcmin',
+                         band=['G'], backend='alternative')
+
+        sdss_resps = [sdss_schema_csv, sdss_csv, '#Table1\nobjID,ra,dec\n']
+        monkeypatch.setattr(
+            ab, '_get_with_retry',
+            lambda url, params: SimpleNamespace(text=sdss_resps.pop(0)),
+        )
+        assert_equal(
+            vizier.sdss16.available_columns(backend='alternative'),
+            ['objID', 'ra', 'dec', 'psfMag_g'],
+        )
+        sd = vizier.sdss16((180.0, 20.0), '1 arcmin',
+                           band=['g'], extra_columns=['run', 'p.objID'],
+                           backend='alternative')
+        assert_equal(sd.sources_id(), ['SDSS 1237668298202021963'])
+        assert_almost_equal(sd.mag_list('g')[0], [14.67, 0.02], decimal=3)
+        assert_in('run', sd.query_table.colnames)
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
+            vizier.sdss16((180.0, 20.0), '1 arcmin',
+                          band=['g'], backend='alternative')
+
+    def test_empty_catalog_error_vs_query_failure(self, monkeypatch):
+        from astropop.catalogs import _archive_backends as ab
+        from astropop.catalogs import gaia
+        from astropop.catalogs import simbad as simbad_mod
+
+        monkeypatch.setattr(ab, '_vizier_query_region', lambda *a, **kw: None)
+        with pytest.raises(RuntimeError, match='An error occured during online query.') as exc_info:
+            ab.query_with_vizier_fallback(
+                'denis', 'vizier', object(),
+                SkyCoord(10.0, 20.0, unit='deg'), Angle('1 arcmin'),
+                lambda: Table(),
+            )
+        assert_false(isinstance(exc_info.value, EmptyCatalogError))
+
+        class NoneViz(vizier.VizierSourcesCatalog):
+            def _setup_catalog(self):
+                return
+
+            def _query_backend_table(self):
+                return None
+
+        with pytest.raises(RuntimeError, match='An error occured during online query.') as v_exc:
+            NoneViz(vizier.path.join(vizier.path.dirname(vizier.__file__),
+                                     'vizier_catalogs/denis.yml'),
+                    (10.0, 20.0), '1 arcmin', band=None)
+        assert_false(isinstance(v_exc.value, EmptyCatalogError))
+
+        class NoneGaia(gaia.GaiaDR3SourcesCatalog):
+            def _setup_catalog(self):
+                return
+
+            def _query_backend_table(self):
+                return None
+
+        with pytest.raises(RuntimeError, match='No online catalog result found.') as g_exc:
+            NoneGaia((10.0, 20.0), '1 arcmin', band=None)
+        assert_false(isinstance(g_exc.value, EmptyCatalogError))
+
+        monkeypatch.setattr(simbad_mod, 'astroquery_query', lambda *a, **kw: None)
+        with pytest.raises(RuntimeError, match='No online catalog result found.') as s_exc:
+            simbad_mod.SimbadSourcesCatalog((10.0, 20.0), '1 arcmin')
+        assert_false(isinstance(s_exc.value, EmptyCatalogError))

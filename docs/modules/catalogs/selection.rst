@@ -39,9 +39,11 @@ static. Record the query region, release, filters, magnitude limits, epoch and
 retrieval date. Reuse a reviewed ECSV/FITS snapshot for repeated local matching;
 see the local tutorial. Preserve auxiliary columns separately when needed.
 
-A service timeout differs from an empty scientific result. Catch the actual
-exception from a failed request and retain its diagnostic details; do not
-substitute an empty successful catalog. Empty-result behavior and exception
+A service timeout differs from an empty scientific result. When a query
+succeeds with zero matching sources (for example outside a survey footprint),
+online adapters raise :class:`~astropop.catalogs.EmptyCatalogError` (a
+``RuntimeError`` subclass); catch the actual exception from a failed request
+and retain its diagnostic details instead of substituting an empty catalog. Empty-result behavior and exception
 types can differ between services and dependency versions. Inspect the response
 length and the service guide before indexing row zero. Verify table/column names
 against the installed packaged configuration and service schema before changing

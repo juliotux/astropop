@@ -14,7 +14,7 @@ import numpy as np
 import warnings
 from astroquery.simbad import Simbad
 
-from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
+from ._sources_catalog import EmptyCatalogError, _OnlineSourcesCatalog, SourcesCatalog
 from ._online_tools import (_ClassOrInstanceMethod, _column_quantity, _create_astroquery_client,
                             _normalize_extra_columns, _timeout_retry, astroquery_query,
                             astroquery_skycoord)
@@ -323,8 +323,12 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         raw_query = astroquery_query(self._s.query_region,  # type: ignore[union-attr]
                                      self._center,
                                      radius=self._radius)
-        if len(raw_query) == 0:
+        if raw_query is None:
             raise RuntimeError('No online catalog result found.')
+        if len(raw_query) == 0:
+            raise EmptyCatalogError(
+                "No sources found in 'simbad' for the requested region."
+            )
         query = _normalize_tap_result(raw_query, self.filters)  # type: ignore[arg-type]
         coords = SkyCoord(query['RA'], query['DEC'], unit='deg')
         order = np.argsort(coords.separation(self._center))

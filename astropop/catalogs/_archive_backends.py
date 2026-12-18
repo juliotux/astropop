@@ -16,6 +16,7 @@ from astropy.io import votable
 from astropy.table import Table, vstack as _vstack
 
 from ..logger import logger
+from ._sources_catalog import EmptyCatalogError
 from ._online_tools import (_append_unique_columns, _coord_deg, _masked_to_float,
                             _masked_to_int, _timeout_retry, _vizier_available_columns,
                             _vizier_query_region)
@@ -25,7 +26,9 @@ _DEFAULT_MAXREC = 100000
 _MAST_PS1_PAGESIZE = 50000
 
 _ESA_GAIA_TAP_URL = 'https://gea.esac.esa.int/tap-server/tap/sync'
+_GAVO_TAP_URL = 'https://dc.g-vo.org/tap/sync'
 _IRSA_TAP_URL = 'https://irsa.ipac.caltech.edu/TAP/sync'
+_SDSS16_SKYSERVER_URL = 'https://skyserver.sdss.org/dr16/SkyServerWS/SearchTools/SqlSearch'
 _SKYMAPPER_TAP_URL = 'https://api.skymapper.nci.org.au/public/tap/sync'
 _GSC242_SCS_URL = 'https://gsss.stsci.edu/webservices/vo/ConeSearch.aspx'
 _MAST_PS1_URL = 'https://catalogs.mast.stsci.edu/api/v0.1/panstarrs/dr1/mean.csv'
@@ -45,6 +48,16 @@ _WISE_BAND_MAP: dict[str, tuple[str, str]] = {
     'W3': ('w3mpro', 'w3sigmpro'), 'W4': ('w4mpro', 'w4sigmpro'),
     'J': ('j_m_2mass', 'j_msig_2mass'), 'H': ('h_m_2mass', 'h_msig_2mass'),
     'K': ('k_m_2mass', 'k_msig_2mass')
+}
+
+_UCAC4_BAND_MAP: dict[str, tuple[str, str]] = {
+    'J': ('magj', 'sigmagj'), 'H': ('magh', 'sigmagh'), 'K': ('magk_s', 'sigmagk_s'),
+    'B': ('magb', 'sigmagb'), 'V': ('magv', 'sigmagv'),
+    'g': ('magg', 'sigmagg'), 'r': ('magr', 'sigmagr'), 'i': ('magi', 'sigmagi')
+}
+
+_UCAC5_BAND_MAP: dict[str, str] = {
+    'G': 'gmag', 'R': 'rmag', 'J': 'jmag', 'H': 'hmag', 'K': 'kmag', 'f.': 'umag'
 }
 
 _GSC242_BAND_MAP: dict[str, tuple[str, str]] = {
@@ -512,6 +525,111 @@ def _query_allwise_irsa(center: SkyCoord, radius: Angle, filters: _t.Sequence[st
                                   include_pm=True, extra_columns=extra_columns)
 
 
+def _convert_deg_yr_to_mas_yr(table: Table, cols: _t.Sequence[str]) -> None:
+    """Convert proper-motion columns from deg/yr (GAVO TAP) to mas/yr."""
+    for col in cols:
+        if col in table.colnames:
+            table[col] = (_masked_to_float(table[col]) * 3600000.0) * (_u.mas / _u.yr)
+
+
+def _query_ucac4_gavo(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] | None,
+                      extra_columns: _t.Sequence[str] | None=None) -> Table:
+    """Query UCAC4 via GAVO Data Center TAP (``ucac4.main``)."""
+    cols = ['ucacid', 'raj2000', 'dej2000', 'pmra', 'pmde', 'cepra']
+    mapping = {'ucacid': 'UCAC4', 'raj2000': 'RAJ2000', 'dej2000': 'DEJ2000',
+               'pmra': 'pmRA', 'pmde': 'pmDE', 'cepra': 'EpRA'}
+    for band in filters or ():
+        if band in _UCAC4_BAND_MAP:
+            mag_src, err_src = _UCAC4_BAND_MAP[band]
+            cols.extend([mag_src, err_src])
+            mapping[mag_src] = f'{band}mag'
+            mapping[err_src] = f'e_{band}mag'
+    cols = _append_unique_columns(cols, extra_columns)
+
+    ra_deg, dec_deg = _coord_deg(center)
+    query = (
+        f"SELECT {', '.join(cols)} FROM ucac4.main "
+        f"WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
+    )
+    table = _query_tap_votable(_GAVO_TAP_URL, query)
+    if len(table) == 0:
+        return table
+    lower_cols = {c.lower(): c for c in table.colnames}
+    resolved_mapping = {lower_cols[k.lower()]: v for k, v in mapping.items()
+                        if k.lower() in lower_cols}
+    _rename_columns(table, resolved_mapping)
+    _convert_deg_yr_to_mas_yr(table, ('pmRA', 'pmDE'))
+    return _sort_by_separation(table, center, 'RAJ2000', 'DEJ2000')
+
+
+def _query_ucac5_gavo(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] | None,
+                      extra_columns: _t.Sequence[str] | None=None) -> Table:
+    """Query UCAC5 via GAVO Data Center TAP (``ucac5.main``)."""
+    cols = ['source_id', 'ra', 'dec', 'pmra', 'pmde']
+    mapping = {'source_id': 'SrcIDgaia', 'ra': 'RAgaia', 'dec': 'DEgaia',
+               'pmra': 'pmRA', 'pmde': 'pmDE'}
+    for band in filters or ():
+        if band in _UCAC5_BAND_MAP:
+            mag_src = _UCAC5_BAND_MAP[band]
+            cols.append(mag_src)
+            mapping[mag_src] = 'f.mag' if band == 'f.' else f'{band}mag'
+    cols = _append_unique_columns(cols, extra_columns)
+
+    ra_deg, dec_deg = _coord_deg(center)
+    query = (
+        f"SELECT {', '.join(cols)} FROM ucac5.main "
+        f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius.deg:.8f}))"
+    )
+    table = _query_tap_votable(_GAVO_TAP_URL, query)
+    if len(table) == 0:
+        return table
+    _rename_columns(table, mapping)
+    _convert_deg_yr_to_mas_yr(table, ('pmRA', 'pmDE'))
+    return _sort_by_separation(table, center, 'RAgaia', 'DEgaia')
+
+
+def _query_sdss16_skyserver(center: SkyCoord, radius: Angle, filters: _t.Sequence[str] | None,
+                            extra_columns: _t.Sequence[str] | None=None) -> Table:
+    """Query SDSS DR16 via the SDSS SkyServer SQL Search API."""
+    cols = ['p.objID', 'p.ra', 'p.dec', 'p.mjd', 'p.mode',
+            'p.type AS class', 'p.clean', 'p.flags']
+    mapping = {'ra': 'RA_ICRS', 'dec': 'DE_ICRS', 'mjd': 'MJD'}
+    for band in filters or ():
+        if band in ('u', 'g', 'r', 'i', 'z'):
+            cols.extend([f'p.psfMag_{band}', f'p.psfMagErr_{band}'])
+            mapping[f'psfMag_{band}'] = f'{band}pmag'
+            mapping[f'psfMagErr_{band}'] = f'e_{band}pmag'
+    for col in extra_columns or ():
+        col_ref = col if '.' in col else f'p.{col}'
+        if col_ref not in cols:
+            cols.append(col_ref)
+
+    ra_deg, dec_deg = _coord_deg(center)
+    radius_arcmin = float(radius.to_value(_u.arcmin))  # type: ignore[arg-type]
+    sql = (
+        f"SELECT {', '.join(cols)} FROM PhotoPrimary AS p "
+        f"JOIN dbo.fGetNearbyObjEq({ra_deg:.8f}, {dec_deg:.8f}, {radius_arcmin:.8f}) AS n "
+        'ON p.objID = n.objID'
+    )
+    response = _get_with_retry(_SDSS16_SKYSERVER_URL, params={'cmd': sql, 'format': 'csv'})
+    lines = [ln for ln in response.text.splitlines() if ln.strip() and not ln.startswith('#')]
+    if len(lines) <= 1:
+        return Table()
+    table = Table.read(io.BytesIO('\n'.join(lines).encode('utf-8')), format='ascii.csv')
+
+    _rename_columns(table, mapping)
+    for coord_col in ('RA_ICRS', 'DE_ICRS'):
+        table[coord_col].unit = _u.deg  # type: ignore[union-attr]
+    for band in filters or ():
+        for mag_col in (f'{band}pmag', f'e_{band}pmag'):
+            if mag_col in table.colnames:
+                table[mag_col].unit = _u.mag  # type: ignore[union-attr]
+                _mask_sentinel(table, mag_col)
+    return _sort_by_separation(table, center, 'RA_ICRS', 'DE_ICRS')
+
+
 _BackendFn = _t.Callable[[SkyCoord, Angle, _t.Sequence[str] | None, _t.Sequence[str] | None], Table]
 
 _ALTERNATIVE_BACKENDS: dict[str, tuple[str, _BackendFn]] = {
@@ -530,7 +648,10 @@ _ALTERNATIVE_BACKENDS: dict[str, tuple[str, _BackendFn]] = {
     'hip': ('ESA Gaia Archive TAP (Hipparcos-2)', _query_hip_esa),
     'twomass': ('NASA/IPAC IRSA 2MASS TAP', _query_twomass_irsa),
     'wise': ('NASA/IPAC IRSA WISE TAP', _query_wise_irsa),
-    'allwise': ('NASA/IPAC IRSA AllWISE TAP', _query_allwise_irsa)
+    'allwise': ('NASA/IPAC IRSA AllWISE TAP', _query_allwise_irsa),
+    'ucac4': ('GAVO Data Center TAP (UCAC4)', _query_ucac4_gavo),
+    'ucac5': ('GAVO Data Center TAP (UCAC5)', _query_ucac5_gavo),
+    'sdss16': ('SDSS DR16 SkyServer SQL API', _query_sdss16_skyserver)
 }
 
 _VIZIER_FALLBACK_ERRORS = (TimeoutError, AstroqueryTimeoutError, requests.exceptions.RequestException,
@@ -572,6 +693,11 @@ def query_with_vizier_fallback(catalog_name: str, backend: str, vizier_client: _
                        catalog_name, alternative_backend_name(catalog_name))
         return alternative_fn()
 
+    if q is not None:
+        raise EmptyCatalogError(
+            f'No sources found in {catalog_name!r} for the requested region.'
+        )
+
     raise RuntimeError(empty_error)
 
 
@@ -595,7 +721,9 @@ _TAP_SCHEMA_TABLES: dict[str, tuple[str, str]] = {
     'skymapper': (_SKYMAPPER_TAP_URL, 'dr4.master'),
     'twomass': (_IRSA_TAP_URL, 'fp_psc'),
     'wise': (_IRSA_TAP_URL, 'allsky_4band_p3as_psd'),
-    'allwise': (_IRSA_TAP_URL, 'allwise_p3as_psd')
+    'allwise': (_IRSA_TAP_URL, 'allwise_p3as_psd'),
+    'ucac4': (_GAVO_TAP_URL, 'ucac4.main'),
+    'ucac5': (_GAVO_TAP_URL, 'ucac5.main')
 }
 
 
@@ -612,6 +740,15 @@ def alternative_available_columns(catalog_name: str) -> list[str]:
         if catalog_name == 'gaia_syntphot':
             return _append_unique_columns(['ra', 'dec'], cols)
         return cols
+
+    if catalog_name == 'sdss16':
+        response = _get_with_retry(
+            _SDSS16_SKYSERVER_URL,
+            params={'cmd': "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PhotoPrimary'",
+                    'format': 'csv'}
+        )
+        lines = [ln.strip() for ln in response.text.splitlines() if ln.strip() and not ln.startswith('#')]
+        return lines[1:] if len(lines) > 1 else []
 
     if catalog_name == 'ps1':
         response = _get_with_retry(_MAST_PS1_METADATA_URL, params={})

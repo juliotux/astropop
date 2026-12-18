@@ -513,3 +513,63 @@ class Test_AlternativeBackendsConformance(_SchemaChecks):
         self.column(table, 'ra', 'f', u.deg)
         self.column(table, 'pmra', 'fiu', u.mas / u.yr)
         self.column(table, 'w1mpro', 'f', u.mag)
+
+    def test_ucac4_and_ucac5_gavo_schema(self):
+        queries = (
+            (
+                'GAVO UCAC4 TAP',
+                'SELECT TOP 5 ucacid, raj2000, dej2000, pmra, pmde, '
+                'magv, sigmagv FROM ucac4.main '
+                "WHERE 1=CONTAINS(POINT('ICRS', raj2000, dej2000), "
+                "CIRCLE('ICRS', 2.716748, -54.290647, 0.05))",
+                (('ucacid', 'USO', None), ('raj2000', 'f', u.deg),
+                 ('pmra', 'f', u.deg / u.yr), ('magv', 'f', u.mag)),
+            ),
+            (
+                'GAVO UCAC5 TAP',
+                'SELECT TOP 5 source_id, ra, dec, pmra, pmde, gmag '
+                'FROM ucac5.main '
+                "WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+                "CIRCLE('ICRS', 2.716748, -54.290647, 0.05))",
+                (('source_id', 'iu', None), ('ra', 'f', u.deg),
+                 ('pmra', 'f', u.deg / u.yr), ('gmag', 'f', u.mag)),
+            ),
+        )
+        for label, query, expected in queries:
+            with self._skip_on_connection_error(label):
+                r = requests.get(
+                    'https://dc.g-vo.org/tap/sync',
+                    params={'REQUEST': 'doQuery', 'LANG': 'ADQL',
+                            'FORMAT': 'votable', 'QUERY': query},
+                    timeout=30,
+                )
+                r.raise_for_status()
+                vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+                table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+            assert len(table) > 0
+            for col, kind, unit in expected:
+                self.column(table, col, kind, unit)
+
+    def test_sdss16_skyserver_schema(self):
+        sql = (
+            'SELECT TOP 5 p.objID, p.ra, p.dec, p.mjd, p.mode, '
+            'p.type AS class, p.clean, p.flags, p.psfMag_g, p.psfMagErr_g '
+            'FROM PhotoPrimary AS p '
+            'JOIN dbo.fGetNearbyObjEq(180.0, 20.0, 1.0) AS n ON p.objID = n.objID'
+        )
+        with self._skip_on_connection_error('SDSS DR16 SkyServer'):
+            r = requests.get(
+                'https://skyserver.sdss.org/dr16/SkyServerWS/SearchTools/SqlSearch',
+                params={'cmd': sql, 'format': 'csv'},
+                timeout=30,
+            )
+            r.raise_for_status()
+            lines = [ln for ln in r.text.splitlines()
+                     if ln.strip() and not ln.startswith('#')]
+            table = Table.read(io.BytesIO('\n'.join(lines).encode('utf-8')),
+                               format='ascii.csv')
+        assert len(table) > 0
+        self.column(table, 'objID', 'iu')
+        self.column(table, 'ra', 'f')
+        self.column(table, 'dec', 'f')
+        self.column(table, 'psfMag_g', 'f')

@@ -21,7 +21,7 @@ from astropy.time import Time
 
 from ._archive_backends import (available_columns_with_fallback, query_alternative_backend,
                                 query_with_vizier_fallback, validate_backend)
-from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
+from ._sources_catalog import EmptyCatalogError, _OnlineSourcesCatalog, SourcesCatalog
 from ._online_tools import (_append_unique_columns, _ClassOrInstanceMethod, _column_quantity,
                             _create_astroquery_client, _masked_to_float, _normalize_extra_columns)
 from ..py_utils import string_fix
@@ -308,8 +308,12 @@ class VizierSourcesCatalog(_OnlineSourcesCatalog):
         photometry, coordinates and epoch. An empty table raises RuntimeError.
         """
         table = self._query_backend_table()
-        if table is None or len(table) == 0:
+        if table is None:
             raise RuntimeError('An error occured during online query.')
+        if len(table) == 0:
+            raise EmptyCatalogError(
+                f'No sources found in {self.name!r} for the requested region.'
+            )
         self._query = table
         # Recent Astroquery keeps the original VizieR column names instead
         # of converting punctuation and leading digits to underscores.
