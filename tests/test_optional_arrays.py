@@ -9,7 +9,8 @@ import pytest
 from astropy import units as u
 from astropy.nddata import CCDData, StdDevUncertainty
 
-from astropop.config import AstropopConfig as conf, _optional
+from astropop.config import AstropopConfig as conf
+from astropop.config import _optional
 from astropop.framedata import FrameData, PixelMaskFlags, read_framedata
 from astropop.image.imarith import imarith
 from astropop.image.imcombine import ImCombiner, imcombine
@@ -19,10 +20,10 @@ from astropop.math.physical import QFloat
 
 
 class TestOptionalDecorator:
+
     @pytest.mark.parametrize('disable_flags', [False, True])
     @pytest.mark.parametrize('disable_uncertainty', [False, True])
-    def test_checks_settings_at_call_time(self, monkeypatch, disable_flags,
-                                         disable_uncertainty):
+    def test_checks_settings_at_call_time(self, monkeypatch, disable_flags, disable_uncertainty):
         calls = []
 
         @_optional('FRAMEDATA_DISABLE_FLAGS', 'FRAMEDATA_DISABLE_UNCERTAINTY')
@@ -44,26 +45,28 @@ class TestOptionalDecorator:
 
     def test_rejects_unknown_option_at_decoration_time(self):
         with pytest.raises(ValueError, match='Unknown AstropopConfig option'):
+
             @_optional('FRAMEDATA_TYPO_OPTION')
             def bad():
                 return 1
 
         with pytest.raises(ValueError, match='Unknown AstropopConfig option'):
+
             @_optional('__class__')
             def dunder():
                 return 1
 
 
 class TestOptionalArrays:
+
     class UnreadableArray:
+
         def __array__(self, *args, **kwargs):
             raise AssertionError('Disabled data must not be converted')
 
     @pytest.mark.parametrize('memmap', [False, True])
     def test_uncertainty_assignment_keeps_existing_dtype(self, tmp_path, memmap):
-        frame = FrameData(np.ones((2, 3)), dtype='f4',
-                         cache_folder=str(tmp_path / 'frame'),
-                         use_memmap_backend=memmap)
+        frame = FrameData(np.ones((2, 3)), dtype='f4', cache_folder=str(tmp_path / 'frame'), use_memmap_backend=memmap)
         # Existing setters expand Python scalars with their own dtype, while
         # explicitly supplied arrays are converted to the image dtype.
         frame.uncertainty = 0.123456789012345
@@ -72,23 +75,19 @@ class TestOptionalArrays:
         assert frame.uncertainty.dtype == np.dtype('f4')
         np.testing.assert_array_equal(frame.uncertainty, 0.25)
 
-    @pytest.mark.parametrize('operation, expected, unit', [
-        ('+', 2.5, u.m), ('-', 1.5, u.m),
-        ('*', 100, u.m*u.cm), ('/', 0.04, u.m/u.cm),
-        ('//', 0, u.m/u.cm), ('%', 2, u.m),
-    ])
-    def test_skipping_keeps_existing_unit_conventions(self, monkeypatch,
-                                                      operation, expected, unit):
+    @pytest.mark.parametrize('operation, expected, unit', [('+', 2.5, u.m), ('-', 1.5, u.m), ('*', 100, u.m * u.cm),
+                                                           ('/', 0.04, u.m / u.cm), ('//', 0, u.m / u.cm),
+                                                           ('%', 2, u.m)])
+    def test_skipping_keeps_existing_unit_conventions(self, monkeypatch, operation, expected, unit):
         # Floor division and remainder intentionally retain QFloat's existing
         # raw-nominal conventions; changing their unit policy is separate work.
         frame = FrameData(np.full((2, 3), 2), unit='m', uncertainty=0.1)
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
-        result = imarith(frame, 50*u.cm, operation)
+        result = imarith(frame, 50 * u.cm, operation)
         np.testing.assert_allclose(result.data, expected)
         assert result.unit == unit
 
-    @pytest.mark.parametrize('exponent', [np.array([2, 2]), np.array(2),
-                                         QFloat(np.array(2)), 2*u.m])
+    @pytest.mark.parametrize('exponent', [np.array([2, 2]), np.array(2), QFloat(np.array(2)), 2 * u.m])
     def test_skipped_power_keeps_exponent_validation(self, monkeypatch, exponent):
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
         with pytest.raises(ValueError):
@@ -99,14 +98,11 @@ class TestOptionalArrays:
         result = imarith(np.array([[50_000]], dtype=np.int32), 2, '**')
         np.testing.assert_allclose(result.data, 2_500_000_000)
 
-    @pytest.mark.parametrize('operation, expected, uncertainty', [
-        ('+', 6.5, np.sqrt(0.1)), ('-', 2.5, np.sqrt(0.1)),
-        ('*', 9, 0.75), ('/', 2.25, 0.1875), ('//', 2, 0),
-        ('%', 0.5, np.sqrt(0.13)), ('**', 20.25, 2.7),
-    ])
+    @pytest.mark.parametrize('operation, expected, uncertainty', [('+', 6.5, np.sqrt(0.1)), ('-', 2.5, np.sqrt(0.1)),
+                                                                  ('*', 9, 0.75), ('/', 2.25, 0.1875), ('//', 2, 0),
+                                                                  ('%', 0.5, np.sqrt(0.13)), ('**', 20.25, 2.7)])
     @pytest.mark.parametrize('inplace', [False, True])
-    def test_separate_arithmetic_uncertainty(self, operation, expected,
-                                            uncertainty, inplace):
+    def test_separate_arithmetic_uncertainty(self, operation, expected, uncertainty, inplace):
         frame = FrameData(np.full((2, 3), 4.5), uncertainty=0.3)
         # The square uses an exact exponent: sigma(x**2) = 2*x*sigma(x).
         other = QFloat(2, 0 if operation == '**' else 0.1)
@@ -119,15 +115,12 @@ class TestOptionalArrays:
             np.testing.assert_array_equal(frame.uncertainty, 0.3)
 
     @pytest.mark.parametrize('option', [None, 'FRAMEDATA_DISABLE_UNCERTAINTY'])
-    @pytest.mark.parametrize('operation, expected, unit, uncertainty', [
-        ('+', 6, u.m, 5), ('-', 2, u.m, 5), ('*', 8, u.m**2, np.sqrt(292)),
-        ('/', 2, u.dimensionless_unscaled, np.sqrt(18.25)),
-        ('//', 2, u.dimensionless_unscaled, 0),
-        ('%', 0, u.m, np.inf), ('**', 16, u.m**2, 24),
-    ])
-    def test_arithmetic_calculates_nominal_values_once(self, monkeypatch, option,
-                                                      operation, expected, unit,
-                                                      uncertainty):
+    @pytest.mark.parametrize('operation, expected, unit, uncertainty',
+                             [('+', 6, u.m, 5), ('-', 2, u.m, 5), ('*', 8, u.m**2, np.sqrt(292)),
+                              ('/', 2, u.dimensionless_unscaled, np.sqrt(18.25)),
+                              ('//', 2, u.dimensionless_unscaled, 0), ('%', 0, u.m, np.inf), ('**', 16, u.m**2, 24)])
+    def test_arithmetic_calculates_nominal_values_once(self, monkeypatch, option, operation, expected, unit,
+                                                       uncertainty):
         frame = FrameData(np.full((2, 3), 4), unit='m', uncertainty=3)
         module = importlib.import_module('astropop.image.imarith')
         function = module.ImArith._operations[operation]
@@ -144,8 +137,7 @@ class TestOptionalArrays:
         monkeypatch.setitem(module.ImArith._operations, operation, counted_operation)
         if option is not None:
             monkeypatch.setattr(conf, option, True)
-        other = QFloat(2, 0 if operation == '**' else 4,
-                       None if operation == '**' else 'm')
+        other = QFloat(2, 0 if operation == '**' else 4, None if operation == '**' else 'm')
         result = imarith(frame, other, operation)
         assert len(calls) == 1
         np.testing.assert_array_equal(result.data, expected)
@@ -161,8 +153,7 @@ class TestOptionalArrays:
             imarith(FrameData(np.ones((2, 2))), None, '+')
 
     @pytest.mark.parametrize('operation, expected', [('//', 2), ('%', 0)])
-    def test_skipped_scalar_arithmetic_without_optional_arrays(self, monkeypatch,
-                                                               operation, expected):
+    def test_skipped_scalar_arithmetic_without_optional_arrays(self, monkeypatch, operation, expected):
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_FLAGS', True)
         result = imarith(4, 2, operation)
@@ -172,17 +163,14 @@ class TestOptionalArrays:
     @pytest.mark.parametrize('memmap', [False, True])
     @pytest.mark.parametrize('inplace', [False, True])
     @pytest.mark.parametrize('disabled', [False, True])
-    def test_registration_preserves_flags_and_optional_errors(self, monkeypatch,
-                                                              tmp_path, memmap,
-                                                              inplace, disabled):
+    def test_registration_preserves_flags_and_optional_errors(self, monkeypatch, tmp_path, memmap, inplace, disabled):
         reference = np.zeros((24, 24))
         reference[8, 8] = 100
-        moving = FrameData(np.roll(reference, (2, 3), axis=(0, 1)),
-                           uncertainty=1, cache_folder=str(tmp_path / 'moving'),
-                           use_memmap_backend=memmap)
+        moving = FrameData(np.roll(reference, (2, 3), axis=(0, 1)), uncertainty=1,
+                           cache_folder=str(tmp_path / 'moving'), use_memmap_backend=memmap)
         moving.add_flags(PixelMaskFlags.BAD, (12, 13))
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', disabled)
-        result = CrossCorrelationRegister(window=(slice(3, 21),)*2).register_framedata(
+        result = CrossCorrelationRegister(window=(slice(3, 21), ) * 2).register_framedata(
             FrameData(reference), moving, inplace=inplace)
         assert (result is moving) is inplace
         np.testing.assert_allclose(result.data, reference, atol=1e-10)
@@ -194,8 +182,7 @@ class TestOptionalArrays:
 
     @pytest.mark.parametrize('kind', ['frame', 'qfloat', 'ccd'])
     @pytest.mark.parametrize('option', ['FRAMEDATA_DISABLE_UNCERTAINTY'])
-    def test_arithmetic_never_reads_skipped_uncertainty(self, monkeypatch,
-                                                       caplog, kind, option):
+    def test_arithmetic_never_reads_skipped_uncertainty(self, monkeypatch, caplog, kind, option):
         data = np.full((2, 3), 4.0)
         if kind == 'frame':
             operand = FrameData(data, unit='m', uncertainty=1)
@@ -209,11 +196,10 @@ class TestOptionalArrays:
 
         monkeypatch.setattr(conf, option, True)
         original = type(operand).uncertainty
-        monkeypatch.setattr(type(operand), 'uncertainty',
-                            property(unreadable, original.fset))
+        monkeypatch.setattr(type(operand), 'uncertainty', property(unreadable, original.fset))
         from astropop.logger import logger
         with caplog.at_level('DEBUG', logger=logger.name):
-            result = imarith(operand, 100*u.cm, '+')
+            result = imarith(operand, 100 * u.cm, '+')
         np.testing.assert_allclose(result.data, 5)
         assert result.unit == u.m
 
@@ -222,12 +208,11 @@ class TestOptionalArrays:
         handlers = list(logger.handlers)
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
         with pytest.raises(u.UnitsError):
-            imarith(FrameData(np.ones((2, 3)), unit='m'), 1*u.s, '+')
+            imarith(FrameData(np.ones((2, 3)), unit='m'), 1 * u.s, '+')
         assert logger.handlers == handlers
 
     def test_combine_does_not_read_disabled_input_arrays(self, monkeypatch):
-        frames = [FrameData(np.full((3, 4), value), uncertainty=1)
-                  for value in (1, 2, 3)]
+        frames = [FrameData(np.full((3, 4), value), uncertainty=1) for value in (1, 2, 3)]
 
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_FLAGS', True)
@@ -241,8 +226,7 @@ class TestOptionalArrays:
         np.testing.assert_array_equal(result.data, 6)
         assert result._unct is result._flags is None
 
-    def test_combine_partial_load_releases_mapped_arrays(self, monkeypatch,
-                                                        tmp_path):
+    def test_combine_partial_load_releases_mapped_arrays(self, monkeypatch, tmp_path):
         frames = [FrameData(np.ones((3, 4)), uncertainty=1) for _ in range(2)]
         enable = FrameData.enable_memmap
 
@@ -260,11 +244,9 @@ class TestOptionalArrays:
         assert not list(tmp_path.glob('*'))
 
     @pytest.mark.parametrize('name', ['flags', 'uncertainty'])
-    def test_clear_mapped_array_without_reading(self, monkeypatch, tmp_path,
-                                               name):
-        frame = FrameData(np.arange(12).reshape(3, 4), uncertainty=2,
-                         cache_folder=str(tmp_path / 'frame'),
-                         use_memmap_backend=True)
+    def test_clear_mapped_array_without_reading(self, monkeypatch, tmp_path, name):
+        frame = FrameData(
+            np.arange(12).reshape(3, 4), uncertainty=2, cache_folder=str(tmp_path / 'frame'), use_memmap_backend=True)
         filename = getattr(frame, name).filename
         import astropop.framedata.framedata as module
         delete = module.delete_array_memmap
@@ -293,21 +275,20 @@ class TestOptionalArrays:
 
     @pytest.mark.parametrize('kind', ['ccd', 'qfloat', 'fits'])
     def test_disabled_input_arrays_are_not_read(self, monkeypatch, kind):
+
         def unreadable(*args):
             pytest.fail('Read an array whose storage is disabled')
 
         data = np.ones((2, 3))
         if kind == 'ccd':
-            source = CCDData(data, unit='adu',
-                             uncertainty=StdDevUncertainty(data))
+            source = CCDData(data, unit='adu', uncertainty=StdDevUncertainty(data))
             monkeypatch.setattr(CCDData, 'uncertainty', property(unreadable))
             monkeypatch.setattr(CCDData, 'mask', property(unreadable))
         elif kind == 'qfloat':
             source = QFloat(data, data, u.adu)
             # Reading QFloat's existing array does not allocate it. FrameData
             # must discard that input before shape, unit or array conversion.
-            monkeypatch.setattr(QFloat, 'uncertainty',
-                                property(lambda source: self.UnreadableArray()))
+            monkeypatch.setattr(QFloat, 'uncertainty', property(lambda source: self.UnreadableArray()))
         else:
             from astropy.io import fits
             source = FrameData(data, uncertainty=1).to_hdu()
@@ -321,16 +302,14 @@ class TestOptionalArrays:
     @pytest.mark.parametrize('disable_uncertainty', [False, True])
     @pytest.mark.parametrize('disable_flags', [False, True])
     @pytest.mark.parametrize('memmap', [False, True])
-    def test_storage_switches(self, monkeypatch, tmp_path, disable_uncertainty,
-                              disable_flags, memmap):
+    def test_storage_switches(self, monkeypatch, tmp_path, disable_uncertainty, disable_flags, memmap):
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', disable_uncertainty)
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_FLAGS', disable_flags)
         data = np.ones((4, 5))
         frame = FrameData(data, uncertainty=self.UnreadableArray() if disable_uncertainty else 2,
-                         flags=self.UnreadableArray() if disable_flags else np.zeros(data.shape),
-                         mask=self.UnreadableArray() if disable_flags else np.ones(data.shape),
-                         cache_folder=str(tmp_path) if memmap else None,
-                         use_memmap_backend=memmap)
+                          flags=self.UnreadableArray() if disable_flags else np.zeros(data.shape),
+                          mask=self.UnreadableArray() if disable_flags else np.ones(data.shape),
+                          cache_folder=str(tmp_path) if memmap else None, use_memmap_backend=memmap)
         assert (frame.uncertainty is None) == disable_uncertainty
         assert (frame.flags is None) == disable_flags
         assert (frame.mask is None) == disable_flags
@@ -347,13 +326,10 @@ class TestOptionalArrays:
             assert (cloned.flags is None) == disable_flags
         np.testing.assert_array_equal(frame.get_masked_data()[1:], data[1:])
 
-
     @pytest.mark.parametrize('memmap', [False, True])
-    def test_options_hide_existing_arrays_without_deleting(self, monkeypatch,
-                                                          tmp_path, memmap):
-        frame = FrameData(np.ones((2, 2)), uncertainty=3,
-                         cache_folder=str(tmp_path / 'frame'),
-                         use_memmap_backend=memmap)
+    def test_options_hide_existing_arrays_without_deleting(self, monkeypatch, tmp_path, memmap):
+        frame = FrameData(np.ones((2, 2)), uncertainty=3, cache_folder=str(tmp_path / 'frame'),
+                          use_memmap_backend=memmap)
         frame.mask_pixels((0, 0))
         uncertainty, flags = frame.uncertainty, frame.flags
         with monkeypatch.context() as config:
@@ -389,11 +365,9 @@ class TestOptionalArrays:
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_FLAGS', False)
         assert frame.uncertainty is frame.flags is frame.mask is None
 
-
     @pytest.mark.parametrize('kind', ['fits', 'ccd'])
     def test_optional_io(self, monkeypatch, tmp_path, kind):
-        original = FrameData(np.ones((3, 4)), unit='adu', uncertainty=2,
-                             mask=np.ones((3, 4), dtype=bool))
+        original = FrameData(np.ones((3, 4)), unit='adu', uncertainty=2, mask=np.ones((3, 4), dtype=bool))
         source = original.to_hdu() if kind == 'fits' else original.to_ccddata()
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_FLAGS', True)
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
@@ -403,7 +377,7 @@ class TestOptionalArrays:
         assert ccd.mask is ccd.uncertainty is None
         hdul = result.to_hdu()
         assert len(hdul) == 1
-        filename = tmp_path/'optional.fits'
+        filename = tmp_path / 'optional.fits'
         result.write(filename)
         reread = read_framedata(filename)
         assert reread.flags is reread.uncertainty is None
@@ -418,10 +392,8 @@ class TestOptionalArrays:
         expected = imarith(first, second, operation)
         module = importlib.import_module('astropop.image.imarith')
         monkeypatch.setattr(conf, option, True)
-        monkeypatch.setattr(QFloat, '__init__',
-                            lambda *args, **kwargs: pytest.fail('QFloat conversion called'))
-        monkeypatch.setattr(module, 'propagate_2',
-                            lambda *args: pytest.fail('Uncertainty propagation called'))
+        monkeypatch.setattr(QFloat, '__init__', lambda *args, **kwargs: pytest.fail('QFloat conversion called'))
+        monkeypatch.setattr(module, 'propagate_2', lambda *args: pytest.fail('Uncertainty propagation called'))
         actual = imarith(first, second, operation, inplace=inplace)
         assert (actual is first) == inplace
         assert actual.uncertainty is None
@@ -431,38 +403,35 @@ class TestOptionalArrays:
             np.testing.assert_array_equal(first._unct, 0.3)
             assert (first.uncertainty is None) == (option == 'FRAMEDATA_DISABLE_UNCERTAINTY')
 
-
     @pytest.mark.parametrize('kind', ['quantity', 'frame', 'ccd', 'qfloat'])
     def test_skip_arithmetic_units(self, monkeypatch, kind):
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
         first = FrameData(np.full((2, 3), 2), unit='m', uncertainty=0.2)
         values = np.full((2, 3), 100)
-        second = {'quantity': values*u.cm,
-                  'frame': FrameData(values, unit='cm', uncertainty=1),
-                  'ccd': CCDData(values, unit='cm', uncertainty=StdDevUncertainty(values)),
-                  'qfloat': QFloat(values, np.ones(values.shape), 'cm')}[kind]
+        second = {
+            'quantity': values * u.cm, 'frame': FrameData(values, unit='cm', uncertainty=1),
+            'ccd': CCDData(values, unit='cm',
+                           uncertainty=StdDevUncertainty(values)), 'qfloat': QFloat(values, np.ones(values.shape), 'cm')
+        }[kind]
         result = imarith(first, second, '+')
         np.testing.assert_allclose(result.data, 3)
         assert result.unit == u.m
         assert result.uncertainty is None
         with pytest.raises(u.UnitsError):
-            imarith(first, np.ones((2, 3))*u.s, '+')
+            imarith(first, np.ones((2, 3)) * u.s, '+')
 
     @pytest.mark.parametrize('disable_flags', [False, True])
     @pytest.mark.parametrize('method', ['sum', 'mean', 'median'])
     @pytest.mark.parametrize('option', ['FRAMEDATA_DISABLE_UNCERTAINTY'])
     @pytest.mark.parametrize('disk_cache', [False, True])
-    def test_combine_without_uncertainty(self, monkeypatch, tmp_path, method, option,
-                                         disable_flags, disk_cache):
+    def test_combine_without_uncertainty(self, monkeypatch, tmp_path, method, option, disable_flags, disk_cache):
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_FLAGS', disable_flags)
-        frames = [FrameData(np.full((4, 5), i), unit='adu', uncertainty=0.5)
-                  for i in [1, 2, 6]]
+        frames = [FrameData(np.full((4, 5), i), unit='adu', uncertainty=0.5) for i in [1, 2, 6]]
         frames[0].mask_pixels((0, 0))
         expected = imcombine(frames, method=method)
         monkeypatch.setattr(conf, option, True)
         module = importlib.import_module('astropop.image._combine')
-        monkeypatch.setattr(module, '_masked_std',
-                            lambda *a, **k: pytest.fail('Uncertainty std calculated'))
+        monkeypatch.setattr(module, '_masked_std', lambda *a, **k: pytest.fail('Uncertainty std calculated'))
         comb = ImCombiner(max_memory=200, use_disk_cache=disk_cache, tmp_dir=str(tmp_path))
         comb._load_images(frames)
         assert all(f.uncertainty is None for f in comb._images)
@@ -476,24 +445,20 @@ class TestOptionalArrays:
         assert not list(tmp_path.glob('*'))
         assert all(f._unct is not None for f in frames)
 
-
     @pytest.mark.parametrize('skip', [False, True])
     def test_combine_failure_releases_buffers(self, monkeypatch, tmp_path, skip):
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', skip)
         comb = ImCombiner(use_disk_cache=True, tmp_dir=str(tmp_path))
         with pytest.raises(ValueError, match='shape'):
-            comb.combine([FrameData(np.ones((3, 4))),
-                          FrameData(np.ones((4, 4)))], 'sum')
+            comb.combine([FrameData(np.ones((3, 4))), FrameData(np.ones((4, 4)))], 'sum')
         assert not list(tmp_path.glob('*'))
         assert comb._images == []
         assert comb._buffer is comb._unct_bf is None
         result = comb.combine([FrameData(np.ones((3, 4)))], 'mean')
         np.testing.assert_array_equal(result.data, 1)
 
-
     def test_skip_uncertainty_keeps_rejection(self, monkeypatch):
-        frames = [FrameData(np.full((3, 4), value), uncertainty=1)
-                  for value in [1, 1, 1, 1, 100]]
+        frames = [FrameData(np.full((3, 4), value), uncertainty=1) for value in [1, 1, 1, 1, 100]]
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', True)
         combiner = ImCombiner()
         combiner.set_minmax_clip(0, 5)
@@ -513,18 +478,15 @@ class TestOptionalArrays:
         assert trimmed.flags is trimmed.mask is None
         assert trimmed.shape == (6, 6)
 
-
     @pytest.mark.parametrize('inplace', [False, True])
     @pytest.mark.parametrize('disabled', [False, True])
     def test_trim_preserves_absent_uncertainty(self, monkeypatch, inplace, disabled):
         frame = FrameData(np.arange(30).reshape(5, 6))
         monkeypatch.setattr(conf, 'FRAMEDATA_DISABLE_UNCERTAINTY', disabled)
-        monkeypatch.setattr(FrameData, 'get_uncertainty',
-                            lambda *a, **k: pytest.fail('Allocated missing uncertainty'))
+        monkeypatch.setattr(FrameData, 'get_uncertainty', lambda *a, **k: pytest.fail('Allocated missing uncertainty'))
         result = trim_image(frame, slice(1, 4), slice(2, 5), inplace=inplace)
         assert result.uncertainty is None
         np.testing.assert_array_equal(result.data, np.arange(30).reshape(5, 6)[2:5, 1:4])
-
 
     @pytest.mark.parametrize('inplace', [False, True])
     @pytest.mark.parametrize('operation', ['trim', 'register'])

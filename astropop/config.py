@@ -4,17 +4,13 @@
 from __future__ import annotations
 
 import typing as _t
-
-
 from functools import wraps as _wraps
 
 _P = _t.ParamSpec('_P')
 _R = _t.TypeVar('_R')
 
 
-def _optional(
-    *disable_options: str,
-) -> _t.Callable[[_t.Callable[_P, _R]], _t.Callable[_P, _R | None]]:
+def _optional(*disable_options: str) -> _t.Callable[[_t.Callable[_P, _R]], _t.Callable[_P, _R | None]]:
     """Return None without calling a function when any setting is enabled.
 
     Settings are attribute names on `AstropopConfig`, validated at decoration
@@ -24,23 +20,25 @@ def _optional(
     """
     unknown = [
         name for name in disable_options
-        if not isinstance(name, str) or name.startswith('_')
-        or not hasattr(AstropopConfig, name)
+        if not isinstance(name, str) or name.startswith('_') or not hasattr(AstropopConfig, name)
     ]
     if unknown:
-        raise ValueError(
-            f"Unknown AstropopConfig option(s): {', '.join(map(str, unknown))}"
-        )
+        raise ValueError(f"Unknown AstropopConfig option(s): {', '.join(map(str, unknown))}")
 
     def decorate(func: _t.Callable[_P, _R]) -> _t.Callable[_P, _R | None]:
         """Wrap a callable while preserving its arguments and metadata."""
+
         @_wraps(func)
         def optional(*args: _P.args, **kwargs: _P.kwargs) -> _R | None:
-            """Return None for an enabled disable-setting, otherwise call the function."""
+            """Return None for an enabled disable-setting, otherwise call the
+            function.
+            """
             if any(getattr(AstropopConfig, name) for name in disable_options):
                 return None
             return func(*args, **kwargs)
+
         return optional
+
     return decorate
 
 
