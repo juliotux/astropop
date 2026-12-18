@@ -20,7 +20,7 @@ wrappers:
   physical flux require the appropriate photometric system and zero point.
 * **Transparent local and online catalogs:** Online catalog classes for SIMBAD,
   Gaia DR3 / synthetic photometry, and built-in surveys (such as UCAC4/5,
-  APASS9, GSC2.4.2, 2MASS, WISE/AllWISE, Tycho-2, Hipparcos, SkyMapper, PS1,
+  APASS9/10, GSC2.4.2, 2MASS, WISE/AllWISE, Tycho-2, Hipparcos, SkyMapper, PS1,
   SDSS16, DENIS, and VSX) combine reusable multi-archive backends with the same
   |SourcesCatalog| API as manually constructed offline tables.
 * **Matching and querying:** ``match_objects`` selects the nearest reference
@@ -385,7 +385,7 @@ Reference/API
 
 .. automodapi:: astropop.catalogs
     :no-inheritance-diagram:
-    :skip: SesameNameResolver, CatalogBackend, VizierBackend, TAPBackend, ESAGaiaTAPBackend, GAVOTAPBackend, IRSATAPBackend, ConeSearchBackend, SimbadBackend, MASTPS1Backend, SDSSSkyServerBackend, SurveyCatalog, SimbadCatalog, simbad_query_id, GaiaDR3Catalog, gaiadr3, GaiaSyntPhotCatalog, gaia_syntphot, AllWISECatalog, allwise, APASS9Catalog, apass9, DENISCatalog, denis, GSC242Catalog, gsc242, HipparcosCatalog, hip, PS1Catalog, ps1, SDSS16Catalog, sdss16, SkyMapperCatalog, skymapper, TwoMASSCatalog, twomass, Tycho2Catalog, tycho2, UCAC4Catalog, ucac4, UCAC5Catalog, ucac5, VSXCatalog, vsx, WISECatalog, wise
+    :skip: SesameNameResolver, CatalogBackend, VizierBackend, TAPBackend, ESAGaiaTAPBackend, GAVOTAPBackend, IRSATAPBackend, ConeSearchBackend, SimbadBackend, MASTPS1Backend, SDSSSkyServerBackend, SurveyCatalog, SimbadCatalog, simbad_query_id, GaiaDR3Catalog, gaiadr3, GaiaSyntPhotCatalog, gaia_syntphot, AllWISECatalog, allwise, APASS9Catalog, apass9, APASS10Catalog, apass10, DENISCatalog, denis, GSC242Catalog, gsc242, HipparcosCatalog, hip, PS1Catalog, ps1, SDSS16Catalog, sdss16, SkyMapperCatalog, skymapper, TwoMASSCatalog, twomass, Tycho2Catalog, tycho2, UCAC4Catalog, ucac4, UCAC5Catalog, ucac5, VSXCatalog, vsx, WISECatalog, wise
 
 
 .. currentmodule:: None

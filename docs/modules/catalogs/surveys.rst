@@ -42,6 +42,8 @@ first (with mirror failover) and automatically falls back to its native archive
 backend when VizieR fails or returns no rows:
 
 * ``apass9``, ``tycho2``, ``hip`` -> ESA Gaia Archive TAP (``backend='esa'``)
+* ``apass10`` -> GAVO Data Center TAP (``backend='gavo'``, primary) with GAVO
+  ConeSearch fallback (``backend='gavo_scs'``)
 * ``ucac4``, ``ucac5`` -> GAVO Data Center TAP (``backend='gavo'``)
 * ``twomass``, ``wise``, ``allwise`` -> NASA/IPAC IRSA TAP (``backend='irsa'``)
 * ``gsc242`` -> STScI GSSS GSC 2.4.2 ConeSearch (``backend='stsci'``)
@@ -71,6 +73,10 @@ a remote server:
 - ``allwise``
 
   .. catalog-help:: allwise
+
+- ``apass10``
+
+  .. catalog-help:: apass10
 
 - ``apass9``
 
@@ -158,7 +164,7 @@ Reference/API
 -------------
 
 .. automodapi:: astropop.catalogs.surveys
-    :skip: allwise, apass9, denis, gsc242, hip, ps1, sdss16, skymapper, twomass, tycho2, ucac4, ucac5, vsx, wise
+    :skip: allwise, apass9, apass10, denis, gsc242, hip, ps1, sdss16, skymapper, twomass, tycho2, ucac4, ucac5, vsx, wise
     :no-inheritance-diagram:
 
 .. currentmodule:: None
