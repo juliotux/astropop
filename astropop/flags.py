@@ -5,20 +5,16 @@ from __future__ import annotations
 
 import typing as _t
 from collections.abc import Iterable as _Iterable
-import numpy.typing as _npt
-
-import numpy as np
 from enum import Flag
 
+import numpy as np
+import numpy.typing as _npt
 
 __all__ = ['mask_from_flags']
 
 
-def mask_from_flags(
-    values: _npt.ArrayLike,
-    flags_to_mask: Flag | _Iterable[Flag],
-    allowed_flags_class: type[Flag] | tuple[type[Flag], ...] | None=None,
-) -> _npt.NDArray[np.bool_]:
+def mask_from_flags(values: _npt.ArrayLike, flags_to_mask: Flag | _Iterable[Flag],
+                    allowed_flags_class: type[Flag] | tuple[type[Flag], ...] | None = None) -> _npt.NDArray[np.bool_]:
     """Generate a boolean mask `~numpy.ndarray` from a given set of flags.
 
     Given an array or 2D image containing integer flag bitmasks for each pixel
@@ -57,7 +53,7 @@ def mask_from_flags(
     >>> from astropop.framedata import PixelMaskFlags as F
     >>> values = [0, F.MASKED.value, (F.MASKED | F.SATURATED).value]
 
-    >>> # Select saturation explicitly rather than treating every reason as a mask.
+    >>> # Select pixels flagged as saturated.
     >>> print(mask_from_flags(values, F.SATURATED).tolist())
     [False, False, True]
     """
