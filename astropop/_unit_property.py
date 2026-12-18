@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import typing as _t
 
-
-
 from astropy import units
 
 _C = _t.TypeVar('_C', bound=type)
@@ -19,17 +17,17 @@ class _UnitContainer(_t.Protocol):
 
 def unit_property(cls: _C) -> _C:
     """Add a ``unit`` property to a class."""
+
     def _unit_getter(obj: _UnitContainer) -> units.UnitBase:
-        """Return the stored unit, treating missing storage as dimensionless."""
+        """Return the stored unit, treating missing storage as dimensionless.
+        """
         if obj._unit is None:
             return units.dimensionless_unscaled
         return obj._unit
 
-    def _unit_setter(
-        obj: _UnitContainer,
-        value: str | units.UnitBase | units.Quantity | None,
-    ) -> None:
-        """Normalize the unit, storing dimensionless values internally as None."""
+    def _unit_setter(obj: _UnitContainer, value: str | units.UnitBase | units.Quantity | None) -> None:
+        """Normalize the unit, storing dimensionless values internally as None.
+        """
         if value is None:
             obj._unit = None
             return
@@ -37,6 +35,5 @@ def unit_property(cls: _C) -> _C:
         obj._unit = None if unit == units.dimensionless_unscaled else unit
 
     cls._unit = None
-    cls.unit = property(_unit_getter, _unit_setter,
-                        doc="Physical unit of the data.")
+    cls.unit = property(_unit_getter, _unit_setter, doc='Physical unit of the data.')
     return cls

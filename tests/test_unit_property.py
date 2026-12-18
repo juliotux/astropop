@@ -1,22 +1,21 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-# flake8: noqa: F403, F405
 
 import pytest
-from astropop.math.physical import units
+
 from astropop._unit_property import unit_property
-from astropop.testing import *
+from astropop.math.physical import units
+from astropop.testing import (assert_equal, assert_is_none)
 
 
 @unit_property
 class DummyClass():
+
     def __init__(self, unit):
         self.unit = unit
 
 
-@pytest.mark.parametrize('unit,expect', [('meter', units.m),
-                                         (units.adu, units.adu),
-                                         (None, units.dimensionless_unscaled),
-                                         ('', units.dimensionless_unscaled)])
+@pytest.mark.parametrize('unit,expect', [('meter', units.m), (units.adu, units.adu),
+                                         (None, units.dimensionless_unscaled), ('', units.dimensionless_unscaled)])
 def test_qfloat_unit_property(unit, expect):
     # Getter test
     c = DummyClass(unit)
