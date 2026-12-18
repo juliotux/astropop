@@ -1,6 +1,8 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 # flake8: noqa: F403, F405
 
+import warnings
+
 import pytest
 import numpy as np
 from astropop.image.register import AsterismRegister, \
@@ -8,6 +10,7 @@ from astropop.image.register import AsterismRegister, \
                                     register_framedata_list, \
                                     compute_shift_list
 from astropop.framedata import FrameData, PixelMaskFlags
+from astropop.photometry import segfind
 from astropop.testing import *
 
 from .test_detection import gen_position_flux, gen_image
@@ -38,7 +41,9 @@ def gen_positions_transformed(x, y, flux, dx, dy, limits,
 
 class Test_AsterismRegister:
     @pytest.mark.parametrize('shift', [(25, 32), (-12, 5), (23.42, 12.43)])
-    def test_compute_transform_translation(self, shift):
+    @pytest.mark.parametrize('detection_function', ['segfind', segfind],
+                             ids=['named', 'callable'])
+    def test_compute_transform_translation(self, shift, detection_function):
         size = (1024, 1024)
         sky = 800
         n = 100
@@ -56,7 +61,7 @@ class Test_AsterismRegister:
         im2 = gen_image(size, x2, y2, flux2,
                         sky, rdnoise, sigma=2)
 
-        ar = AsterismRegister()
+        ar = AsterismRegister(detection_function=detection_function)
         tform = ar._compute_transform(im1, im2)
 
         assert_almost_equal(tform.translation, shift, decimal=1)
@@ -505,3 +510,140 @@ class Test_Register_FrameData_List:
         assert_equal(reg_list[0].shape, (37, 75))
         assert_equal(reg_list[1].shape, (37, 75))
         assert_equal(reg_list[0].meta['astropop trimmed_section'], '5:80,3:40')
+
+    @pytest.mark.parametrize('ref_image', [0, 2, -1])
+    def test_compute_shift_list_progressive_asterism(self, ref_image):
+        frame_list = self.gen_frame_list((1024, 1024))
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            shift_list = compute_shift_list(
+                frame_list,
+                algorithm='asterism-matching',
+                ref_image=ref_image,
+                progressive=True,
+                max_control_points=30,
+                detection_threshold=5,
+            )
+        ref_idx = ref_image if ref_image >= 0 else len(frame_list) + ref_image
+        ref_shift = np.array(self._shifts[ref_idx])
+        assert_equal(len(shift_list), len(frame_list))
+        assert_equal(shift_list[ref_idx], [0, 0])
+        assert_almost_equal(shift_list, self._shifts - ref_shift, decimal=0)
+
+    @pytest.mark.parametrize('ref_image', [0, 2])
+    def test_compute_shift_list_progressive_crosscorr_warns(self, ref_image):
+        frame_list = self.gen_frame_list((512, 512))
+        with pytest.warns(UserWarning, match='propagated errors'):
+            shift_list = compute_shift_list(
+                frame_list,
+                algorithm='cross-correlation',
+                ref_image=ref_image,
+                progressive=True,
+                upsample_factor=10,
+                space='real',
+            )
+        ref_shift = np.array(self._shifts[ref_image])
+        assert_equal(len(shift_list), len(frame_list))
+        assert_equal(shift_list[ref_image], [0, 0])
+        assert_almost_equal(shift_list, self._shifts - ref_shift, decimal=0)
+
+    def test_compute_shift_list_progressive_large_drift(self):
+        # Total drift exceeds the image width so frame 0 and the last frame
+        # have zero overlap, while consecutive frames overlap substantially.
+        size = (256, 256)
+        sky = 800
+        rdnoise = 5
+        expected_shifts = [(i * 60.0, i * 25.0) for i in range(6)]
+        # Generate stars over a wide canvas covering the entire drifted path.
+        x, y, f = gen_position_flux(np.array([900, 600]), 250, 1e4, 4e6)
+        x -= 400
+        y -= 200
+
+        frames = []
+        for sx, sy in expected_shifts:
+            x1, y1, flux1 = gen_positions_transformed(x, y, f, sx, sy, size)
+            im = gen_image(size, x1, y1, flux1, sky, rdnoise, sigma=2)
+            frames.append(FrameData(im))
+
+        # Direct registration fails because later frames do not overlap ref_image=0.
+        direct = compute_shift_list(
+            frames,
+            algorithm='asterism-matching',
+            skip_failure=True,
+            max_control_points=40,
+            detection_threshold=5,
+        )
+        assert_true(np.isnan(direct[-1]).all())
+
+        # Progressive registration recovers the full cumulative shift.
+        progressive = compute_shift_list(
+            frames,
+            algorithm='asterism-matching',
+            progressive=True,
+            max_control_points=40,
+            detection_threshold=5,
+        )
+        assert_equal(progressive[0], [0, 0])
+        assert_almost_equal(progressive, expected_shifts, decimal=0)
+
+    @pytest.mark.parametrize('ref_image', [0, 4])
+    def test_compute_shift_list_progressive_skip_failure(self, ref_image):
+        frame_list = self.gen_frame_list((512, 1024))
+        frame_list[2].data = np.ones((1024, 512))
+
+        with pytest.raises(ValueError):
+            compute_shift_list(
+                frame_list,
+                algorithm='asterism-matching',
+                ref_image=ref_image,
+                progressive=True,
+                skip_failure=False,
+            )
+
+        shift_list = compute_shift_list(
+            frame_list,
+            algorithm='asterism-matching',
+            ref_image=ref_image,
+            progressive=True,
+            skip_failure=True,
+            max_control_points=30,
+            detection_threshold=5,
+        )
+        ref_shift = np.array(self._shifts[ref_image])
+        expected = np.array(self._shifts) - ref_shift
+        expected[2][:] = np.nan
+        assert_almost_equal(shift_list, expected, decimal=0)
+
+    def test_compute_shift_list_progressive_window(self):
+        rng = np.random.default_rng(123)
+        base = np.zeros((100, 120))
+        base[35:55, 45:65] = rng.uniform(1, 10, (20, 20))
+        im1 = np.roll(base, (3, -4), axis=(0, 1))
+        im2 = np.roll(base, (6, -8), axis=(0, 1))
+        decoy = rng.uniform(100, 1000, (20, 20))
+        for im in (base, im1, im2):
+            im[:20, :20] = decoy
+        frames = [FrameData(base), FrameData(im1), FrameData(im2)]
+        window = (slice(25, 75), slice(30, 90))
+
+        with pytest.warns(UserWarning, match='propagated errors'):
+            shifts = compute_shift_list(
+                frames,
+                algorithm='cross-correlation',
+                window=window,
+                progressive=True,
+            )
+        assert_almost_equal(shifts, [[0, 0], [-4, 3], [-8, 6]], decimal=5)
+
+    def test_compute_shift_list_empty_single_and_invalid_ref(self):
+        assert_equal(compute_shift_list([]), [])
+        assert_equal(compute_shift_list([], progressive=True), [])
+
+        frame = FrameData(np.zeros((16, 16)))
+        with pytest.warns(UserWarning, match='propagated errors'):
+            assert_equal(compute_shift_list([frame], progressive=True), [[0, 0]])
+
+        with pytest.raises(IndexError, match='ref_image'):
+            compute_shift_list([frame], ref_image=2)
+        with pytest.raises(IndexError, match='ref_image'):
+            compute_shift_list([frame], ref_image=-2, progressive=True)
