@@ -42,15 +42,15 @@ class MoffatEquations:
     @staticmethod
     def normalize(width: _npt.ArrayLike, power: _npt.ArrayLike) -> _NumberArray:
         """Normalization factor for 2D distribution."""
-        width = np.asarray(width, dtype=float)
-        power = np.asarray(power, dtype=float)
+        width = np.asarray(width)
+        power = np.asarray(power)
         return (power - 1) / (np.pi * width**2)
 
     @staticmethod
     def fwhm(width: _npt.ArrayLike, power: _npt.ArrayLike) -> _NumberArray:
         """Get FWHM based on Moffat width."""
-        width = np.asarray(width, dtype=float)
-        power = np.asarray(power, dtype=float)
+        width = np.asarray(width)
+        power = np.asarray(power)
         return 2 * width * np.sqrt(2**(1 / power) - 1)
 
     @staticmethod
@@ -77,11 +77,11 @@ class MoffatEquations:
         values
             Values of the model at r.
         """
-        r = np.asarray(r, dtype=float)
-        width = np.asarray(width, dtype=float)
-        power = np.asarray(power, dtype=float)
-        flux = np.asarray(flux, dtype=float)
-        sky = np.asarray(sky, dtype=float)
+        r = np.asarray(r)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        flux = np.asarray(flux)
+        sky = np.asarray(sky)
         # Historical radial amplitude: 2*pi times the normalized 2D peak.
         a = flux * TWO_PI * MoffatEquations.normalize(width, power)
         return sky + a * (1 + (r / width)**2)**(-power)
@@ -112,12 +112,12 @@ class MoffatEquations:
         values
             Values of the model at x.
         """
-        x = np.asarray(x, dtype=float)
-        x0 = np.asarray(x0, dtype=float)
-        width = np.asarray(width, dtype=float)
-        power = np.asarray(power, dtype=float)
-        flux = np.asarray(flux, dtype=float)
-        sky = np.asarray(sky, dtype=float)
+        x = np.asarray(x)
+        x0 = np.asarray(x0)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        flux = np.asarray(flux)
+        sky = np.asarray(sky)
         a = flux * TWO_PI * MoffatEquations.normalize(width, power)
         return sky + a * (1 + ((x - x0) / width)**2)**(-power)
 
@@ -146,14 +146,14 @@ class MoffatEquations:
         values
             Values of the model at (x, y).
         """
-        x = np.asarray(x, dtype=float)
-        y = np.asarray(y, dtype=float)
-        x0 = np.asarray(x0, dtype=float)
-        y0 = np.asarray(y0, dtype=float)
-        width = np.asarray(width, dtype=float)
-        power = np.asarray(power, dtype=float)
-        flux = np.asarray(flux, dtype=float)
-        sky = np.asarray(sky, dtype=float)
+        x = np.asarray(x)
+        y = np.asarray(y)
+        x0 = np.asarray(x0)
+        y0 = np.asarray(y0)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        flux = np.asarray(flux)
+        sky = np.asarray(sky)
         a = flux * MoffatEquations.normalize(width, power)
         r_sq = (x - x0)**2 + (y - y0)**2
         return sky + a * (1 + r_sq / (width**2))**(-power)
@@ -392,20 +392,20 @@ class GaussianEquations:
     @staticmethod
     def normalize_2d(sigmax: _npt.ArrayLike, sigmay: _npt.ArrayLike) -> _NumberArray:
         """Normalization factor for 2D distribution."""
-        sigmax = np.asarray(sigmax, dtype=float)
-        sigmay = np.asarray(sigmay, dtype=float)
+        sigmax = np.asarray(sigmax)
+        sigmay = np.asarray(sigmay)
         return 1 / (TWO_PI * sigmax * sigmay)
 
     @staticmethod
     def normalize_1d(sigma: _npt.ArrayLike) -> _NumberArray:
         """Normalization factor for 1D distribution."""
-        sigma = np.asarray(sigma, dtype=float)
+        sigma = np.asarray(sigma)
         return 1 / (SQRT_TWO_PI * sigma)
 
     @staticmethod
     def fwhm(sigma: _npt.ArrayLike) -> _NumberArray:
         """Get FWHM based on Gaussian width."""
-        sigma = np.asarray(sigma, dtype=float)
+        sigma = np.asarray(sigma)
         return sigma / gaussian_fwhm_to_sigma
 
     @staticmethod
@@ -430,10 +430,10 @@ class GaussianEquations:
         values
             Values of the model at r.
         """
-        r = np.asarray(r, dtype=float)
-        flux = np.asarray(flux, dtype=float)
-        sigma = np.asarray(sigma, dtype=float)
-        sky = np.asarray(sky, dtype=float)
+        r = np.asarray(r)
+        flux = np.asarray(flux)
+        sigma = np.asarray(sigma)
+        sky = np.asarray(sky)
         return GaussianEquations.model_1d(r, 0, flux, sigma, sky)
 
     @staticmethod
@@ -459,11 +459,11 @@ class GaussianEquations:
         values
             Values of the model at x.
         """
-        x = np.asarray(x, dtype=float)
-        x0 = np.asarray(x0, dtype=float)
-        flux = np.asarray(flux, dtype=float)
-        sigma = np.asarray(sigma, dtype=float)
-        sky = np.asarray(sky, dtype=float)
+        x = np.asarray(x)
+        x0 = np.asarray(x0)
+        flux = np.asarray(flux)
+        sigma = np.asarray(sigma)
+        sky = np.asarray(sky)
         a = flux * GaussianEquations.normalize_1d(sigma)
         return sky + a * np.exp(-0.5 * ((x - x0)**2) / (sigma**2))
 
@@ -493,15 +493,15 @@ class GaussianEquations:
         values
             Values of the model at (x, y).
         """
-        x = np.asarray(x, dtype=float)
-        y = np.asarray(y, dtype=float)
-        x0 = np.asarray(x0, dtype=float)
-        y0 = np.asarray(y0, dtype=float)
-        flux = np.asarray(flux, dtype=float)
-        sigma_x = np.asarray(sigma_x, dtype=float)
-        sigma_y = np.asarray(sigma_y, dtype=float)
-        theta = np.asarray(theta, dtype=float)
-        sky = np.asarray(sky, dtype=float)
+        x = np.asarray(x)
+        y = np.asarray(y)
+        x0 = np.asarray(x0)
+        y0 = np.asarray(y0)
+        flux = np.asarray(flux)
+        sigma_x = np.asarray(sigma_x)
+        sigma_y = np.asarray(sigma_y)
+        theta = np.asarray(theta)
+        sky = np.asarray(sky)
         theta = np.radians(theta)
         xstd2 = sigma_x**2
         ystd2 = sigma_y**2

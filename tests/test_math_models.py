@@ -1,6 +1,7 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 
 import numpy as np
+import pytest
 from scipy.integrate import dblquad, quad
 
 from astropop.math.models import (
@@ -219,3 +220,30 @@ class TestModelRegressions:
                     minus[i] -= step
                     expected = (model.evaluate(*coordinates, *plus) - model.evaluate(*coordinates, *minus)) / (2 * step)
                     np.testing.assert_allclose(derivative, expected, rtol=2e-6, atol=2e-8)
+
+    @pytest.mark.parametrize(
+        'model_class', [PSFMoffat1D, PSFMoffat2D, PSFMoffatRadial, PSFGaussian1D, PSFGaussian2D, PSFGaussianRadial])
+    def test_analytical_derivatives_integrate_with_astropy_fitting(self, model_class):
+        from astropy.modeling.fitting import TRFLSQFitter
+
+        truth = model_class(flux=20, sky=2)
+        if 'theta' in truth.param_names:
+            truth.theta, truth.sigma_x, truth.sigma_y = 25, 1.3, 2.1
+        if truth.n_inputs == 2:
+            y, x = np.mgrid[-4:5:0.5, -4:5:0.5]
+            coordinates = (x, y)
+        else:
+            coordinates = (np.linspace(-4, 4, 40), )
+        expected = truth(*coordinates)
+        initial = truth.copy()
+        initial.flux = 18
+        initial.sky = 2.1
+        fitted = TRFLSQFitter()(initial, *coordinates, expected)
+        np.testing.assert_allclose(fitted(*coordinates), expected, rtol=1e-6, atol=1e-7)
+
+    def test_equation_helpers_retain_extended_precision_coordinates(self):
+        coordinates = np.array([-1., 0., 1.], dtype=np.longdouble)
+        gaussian = GaussianEquations.model_1d(coordinates, 0, 10, 1.2, 2)
+        moffat = MoffatEquations.model_1d(coordinates, 0, 1.2, 2.5, 10, 2)
+        assert_equal(gaussian.dtype, np.dtype(np.longdouble))
+        assert_equal(moffat.dtype, np.dtype(np.longdouble))
