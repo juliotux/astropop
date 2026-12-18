@@ -151,7 +151,11 @@ class broadcast:
                 raise ValueError('All array arguments must have the same '
                                  'length.')
             self.length = int(seq_lengths[0])
-        self.args = [a if lengths[i] >= 0 else _scalar_iterator(a, self.length) for i, a in enumerate(args)]
+        # Length classification separates sequences from repeated scalars.
+        self.args: list[_t.Iterable[object]] = [
+            _t.cast(_t.Iterable[object], a) if lengths[i] >= 0 else _scalar_iterator(a, self.length)
+            for i, a in enumerate(args)
+        ]
 
     def __iter__(self) -> _t.Iterator[tuple[object, ...]]:
         """Return the iterator."""
@@ -165,7 +169,8 @@ class broadcast:
             return -1
         if getattr(value, 'ndim', None) == 0:
             return -1
-        return int(len(value))
+        # The remaining inputs use the existing sized-sequence contract.
+        return int(len(_t.cast(_t.Sized, value)))
 
     @property
     def iters(self) -> list[_t.Iterable[object]]:
