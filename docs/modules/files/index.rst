@@ -116,10 +116,12 @@ Directory discovery with ``compression=True`` includes ``.gz``, ``.bz2``,
 filename conventions.
 
 Other HDU selectors, including named extensions and tile-compressed image
-extensions, use Astropy's FITS reader. Reading later headers can still require
-decompressing preceding data in an externally compressed file. The optimization
-applies to construction and ``update()``; ``headers()``, ``data()`` and
-``hdus()`` retain their on-demand FITS iteration behavior.
+extensions, use Astropy's FITS reader. Selecting an extension in an xz file
+requires Astropy 7.1 or newer; primary-header scans also support xz on 7.0.
+Reading later headers can still require decompressing preceding data in an
+externally compressed file. The optimization applies to construction and
+``update()``; ``headers()``, ``data()`` and ``hdus()`` retain their on-demand
+FITS iteration behavior.
 
 The direct reader uses :meth:`astropy.io.fits.Header.fromfile` with binary
 streams. See Astropy's :func:`astropy.utils.data.get_readable_fileobj` for

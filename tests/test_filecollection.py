@@ -5,7 +5,9 @@ import warnings
 
 import numpy as np
 import pytest
+from astropy import __version__ as astropy_version
 from astropy.io import fits
+from packaging.version import Version
 
 from astropop.file_collection import FitsFileGroup, list_fits_files
 from astropop.framedata import FrameData
@@ -1022,7 +1024,14 @@ class Test_FitsFileGroup_StreamedHeaders:
         assert all(stream.closed for stream in streams)
         assert_equal(FitsFileGroup(cache_table=cache)['object'], ['streamed'] * 3)
 
-    @pytest.mark.parametrize('compression', ['plain', 'gz', 'bz2', 'xz', 'zip'])
+    # Only the delegated fits.open path needs 7.1 for xz (Astropy #17968).
+    # Primary-header xz streaming above also runs against Astropy 7.0.
+    @pytest.mark.parametrize('compression', [
+        'plain', 'gz', 'bz2',
+        pytest.param('xz', marks=pytest.mark.skipif(Version(astropy_version).release < (7, 1),
+                                                    reason='xz HDU selection requires Astropy >= 7.1')),
+        'zip'
+    ])
     @pytest.mark.parametrize('ext', [1, 'SCI', ('SCI', 2), -1])
     def test_other_extensions_keep_astropy_selection(self, tmp_path, compression, ext):
         import io
