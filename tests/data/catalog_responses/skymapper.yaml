@@ -7,7 +7,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar,uPSF,e_uPSF,vPSF,e_vPSF,gPSF,e_gPSF,rPSf,e_rPSF,iPSF,e_iPSF,zPSF,e_zPSF,rPSF
+      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar
 
       -out.add=_r
 
@@ -199,7 +199,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar,uPSF,e_uPSF,vPSF,e_vPSF,gPSF,e_gPSF,rPSf,e_rPSF,iPSF,e_iPSF,zPSF,e_zPSF,rPSF
+      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar,uPSF,vPSF,gPSF,rPSF,iPSF,zPSF,e_uPSF,e_vPSF,e_gPSF,e_rPSF,e_iPSF,e_zPSF
 
       -out.add=_r
 
@@ -361,7 +361,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar,uPSF,e_uPSF,vPSF,e_vPSF,gPSF,e_gPSF,rPSf,e_rPSF,iPSF,e_iPSF,zPSF,e_zPSF,rPSF
+      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar,uPSF,vPSF,gPSF,rPSF,iPSF,zPSF,e_uPSF,e_vPSF,e_gPSF,e_rPSF,e_iPSF,e_zPSF
 
       -out.add=_r
 
@@ -679,7 +679,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar,uPSF,e_uPSF,vPSF,e_vPSF,gPSF,e_gPSF,rPSf,e_rPSF,iPSF,e_iPSF,zPSF,e_zPSF,rPSF
+      -out=SMSS,RAICRS,DEICRS,EpMean,ObjectId,flags,ClassStar,uPSF,vPSF,gPSF,rPSF,iPSF,zPSF,e_uPSF,e_vPSF,e_gPSF,e_rPSF,e_iPSF,e_zPSF
 
       -out.add=_r
 

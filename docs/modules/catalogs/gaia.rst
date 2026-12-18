@@ -1,6 +1,6 @@
 .. include:: ../../references.txt
 
-.. |GaiaDR3SourcesCatalog| replace:: `~astropop.catalogs.gaia.GaiaDR3SourcesCatalog`
+.. |GaiaDR3Catalog| replace:: `~astropop.catalogs.gaia.GaiaDR3Catalog`
 .. |gaiadr3| replace:: `~astropop.catalogs.gaia.gaiadr3`
 
 Gaia Catalog
@@ -11,18 +11,26 @@ additional astrophysical measurements and classifications [1]_. This adapter que
 Gaia Data Release 3 (DR3) via CDS VizieR (table ``I/355/gaiadr3``) [3]_,
 normalizing a selected set of its columns into a |SourcesCatalog| while
 retaining the query table and exposing Gaia-specific accessors. It is kept
-separate from :mod:`astropop.catalogs.vizier` so release-specific Gaia fields
+separate from :mod:`astropop.catalogs.surveys` so release-specific Gaia fields
 (parallaxes, radial velocities and variability/binary indicators)
 remain first-class methods, and it does not expose every supplementary Gaia
-Archive table. The release content, selection and
+Archive table. The module also provides
+:class:`~astropop.catalogs.gaia.GaiaSyntPhotCatalog` (alias ``gaia_syntphot``)
+for Gaia DR3 synthetic photometry. The release content, selection and
 limitations are described by `Gaia Collaboration et al. (2023), A&A 674, A1
 <https://arxiv.org/abs/2208.00211>`_ [2]_.
 
-|GaiaDR3SourcesCatalog| uses ``astroquery.vizier.Vizier`` to query
-``I/355/gaiadr3`` when constructed. Supply a center, radius and optional bands;
-the |gaiadr3| callable is an alias for the same class. Pass
-``find_mirror=True`` (requires ``astroquery>=0.4.12``) to select the fastest
-responding VizieR and SIMBAD mirrors automatically; it defaults to ``False``.
+|GaiaDR3Catalog| queries VizieR table ``I/355/gaiadr3`` by default and
+automatically falls back to the official ESA Gaia Archive TAP service
+(``gaiadr3.gaia_source``) when ``backend='auto'`` (default) and VizieR fails
+or returns no tables. Pass ``backend='vizier'`` to restrict queries to VizieR,
+or ``backend='esa'`` (or ``'alternative'``) to query the ESA Gaia Archive directly. Pass
+``extra_columns`` to add extra DR3 columns to ``query_table``, and call
+``available_columns()`` on |GaiaDR3Catalog| (or an instance) to list
+remote column names. Supply a center, radius and optional bands; the
+|gaiadr3| callable is an alias for the same class. Pass ``find_mirror=True`` (requires ``astroquery>=0.4.12``) to
+select the fastest responding VizieR and SIMBAD mirrors automatically; it
+defaults to ``False``.
 Name centers such as Sirius can involve name resolution as well as the catalog
 request. These live-query recipes are not executed by documentation builds;
 the returned rows depend on the service:
@@ -38,9 +46,9 @@ the returned rows depend on the service:
 
 .. code-block:: pycon
 
-    >>> from astropop.catalogs.gaia import GaiaDR3SourcesCatalog  # doctest: +SKIP
+    >>> from astropop.catalogs.gaia import GaiaDR3Catalog  # doctest: +SKIP
 
-    >>> gaia_sources = GaiaDR3SourcesCatalog('Sirius', radius='20 arcsec')  # doctest: +SKIP
+    >>> gaia_sources = GaiaDR3Catalog('Sirius', radius='20 arcsec')  # doctest: +SKIP
 
     >>> print('Sources:', len(gaia_sources))  # doctest: +SKIP
     >>> print(gaia_sources.table()[:5])  # doctest: +SKIP
@@ -81,12 +89,12 @@ in a sixty-arcsecond region around Sirius:
 Additional Catalog Properties
 -----------------------------
 
-Call ``parallax()`` and ``radial_velocity()`` on |GaiaDR3SourcesCatalog| to
+Call ``parallax()`` and ``radial_velocity()`` on |GaiaDR3Catalog| to
 retrieve |QFloat| arrays with uncertainties, in milliarcseconds and km/s,
 respectively. The arrays follow source order; unavailable measurements are
 ``NaN``. ``parallax()`` returns the measured parallax, not a distance estimate.
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.parallax
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.parallax
     :noindex:
 
 .. code-block:: pycon
@@ -96,7 +104,7 @@ respectively. The arrays follow source order; unavailable measurements are
     >>> print('Parallax:', parallax.nominal, parallax.unit)  # doctest: +SKIP
     >>> print('Parallax errors:', parallax.uncertainty)  # doctest: +SKIP
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.radial_velocity
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.radial_velocity
     :noindex:
 
 .. code-block:: pycon
@@ -109,14 +117,14 @@ respectively. The arrays follow source order; unavailable measurements are
 Additional DR3 identifiers and classification flags are exposed by dedicated
 methods:
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.source_id
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.source_id
     :noindex:
 
 The indicator methods below expose release-specific flags. They are not a
 uniform set of independent quality tests; interpret them with the original query
 fields and the DR3 documentation:
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.phot_variable_flag
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.phot_variable_flag
     :noindex:
 
 .. code-block:: pycon
@@ -124,24 +132,24 @@ fields and the DR3 documentation:
     >>> print('Variability indicator:', gaia_sources.phot_variable_flag())  # doctest: +SKIP
     >>> print('Original values:', gaia_sources.query_table['VarFlag'])  # doctest: +SKIP
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.non_single_star
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.non_single_star
     :noindex:
 
 .. code-block:: pycon
 
     >>> print('Non-single-star field:', gaia_sources.non_single_star())  # doctest: +SKIP
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.in_galaxy_candidates
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.in_galaxy_candidates
     :noindex:
 
 .. code-block:: pycon
 
     >>> print('Galaxy-candidate field:', gaia_sources.in_galaxy_candidates())  # doctest: +SKIP
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.in_qso_candidates
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.in_qso_candidates
     :noindex:
 
-.. automethod:: astropop.catalogs.gaia.GaiaDR3SourcesCatalog.duplicated_source
+.. automethod:: astropop.catalogs.gaia.GaiaDR3Catalog.duplicated_source
     :noindex:
 
 ``phot_variable_flag()`` returns True whenever the stored ``VarFlag`` string is
@@ -155,7 +163,7 @@ Reference/API
 -------------
 
 .. automodapi:: astropop.catalogs.gaia
-    :skip: gaiadr3
+    :skip: gaiadr3, gaia_syntphot
     :no-inheritance-diagram:
     :inherited-members:
 
@@ -163,8 +171,13 @@ Reference/API
 
 .. py:data:: astropop.catalogs.gaia.gaiadr3
 
-    Alias of :class:`~astropop.catalogs.gaia.GaiaDR3SourcesCatalog`; accepts the same
+    Alias of :class:`~astropop.catalogs.gaia.GaiaDR3Catalog`; accepts the same
     constructor arguments and returns the same catalog type.
+
+.. py:data:: astropop.catalogs.gaia.gaia_syntphot
+
+    Alias of :class:`~astropop.catalogs.gaia.GaiaSyntPhotCatalog`; accepts the
+    same constructor arguments and returns the same catalog type.
 
 
 References

@@ -2,7 +2,7 @@
 
 .. |simbad| replace:: `~astropop.catalogs.simbad.simbad`
 .. |simbad_query_id| replace:: `~astropop.catalogs.simbad.simbad_query_id`
-.. |SimbadSourcesCatalog| replace:: `~astropop.catalogs.simbad.SimbadSourcesCatalog`
+.. |SimbadCatalog| replace:: `~astropop.catalogs.simbad.SimbadCatalog`
 
 Simbad Database
 ===============
@@ -22,7 +22,7 @@ and :doc:`index` for the common local data/accessor contracts.
 |SourcesCatalog| from Simbad
 -----------------------------
 
-Construct |SimbadSourcesCatalog| with a field ``center``, search ``radius``
+Construct |SimbadCatalog| with a field ``center``, search ``radius``
 and optional photometric ``band`` selection. Construction performs the query
 and stores its result; subsequent accessor calls operate on that catalog.
 The center can be a SkyCoord, a coordinate pair or a name resolved by the
@@ -41,7 +41,7 @@ search region explicit. The ``simbad`` callable is an alias for the same class:
 
 .. code-block:: pycon
 
-    >>> simbad_sources = simbad.SimbadSourcesCatalog(center='Sirius',
+    >>> simbad_sources = simbad.SimbadCatalog(center='Sirius',
     ...                                              radius='1 arcmin',
     ...                                              band=['B', 'V'])  # doctest: +SKIP
 
@@ -60,6 +60,11 @@ imply that every source has a finite measurement in each band:
     >>> print('Available bands:', simbad_sources.available_filters)  # doctest: +SKIP
     >>> print('Queried bands:', simbad_sources.filters)  # doctest: +SKIP
     >>> print('V magnitudes:', simbad_sources.magnitude('V').nominal)  # doctest: +SKIP
+
+Pass ``extra_columns`` (a VOTable field name or sequence of names) to add
+extra SIMBAD fields to ``query_table``, and call
+``SimbadCatalog.available_columns()`` (or ``simbad_sources.available_columns()``)
+to list available SIMBAD VOTable field options.
 
 Use ``coordinates_bibcode()`` to obtain coordinate-reference bibcodes and
 ``magnitudes_bibcode(band)`` for the selected band's photometric references.
@@ -84,7 +89,7 @@ SIMBAD mirror for name resolution and region queries. Default is ``False``:
 
 .. code-block:: pycon
 
-    >>> simbad_sources = simbad.SimbadSourcesCatalog(
+    >>> simbad_sources = simbad.SimbadCatalog(
     ...     center='Sirius', radius='1 arcmin', find_mirror=True)  # doctest: +SKIP
 
 Identifying Sources in Simbad
@@ -93,7 +98,7 @@ Identifying Sources in Simbad
 The module-level |simbad_query_id| function searches near supplied decimal-degree
 RA/Dec positions and returns a preferred identifier. It accepts a scalar position
 or arrays of positions. This is a remote identifier lookup, rather than a method
-that searches an already loaded SimbadSourcesCatalog:
+that searches an already loaded SimbadCatalog:
 
 .. code-block:: pycon
 
@@ -125,10 +130,10 @@ TYC, returning the first available match in that order:
 
 .. warning::
 
-    Array input is handled with ``numpy.vectorize``. Each position triggers a
-    region query, followed by an identifier query when a source is found; this
-    is not a single batched service request. For a large source list, query the
-    field once and use local matching instead.
+    For sequence inputs, each position triggers a separate region query
+    followed by an identifier lookup when needed; this is not a single
+    batched service request. For a large source list, query the field once and
+    use local matching instead.
 
 
 
@@ -145,7 +150,7 @@ Reference/API
 
 .. py:data:: astropop.catalogs.simbad.simbad
 
-    Alias of :class:`~astropop.catalogs.simbad.SimbadSourcesCatalog`; accepts the same
+    Alias of :class:`~astropop.catalogs.simbad.SimbadCatalog`; accepts the same
     constructor arguments and returns the same catalog type.
 
 

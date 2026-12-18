@@ -20,13 +20,13 @@ before depending on a remote service.
     * - Gaia DR3 astrometry and available bands
       - :doc:`gaia`
       - Proper-motion epoch, row completeness and quality columns.
-    * - A configured survey or custom VizieR table
-      - :doc:`vizier`
-      - Packaged table identifier, exact filter spelling and units.
+    * - Built-in surveys or custom multi-backend catalogs
+      - :doc:`surveys`
+      - Available backends, exact filter spelling and units.
 
-Print :func:`~astropop.catalogs.vizier.list_vizier_catalogs` to inspect the catalog
-names/descriptions shipped with your installed version. This reads packaged
-configuration, not a live catalog. Each returned catalog exposes ``filters``;
+Print :func:`~astropop.catalogs.list_catalogs` to inspect the catalog
+classes, backends, and descriptions shipped with your installed version. This
+reads local class metadata, not a live catalog. Each returned catalog exposes ``filters``;
 use those names exactly. Missing errors or photometry do not establish a
 high-quality measurement. Inspect finite magnitudes/errors and appropriate
 survey quality columns before calibration.
@@ -39,9 +39,11 @@ static. Record the query region, release, filters, magnitude limits, epoch and
 retrieval date. Reuse a reviewed ECSV/FITS snapshot for repeated local matching;
 see the local tutorial. Preserve auxiliary columns separately when needed.
 
-A service timeout differs from an empty scientific result. Catch the actual
-exception from a failed request and retain its diagnostic details; do not
-substitute an empty successful catalog. Empty-result behavior and exception
+A service timeout differs from an empty scientific result. When a query
+succeeds with zero matching sources (for example outside a survey footprint),
+online adapters raise :class:`~astropop.catalogs.EmptyCatalogError` (a
+``RuntimeError`` subclass); catch the actual exception from a failed request
+and retain its diagnostic details instead of substituting an empty catalog. Empty-result behavior and exception
 types can differ between services and dependency versions. Inspect the response
 length and the service guide before indexing row zero. Verify table/column names
 against the installed packaged configuration and service schema before changing
@@ -137,3 +139,11 @@ Input and result diagnostics
         inspect query region, table/column names and saved response.
       - Use a reviewed local snapshot while diagnosing service health. Do not
         turn a timeout into a successful empty catalog.
+
+Name Resolution Fallback
+------------------------
+
+When an object name is passed as ``center``, coordinate resolution tries
+SIMBAD first and falls back to :class:`~astropop.catalogs.sesame.SesameNameResolver`
+across VizieR Sesame mirrors if SIMBAD fails or is unavailable. See
+:doc:`name_resolution` for details and API documentation.

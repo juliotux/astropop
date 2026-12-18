@@ -14,15 +14,16 @@ matching and snapshot steps entirely offline.
 Inspect the available catalog and bands
 ---------------------------------------
 
-VizieR configurations are packaged with Astropop. Read their help before
-constructing a catalog; construction performs the remote query::
+Survey catalogs are implemented as Python classes in ``astropop.catalogs``.
+Read their help before constructing a catalog; construction performs the remote
+query::
 
-    >>> from astropop.catalogs import vizier
+    >>> from astropop.catalogs import ucac4
 
-    >>> print(vizier.ucac4.help().splitlines()[0])
+    >>> print(ucac4.help().splitlines()[0])
     ucac4: UCAC4 Catalogue (Zacharias+, 2012)
 
-``print(vizier.list_vizier_catalogs())`` lists all packaged configurations.
+``print(list_catalogs())`` lists all built-in catalog classes and backends.
 Use the exact band spelling printed by the selected catalog's help. In this
 example, UCAC4 offers APASS ``'B'`` and ``'V'`` photometry; survey bands with
 similar names are not interchangeable calibration standards.
@@ -37,11 +38,11 @@ footprint rather than only its center pixel:
 .. code-block:: pycon
 
     >>> from astropy.coordinates import SkyCoord  # doctest: +SKIP
-    >>> from astropop.catalogs import vizier  # doctest: +SKIP
+    >>> from astropop.catalogs import ucac4  # doctest: +SKIP
 
     >>> center = SkyCoord(ra=2.71675, dec=-54.29066, unit='deg', frame='icrs')  # doctest: +SKIP
     >>> radius = '10 arcmin'  # doctest: +SKIP
-    >>> catalog = vizier.ucac4(center, radius, band=['B', 'V'])  # doctest: +SKIP
+    >>> catalog = ucac4(center, radius, band=['B', 'V'])  # doctest: +SKIP
 
     >>> print(f'Returned sources: {len(catalog)}')  # doctest: +SKIP
     >>> print('Requested filters:', catalog.filters)  # doctest: +SKIP
@@ -49,10 +50,11 @@ footprint rather than only its center pixel:
 
 Inspect the returned row count and columns before accessing a row. Keep
 timeout or service errors visible rather than silently swallowing them.
-``VizierSourcesCatalog`` and ``GaiaDR3SourcesCatalog`` raise ``RuntimeError``
-when VizieR returns an empty table list. If a table is returned with zero rows,
-the adapter can instead construct an empty catalog; inspect its length before
-indexing. Do not classify every ``RuntimeError`` as an empty scientific result.
+``SurveyCatalog``, ``GaiaDR3Catalog``, and
+``SimbadCatalog`` raise :class:`~astropop.catalogs.EmptyCatalogError`
+(a ``RuntimeError`` subclass) when a service responds normally with zero
+sources, and plain ``RuntimeError`` when a query fails or returns no table.
+Do not classify every ``RuntimeError`` as an empty scientific result.
 The shared ``table()`` contains normalized IDs, coordinates, and magnitudes,
 while ``query_table``
 retains service-specific auxiliary columns. Check survey quality, missing
@@ -144,10 +146,10 @@ the intended bands explicitly, then inspect the references for each measurement:
 .. code-block:: pycon
 
     >>> from astropy.coordinates import SkyCoord  # doctest: +SKIP
-    >>> from astropop.catalogs.simbad import SimbadSourcesCatalog, simbad_query_id  # doctest: +SKIP
+    >>> from astropop.catalogs.simbad import SimbadCatalog, simbad_query_id  # doctest: +SKIP
 
     >>> sirius = SkyCoord(ra=101.28715, dec=-16.71612, unit='deg')  # doctest: +SKIP
-    >>> literature = SimbadSourcesCatalog(sirius, '10 arcmin', band=['B', 'V'])  # doctest: +SKIP
+    >>> literature = SimbadCatalog(sirius, '10 arcmin', band=['B', 'V'])  # doctest: +SKIP
 
     >>> print(f'SIMBAD sources: {len(literature)}')  # doctest: +SKIP
     >>> print(literature.table()[:5])  # doctest: +SKIP

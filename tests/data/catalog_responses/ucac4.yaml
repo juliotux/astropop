@@ -175,7 +175,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA,Jmag,Hmag,Kmag,Bmag,Vmag,gmag,rmag,imag,e_Jmag,e_Hmag,e_Kmag,e_Bmag,e_Vmag,e_gmag,e_rmag,e_imag
+      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA
 
       -out.add=_r
 
@@ -520,7 +520,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA,Jmag,Hmag,Kmag,Bmag,Vmag,gmag,rmag,imag,e_Jmag,e_Hmag,e_Kmag,e_Bmag,e_Vmag,e_gmag,e_rmag,e_imag
+      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA,Vmag,e_Vmag
 
       -out.add=_r
 
@@ -751,7 +751,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA,Jmag,Hmag,Kmag,Bmag,Vmag,gmag,rmag,imag,e_Jmag,e_Hmag,e_Kmag,e_Bmag,e_Vmag,e_gmag,e_rmag,e_imag
+      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA,Vmag,e_Vmag
 
       -out.add=_r
 
@@ -982,7 +982,7 @@ interactions:
 
       -out.max=unlimited
 
-      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA,Jmag,Hmag,Kmag,Bmag,Vmag,gmag,rmag,imag,e_Jmag,e_Hmag,e_Kmag,e_Bmag,e_Vmag,e_gmag,e_rmag,e_imag
+      -out=UCAC4,RAJ2000,DEJ2000,pmRA,pmDE,EpRA,Vmag,e_Vmag
 
       -out.add=_r
 

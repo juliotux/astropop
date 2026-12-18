@@ -18,11 +18,11 @@ wrappers:
   support, and named photometric bands stored as uncertainty-aware ``QFloat``
   quantities. Access magnitudes and their errors by band; conversions to
   physical flux require the appropriate photometric system and zero point.
-* **Transparent local and online catalogs:** Online query builders for SIMBAD,
-  Gaia DR3 (via VizieR), pre-configured VizieR surveys (such as UCAC4/5, APASS9,
-  GSC2.4.2, 2MASS, WISE/AllWISE, Tycho-2, SkyMapper, and VSX), and custom
-  ``VizierSourcesCatalog`` definitions return the same |SourcesCatalog| API as
-  manually constructed offline tables.
+* **Transparent local and online catalogs:** Online catalog classes for SIMBAD,
+  Gaia DR3 / synthetic photometry, and built-in surveys (such as UCAC4/5,
+  APASS9/10, GSC2.4.2, 2MASS, WISE/AllWISE, Tycho-2, Hipparcos, SkyMapper, PS1,
+  SDSS16, DENIS, and VSX) combine reusable multi-archive backends with the same
+  |SourcesCatalog| API as manually constructed offline tables.
 * **Matching and querying:** ``match_objects`` selects the nearest reference
   within an angular tolerance for each input position. Online adapters query
   sky regions, normalize coordinates and IDs, and support retries and mirror
@@ -134,9 +134,8 @@ a quality code beside a catalog with one measured band::
     >>> print('Bands:', cat.filters)
     Bands: ['g']
 
-``ids`` must be one-dimensional, and coordinate and magnitude lengths must
-agree. The constructor does not validate the length of ``query_table``:
-the caller must ensure its length and ordering match.
+``ids`` must be one-dimensional, and coordinate, magnitude and
+``query_table`` lengths must all agree.
 
 Read coordinates, identifiers and magnitudes
 --------------------------------------------
@@ -193,8 +192,8 @@ Row selection, query columns and copying
 
 An integer, slice, index list, or Boolean array selects rows into a new
 base ``SourcesCatalog`` (even an integer returns a one-row catalog; subclass
-accessors such as ``GaiaDR3SourcesCatalog.parallax()`` or
-``SimbadSourcesCatalog.coordinates_bibcode()`` are not preserved on sliced or
+accessors such as ``GaiaDR3Catalog.parallax()`` or
+``SimbadCatalog.coordinates_bibcode()`` are not preserved on sliced or
 matched results, though ``query_table`` is retained). A string instead selects
 a column from the auxiliary query table, not from ``table()``::
 
@@ -386,6 +385,7 @@ Reference/API
 
 .. automodapi:: astropop.catalogs
     :no-inheritance-diagram:
+    :skip: SesameNameResolver, CatalogBackend, VizierBackend, TAPBackend, ESAGaiaTAPBackend, GAVOTAPBackend, IRSATAPBackend, ConeSearchBackend, SimbadBackend, MASTPS1Backend, SDSSSkyServerBackend, SurveyCatalog, SimbadCatalog, simbad_query_id, GaiaDR3Catalog, gaiadr3, GaiaSyntPhotCatalog, gaia_syntphot, AllWISECatalog, allwise, APASS9Catalog, apass9, APASS10Catalog, apass10, DENISCatalog, denis, GSC242Catalog, gsc242, HipparcosCatalog, hip, PS1Catalog, ps1, SDSS16Catalog, sdss16, SkyMapperCatalog, skymapper, TwoMASSCatalog, twomass, Tycho2Catalog, tycho2, UCAC4Catalog, ucac4, UCAC5Catalog, ucac5, VSXCatalog, vsx, WISECatalog, wise
 
 
 .. currentmodule:: None
@@ -397,6 +397,8 @@ Related topics
     :maxdepth: 1
 
     selection
+    backends
+    name_resolution
     simbad
     gaia
-    vizier
+    surveys
