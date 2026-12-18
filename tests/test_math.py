@@ -1,13 +1,11 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-# flake8: noqa: F403, F405
 
-from astropop.math.hasher import hasher
-from astropop.math.array import xy2r, iraf_indices, trim_array,  \
-                                all_equal
-import pytest
 import numpy as np
+import pytest
 
-from astropop.testing import *
+from astropop.math.array import all_equal, iraf_indices, trim_array, xy2r
+from astropop.math.hasher import hasher
+from astropop.testing import assert_almost_equal, assert_equal, assert_false, assert_true
 
 
 def test_hasher():
@@ -32,6 +30,7 @@ def test_iraf_indices():
 
 
 class Test_AllEqual():
+
     def test_all_equal_1d_true(self):
         a = np.ones(10)
         assert_true(all_equal(a))
@@ -39,7 +38,7 @@ class Test_AllEqual():
         a = np.zeros(10)
         assert_true(all_equal(a))
 
-        a = np.array(['aAa']*10)
+        a = np.array(['aAa'] * 10)
         assert_true(all_equal(a))
 
     def test_all_equal_1d_false(self):
@@ -51,7 +50,7 @@ class Test_AllEqual():
         a[2] = 2
         assert_false(all_equal(a))
 
-        a = np.array(['aAa']*10)
+        a = np.array(['aAa'] * 10)
         a[2] = 'bBb'
         assert_false(all_equal(a))
 
@@ -62,8 +61,8 @@ class Test_AllEqual():
         a = np.zeros((5, 5))
         assert_true(all_equal(a))
 
-        a = ['aAa']*5
-        a = np.array([a]*5)
+        a = ['aAa'] * 5
+        a = np.array([a] * 5)
         assert_true(all_equal(a))
 
     def test_all_equal_2d_false(self):
@@ -75,16 +74,17 @@ class Test_AllEqual():
         a[2][2] = 2
         assert_false(all_equal(a))
 
-        a = ['aAa']*5
-        a = np.array([a]*5)
+        a = ['aAa'] * 5
+        a = np.array([a] * 5)
         a[2][2] = 'bBb'
         assert_false(all_equal(a))
 
 
 class Test_TrimArray():
+
     def test_trim_array_centered(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 21, (50, 50), (y, x))
         assert_equal(ta, a[39:61, 39:61])
         assert_equal(tx, x[39:61, 39:61])
@@ -93,12 +93,12 @@ class Test_TrimArray():
         assert_equal(np.max(tx), 60)
         assert_equal(np.min(ty), 39)
         assert_equal(np.max(ty), 60)
-        assert_equal(np.min(ta), 39*39)
-        assert_equal(np.max(ta), 60*60)
+        assert_equal(np.min(ta), 39 * 39)
+        assert_equal(np.max(ta), 60 * 60)
 
     def test_trim_array_right(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 21, (95, 50), (y, x))
         assert_equal(ta, a[39:61, 84:])
         assert_equal(tx, x[39:61, 84:])
@@ -107,12 +107,12 @@ class Test_TrimArray():
         assert_equal(np.max(tx), 99)
         assert_equal(np.min(ty), 39)
         assert_equal(np.max(ty), 60)
-        assert_equal(np.min(ta), 84*39)
-        assert_equal(np.max(ta), 99*60)
+        assert_equal(np.min(ta), 84 * 39)
+        assert_equal(np.max(ta), 99 * 60)
 
     def test_trim_array_left(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 21, (5, 50), (y, x))
         assert_equal(ta, a[39:61, :16])
         assert_equal(tx, x[39:61, :16])
@@ -121,12 +121,12 @@ class Test_TrimArray():
         assert_equal(np.max(tx), 15)
         assert_equal(np.min(ty), 39)
         assert_equal(np.max(ty), 60)
-        assert_equal(np.min(ta), 0*39)
-        assert_equal(np.max(ta), 15*60)
+        assert_equal(np.min(ta), 0 * 39)
+        assert_equal(np.max(ta), 15 * 60)
 
     def test_trim_array_bottom(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 21, (50, 5), (y, x))
         assert_equal(ta, a[:16, 39:61])
         assert_equal(tx, x[:16, 39:61])
@@ -135,12 +135,12 @@ class Test_TrimArray():
         assert_equal(np.max(ty), 15)
         assert_equal(np.min(tx), 39)
         assert_equal(np.max(tx), 60)
-        assert_equal(np.min(ta), 0*39)
-        assert_equal(np.max(ta), 15*60)
+        assert_equal(np.min(ta), 0 * 39)
+        assert_equal(np.max(ta), 15 * 60)
 
     def test_trim_array_top(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 21, (50, 95), (y, x))
         assert_equal(ta, a[84:, 39:61])
         assert_equal(tx, x[84:, 39:61])
@@ -149,12 +149,12 @@ class Test_TrimArray():
         assert_equal(np.max(ty), 99)
         assert_equal(np.min(tx), 39)
         assert_equal(np.max(tx), 60)
-        assert_equal(np.min(ta), 84*39)
-        assert_equal(np.max(ta), 99*60)
+        assert_equal(np.min(ta), 84 * 39)
+        assert_equal(np.max(ta), 99 * 60)
 
     def test_trim_array_no_indices(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 21, (50, 95))
         assert_equal(ta, a[84:, 39:61])
         assert_equal(tx, 11)
@@ -162,7 +162,7 @@ class Test_TrimArray():
 
     def test_trim_array_one_origin(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 21, (50, 95), origin=1)
         assert_equal(ta, a[85:, 40:62])
         assert_equal(tx, 11)
@@ -170,7 +170,7 @@ class Test_TrimArray():
 
     def test_trim_array_even(self):
         y, x = np.indices((100, 100))
-        a = x*y
+        a = x * y
         ta, tx, ty = trim_array(a, 20, (50, 95))
         assert_equal(ta, a[85:, 40:61])
         assert_equal(tx, 10)
@@ -178,19 +178,19 @@ class Test_TrimArray():
 
 
 class Test_Deriv():
-    def test_deriv_pow_and_copysign_edge_cases(self):
-        from astropop.math._deriv import _deriv_pow_0, _deriv_copysign
 
-        # Symmetric finite difference evaluates negative base at 0 - eps -> nan for fractional power
-        with pytest.warns(RuntimeWarning, match='invalid value encountered in power'):
-            assert_true(np.isnan(_deriv_pow_0(0.0, 1.5)))
+    def test_deriv_pow_and_copysign_edge_cases(self):
+        from astropop.math._deriv import _deriv_copysign, _deriv_pow_0
+
+        # The one-sided real-domain derivative at zero is finite for y > 1.
+        assert_equal(_deriv_pow_0(0.0, 1.5), 0.0)
         assert_equal(_deriv_copysign(-2.0, 1.0), -1.0)
         assert_equal(_deriv_copysign(-2.0, -1.0), 1.0)
 
     def test_numerical_derivative_zero_point(self):
         from astropop.math._deriv import numerical_derivative
 
-        df = numerical_derivative(lambda x: x**2 + 3*x, 0)
+        df = numerical_derivative(lambda x: x**2 + 3 * x, 0)
         assert_almost_equal(df(0.0), 3.0)
 
     def test_propagate_error_fallback_returns_nan(self, monkeypatch):
@@ -207,6 +207,7 @@ class Test_Deriv():
         assert_equal(res1.shape, (2, 2))
         assert_true(np.all(np.isnan(res1)))
 
+        assert np.isnan(_deriv.propagate_2('_bad2', 1., 1., 1., 0.1, 0.1))
         res2 = _deriv.propagate_2('_bad2', np.ones((2, 3)), np.ones((2, 3)), np.ones((2, 3)), 0.1, 0.1)
         assert_equal(res2.shape, (2, 3))
         assert_true(np.all(np.isnan(res2)))
@@ -246,3 +247,36 @@ class Test_MathRegressions:
     def test_hasher_noninteger_size(self, size):
         with pytest.raises(TypeError):
             hasher('abc', size)
+
+    def test_propagation_is_nonnegative_and_handles_exact_powers(self):
+        from astropop.math._deriv import propagate_1, propagate_2
+
+        assert_almost_equal(propagate_1('cos', 0, np.pi / 2, -0.1), 0.1)
+        assert_almost_equal(propagate_2('pow', [4, 0], [-2, 0], 2, 0.1, 0), [0.4, 0])
+        assert_equal(propagate_2('pow', 1, 0, 0, 0, 0), 0)
+        assert_equal(propagate_2('pow', [], [], 2, [], 0), [])
+        assert_almost_equal(propagate_2('add', [3, 5], [1, 2], [2, 3], [0.3, 0.4], [0.4, 0.3]), [0.5, 0.5])
+
+    def test_mod_derivative_negative_divisor_and_both_sides_of_jump(self):
+        from astropop.math._deriv import propagate_2
+
+        # Away from jumps, d(x % y)/dy = -floor(x/y).
+        assert_almost_equal(propagate_2('mod', -1, 5, -2, 0.1, 0.2), np.hypot(0.1, 0.6))
+        for x in (4 - 1e-10, 4 + 1e-10, -4 - 1e-10):
+            assert np.isinf(propagate_2('mod', 0, x, -2, 0.1, 0.1))
+        assert_equal(propagate_2('mod', 0, 4, -2, 0.1, 0), 0.1)
+
+    def test_arctan2_propagation_does_not_square_large_coordinates(self):
+        from astropop.math._deriv import propagate_2
+
+        result = propagate_2('arctan2', np.pi / 4, 1e200, 1e200, 1e199, 1e199)
+        assert_almost_equal(result, np.sqrt(0.005))
+
+    def test_numerical_derivative_preserves_keyword_arrays_and_empty_input(self):
+        from astropop.math._deriv import numerical_derivative
+
+        value = np.array([1., 2., 3.])
+        derivative = numerical_derivative(lambda *, value: value**2, 'value')
+        assert_almost_equal(derivative(value=value), [2, 4, 6])
+        assert_equal(value, [1, 2, 3])
+        assert_equal(derivative(value=np.array([])), [])
