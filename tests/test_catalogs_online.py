@@ -1167,7 +1167,7 @@ class Test_VizierGeneral:
 
     def test_registered_catalog_classes_are_complete(self):
         for expected_name in (
-            'allwise', 'apass9', 'denis', 'gaia_syntphot', 'gaiadr3',
+            'allwise', 'apass9', 'apass10', 'denis', 'gaia_syntphot', 'gaiadr3',
             'gsc242', 'hip', 'ps1', 'sdss16', 'simbad', 'skymapper',
             'twomass', 'tycho2', 'ucac4', 'ucac5', 'vsx', 'wise'
         ):
@@ -3984,3 +3984,116 @@ class Test_AlternativeBackends:
         with pytest.raises(RuntimeError, match='No online catalog result found.') as s_exc:
             simbad_mod.SimbadCatalog((10.0, 20.0), '1 arcmin')
         assert_false(isinstance(s_exc.value, EmptyCatalogError))
+
+    def test_apass10_gavo_tap_and_scs_fallback(self, monkeypatch):
+        from types import SimpleNamespace
+        from astropy.io import votable as _votable
+        import io as _io
+
+        def make_votable_bytes(table):
+            buf = _io.BytesIO()
+            _votable.from_table(table).to_xml(buf)
+            return buf.getvalue()
+
+        # Build a realistic GAVO apass.dr10 table with unitless ra/dec and
+        # unsorted rows (farther source first) plus masked u/Y bands.
+        tap_tbl = Table()
+        tap_tbl['id'] = ['035-4611582', '035-2405358']
+        tap_tbl['ra'] = [2.730734, 2.716718]
+        tap_tbl['dec'] = [-54.291434, -54.29062]
+        tap_tbl['nobs_b'] = [6, 14]
+        tap_tbl['mag_b'] = MaskedColumn([17.82, 10.766], unit=u.mag)
+        tap_tbl['err_mag_b'] = MaskedColumn([0.165, 0.038], unit=u.mag)
+        tap_tbl['mag_v'] = MaskedColumn([16.812, 10.522], unit=u.mag)
+        tap_tbl['err_mag_v'] = MaskedColumn([0.063, 0.118], unit=u.mag)
+        tap_tbl['mag_u'] = MaskedColumn([0.0, 0.0], mask=[True, True], unit=u.mag)
+        tap_tbl['err_mag_u'] = MaskedColumn([0.0, 0.0], mask=[True, True], unit=u.mag)
+        tap_tbl['mag_g'] = MaskedColumn([17.481, 10.773], unit=u.mag)
+        tap_tbl['err_mag_g'] = MaskedColumn([0.093, 0.136], unit=u.mag)
+        tap_tbl['mag_r'] = MaskedColumn([16.519, 10.528], unit=u.mag)
+        tap_tbl['err_mag_r'] = MaskedColumn([0.077, 0.143], unit=u.mag)
+        tap_tbl['mag_i'] = MaskedColumn([16.014, 10.566], unit=u.mag)
+        tap_tbl['err_mag_i'] = MaskedColumn([0.229, 0.177], unit=u.mag)
+        tap_tbl['mag_z_s'] = MaskedColumn([0.0, 10.748], mask=[True, False], unit=u.mag)
+        tap_tbl['err_mag_z_s'] = MaskedColumn([0.0, 0.061], mask=[True, False], unit=u.mag)
+        tap_tbl['mag_y'] = MaskedColumn([0.0, 0.0], mask=[True, True], unit=u.mag)
+        tap_tbl['err_mag_y'] = MaskedColumn([0.0, 0.0], mask=[True, True], unit=u.mag)
+
+        schema_tbl = Table({'column_name': list(tap_tbl.colnames)})
+        empty_tbl = tap_tbl[:0].copy()
+
+        seen_requests = []
+
+        def fake_get(url, params):
+            seen_requests.append((url, dict(params)))
+            if 'tap_schema.columns' in params.get('QUERY', ''):
+                return SimpleNamespace(content=make_votable_bytes(schema_tbl))
+            if params.get('SR') == '0.0':
+                return SimpleNamespace(content=make_votable_bytes(empty_tbl))
+            return SimpleNamespace(content=make_votable_bytes(tap_tbl))
+
+        self._patch_http_get(monkeypatch, fake_get)
+
+        assert_equal(catalogs.get_catalog('apass10'), catalogs.APASS10Catalog)
+        assert_equal(catalogs.apass10.available_backends(), ('gavo', 'gavo_scs'))
+        assert_in('apass10', catalogs.apass10.help())
+        assert_in('2018AAS...23222306H', catalogs.apass10.help())
+
+        # Schema inspection on primary GAVO TAP and explicit gavo_scs.
+        cols_tap = catalogs.apass10.available_columns()
+        assert_in('mag_z_s', cols_tap)
+        cols_scs = catalogs.apass10.available_columns(backend='gavo_scs')
+        assert_in('mag_z_s', cols_scs)
+
+        # Primary GAVO TAP query with all bands and extra_columns.
+        seen_requests.clear()
+        cat = catalogs.apass10((2.716748, -54.290647), '2 arcmin',
+                               band='all', extra_columns=['nobs_b'])
+        assert_equal(cat.used_backend, 'gavo')
+        assert_equal(len(cat), 2)
+        # Sorted by angular separation: 035-2405358 is closer than 035-4611582.
+        assert_equal(cat.sources_id(), ['APASS 035-2405358', 'APASS 035-4611582'])
+        assert_equal(cat.query_table['ra'].unit, u.deg)
+        assert_equal(cat.query_table['dec'].unit, u.deg)
+        assert_in('nobs_b', cat.query_table.colnames)
+        assert_almost_equal(cat.mag_list('B')[0], [10.766, 0.038], decimal=3)
+        assert_almost_equal(cat.mag_list('V')[0], [10.522, 0.118], decimal=3)
+        assert_almost_equal(cat.mag_list('g')[0], [10.773, 0.136], decimal=3)
+        assert_almost_equal(cat.mag_list('z_s')[0], [10.748, 0.061], decimal=3)
+        assert_true(np.isnan(cat.magnitude('u').nominal[0]))
+        assert_true(np.isnan(cat.magnitude('Y').nominal[0]))
+        # Verify ADQL requested only needed columns + extra_columns.
+        adql = seen_requests[0][1]['QUERY']
+        assert_in('FROM apass.dr10', adql)
+        assert_in('mag_b, err_mag_b', adql)
+        assert_in('mag_z_s, err_mag_z_s', adql)
+        assert_in('nobs_b', adql)
+
+        # Subset band query selects only requested bands in ADQL.
+        seen_requests.clear()
+        cat_bv = catalogs.apass10((2.716748, -54.290647), '2 arcmin',
+                                  band=['B', 'V'])
+        adql_bv = seen_requests[0][1]['QUERY']
+        assert_in('SELECT id, ra, dec, mag_b, err_mag_b, mag_v, err_mag_v FROM apass.dr10', adql_bv)
+        assert_not_in('mag_z_s', adql_bv)
+        assert_equal(cat_bv.filters, ['B', 'V'])
+
+        # Automatic fallback from GAVO TAP to GAVO ConeSearch on TAP failure.
+        def tap_fail_scs_ok(url, params):
+            if '/tap/sync' in url:
+                raise TimeoutError('GAVO TAP timed out')
+            return SimpleNamespace(content=make_votable_bytes(tap_tbl))
+
+        self._patch_http_get(monkeypatch, tap_fail_scs_ok)
+        cat_fb = catalogs.apass10((2.716748, -54.290647), '2 arcmin', band=['B', 'V'])
+        assert_equal(cat_fb.used_backend, 'gavo_scs')
+        assert_equal(cat_fb.sources_id(), ['APASS 035-2405358', 'APASS 035-4611582'])
+        assert_almost_equal(cat_fb.mag_list('V')[0], [10.522, 0.118], decimal=3)
+
+        # Explicit gavo_scs backend and EmptyCatalogError on empty response.
+        self._patch_http_get(
+            monkeypatch,
+            lambda url, params: SimpleNamespace(content=make_votable_bytes(empty_tbl))
+        )
+        with pytest.raises(EmptyCatalogError, match='No sources found in'):
+            catalogs.apass10((0.0, 0.0), '1 arcsec', band=['V'], backend='gavo_scs')

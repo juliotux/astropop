@@ -197,8 +197,8 @@ class Test_GaiaDR3Conformance(_SchemaChecks):
 
 class Test_VizierConformance(_SchemaChecks):
     # One small search per working packaged adapter. VSX needs a variable-star field.
-    catalogs = ('ucac4', 'ucac5', 'apass9', 'gsc242', 'vsx', 'twomass',
-                'wise', 'allwise', 'tycho2', 'skymapper', 'denis',
+    catalogs = ('ucac4', 'ucac5', 'apass9', 'apass10', 'gsc242', 'vsx',
+                'twomass', 'wise', 'allwise', 'tycho2', 'skymapper', 'denis',
                 'ps1', 'gaia_syntphot', 'sdss16', 'hip')
 
     @pytest.mark.parametrize('name', catalogs)
@@ -526,6 +526,16 @@ class Test_AlternativeBackendsConformance(_SchemaChecks):
                 (('source_id', 'iu', None), ('ra', 'f', u.deg),
                  ('pmra', 'f', u.deg / u.yr), ('gmag', 'f', u.mag)),
             ),
+            (
+                'GAVO APASS DR10 TAP',
+                'SELECT TOP 5 id, ra, dec, mag_b, err_mag_b, mag_v, err_mag_v '
+                'FROM apass.dr10 '
+                "WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+                "CIRCLE('ICRS', 2.716748, -54.290647, 0.05))",
+                (('id', 'USO', None), ('ra', 'f', None), ('dec', 'f', None),
+                 ('mag_b', 'f', u.mag), ('err_mag_b', 'f', u.mag),
+                 ('mag_v', 'f', u.mag), ('err_mag_v', 'f', u.mag)),
+            ),
         )
         for label, query, expected in queries:
             with self._skip_on_connection_error(label):
@@ -565,3 +575,22 @@ class Test_AlternativeBackendsConformance(_SchemaChecks):
         self.column(table, 'ra', 'f')
         self.column(table, 'dec', 'f')
         self.column(table, 'psfMag_g', 'f')
+
+    def test_apass10_gavo_scs_schema(self):
+        with self._skip_on_connection_error('GAVO APASS DR10 ConeSearch'):
+            r = requests.get(
+                'https://dc.g-vo.org/apass/q/cone/scs.xml',
+                params={'RA': 2.716748, 'DEC': -54.290647, 'SR': 0.05},
+                timeout=30,
+            )
+            r.raise_for_status()
+            vo_tree = votable.parse(io.BytesIO(r.content), verify='ignore')
+            table = vo_tree.get_first_table().to_table(use_names_over_ids=True)
+
+        assert len(table) > 0
+        self.column(table, 'id', 'USO')
+        self.column(table, 'ra', 'f')
+        self.column(table, 'dec', 'f')
+        self.column(table, 'mag_b', 'f', u.mag)
+        self.column(table, 'mag_v', 'f', u.mag)
+        self.column(table, 'mag_z_s', 'f', u.mag)

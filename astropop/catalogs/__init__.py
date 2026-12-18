@@ -11,17 +11,18 @@ from .backends import (CatalogBackend, ConeSearchBackend, ESAGaiaTAPBackend,
 from .gaia import GaiaDR3Catalog, GaiaSyntPhotCatalog, gaia_syntphot, gaiadr3
 from .sesame import SesameNameResolver
 from .simbad import SimbadBackend, SimbadCatalog, simbad_query_id
-from .surveys import (AllWISECatalog, APASS9Catalog, DENISCatalog, GSC242Catalog,
-                      HipparcosCatalog, MASTPS1Backend, PS1Catalog, SDSS16Catalog,
-                      SDSSSkyServerBackend, SkyMapperCatalog, SurveyCatalog,
-                      TwoMASSCatalog, Tycho2Catalog, UCAC4Catalog, UCAC5Catalog,
-                      VSXCatalog, WISECatalog, allwise, apass9, denis, gsc242, hip,
-                      ps1, sdss16, skymapper, twomass, tycho2, ucac4, ucac5, vsx,
-                      wise)
+from .surveys import (AllWISECatalog, APASS9Catalog, APASS10Catalog, DENISCatalog,
+                      GSC242Catalog, HipparcosCatalog, MASTPS1Backend, PS1Catalog,
+                      SDSS16Catalog, SDSSSkyServerBackend, SkyMapperCatalog,
+                      SurveyCatalog, TwoMASSCatalog, Tycho2Catalog, UCAC4Catalog,
+                      UCAC5Catalog, VSXCatalog, WISECatalog, allwise, apass9,
+                      apass10, denis, gsc242, hip, ps1, sdss16, skymapper, twomass,
+                      tycho2, ucac4, ucac5, vsx, wise)
 
 CATALOGS: dict[str, type[_OnlineSourcesCatalog]] = {
     'allwise': AllWISECatalog,
     'apass9': APASS9Catalog,
+    'apass10': APASS10Catalog,
     'denis': DENISCatalog,
     'gaia_syntphot': GaiaSyntPhotCatalog,
     'gaiadr3': GaiaDR3Catalog,
@@ -105,6 +106,7 @@ __all__ = [
     'SimbadCatalog', 'simbad_query_id',
     'GaiaDR3Catalog', 'gaiadr3', 'GaiaSyntPhotCatalog', 'gaia_syntphot',
     'AllWISECatalog', 'allwise', 'APASS9Catalog', 'apass9',
+    'APASS10Catalog', 'apass10',
     'DENISCatalog', 'denis', 'GSC242Catalog', 'gsc242',
     'HipparcosCatalog', 'hip', 'PS1Catalog', 'ps1',
     'SDSS16Catalog', 'sdss16', 'SkyMapperCatalog', 'skymapper',

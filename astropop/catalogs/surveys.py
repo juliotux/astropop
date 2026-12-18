@@ -24,12 +24,12 @@ from .backends import (CatalogBackend, ConeSearchBackend, ESAGaiaTAPBackend,
 from .backends._base import _DEFAULT_TIMEOUT, _get_with_retry
 
 __all__ = [
-    'SurveyCatalog', 'AllWISECatalog', 'APASS9Catalog', 'DENISCatalog',
-    'GSC242Catalog', 'HipparcosCatalog', 'MASTPS1Backend', 'PS1Catalog',
-    'SDSS16Catalog', 'SDSSSkyServerBackend', 'SkyMapperCatalog',
+    'SurveyCatalog', 'AllWISECatalog', 'APASS9Catalog', 'APASS10Catalog',
+    'DENISCatalog', 'GSC242Catalog', 'HipparcosCatalog', 'MASTPS1Backend',
+    'PS1Catalog', 'SDSS16Catalog', 'SDSSSkyServerBackend', 'SkyMapperCatalog',
     'TwoMASSCatalog', 'Tycho2Catalog', 'UCAC4Catalog', 'UCAC5Catalog',
     'VSXCatalog', 'WISECatalog',
-    'allwise', 'apass9', 'denis', 'gsc242', 'hip', 'ps1', 'sdss16',
+    'allwise', 'apass9', 'apass10', 'denis', 'gsc242', 'hip', 'ps1', 'sdss16',
     'skymapper', 'twomass', 'tycho2', 'ucac4', 'ucac5', 'vsx', 'wise'
 ]
 
@@ -363,6 +363,60 @@ class APASS9Catalog(SurveyCatalog):
             mapping[err_src] = err_dst
         rename_columns(table, mapping)
         return sort_by_separation(table, self._center, 'RAJ2000', 'DEJ2000')
+
+
+class APASS10Catalog(SurveyCatalog):
+    """AAVSO Photometric All Sky Survey (APASS) DR10 via GAVO TAP or SCS."""
+
+    name = 'apass10'
+    description = 'AAVSO Photometric All Sky Survey (APASS) DR10 (Henden+, 2018)'
+    bibcode = '2018AAS...23222306H'
+    available_filters_doc = {
+        'B': 'Johnson B-band magnitude (Vega system)',
+        'V': 'Johnson V-band magnitude (Vega system)',
+        'u': "Sloan u'-band AB magnitude",
+        'g': "Sloan g'-band AB magnitude",
+        'r': "Sloan r'-band AB magnitude",
+        'i': "Sloan i'-band AB magnitude",
+        'z_s': 'Sloan z_s-band AB magnitude',
+        'Y': 'Sloan Y-band AB magnitude'
+    }
+    backends = (
+        GAVOTAPBackend('apass.dr10'),
+        ConeSearchBackend(
+            'https://dc.g-vo.org/apass/q/cone/scs.xml',
+            name='gavo_scs',
+            label='GAVO APASS DR10 Cone Search'
+        )
+    )
+    ra_column = 'ra'
+    dec_column = 'dec'
+    mag_column = 'mag_{band}'
+    err_mag_column = 'err_mag_{band}'
+    column_aliases = {
+        'mag_b': 'mag_B', 'err_mag_b': 'err_mag_B',
+        'mag_v': 'mag_V', 'err_mag_v': 'err_mag_V',
+        'mag_y': 'mag_Y', 'err_mag_y': 'err_mag_Y'
+    }
+    id_columns = ('id',)
+    id_prepend = 'APASS'
+
+    def _query_backend(self, backend: CatalogBackend) -> _Table:
+        """Query GAVO ``apass.dr10`` TAP or Cone Search."""
+        if backend.name == 'gavo':
+            cols = ['id', 'ra', 'dec']
+            for band in self.filters:
+                b = band.lower()
+                cols.extend([f'mag_{b}', f'err_mag_{b}'])
+            cols = _append_unique_columns(cols, self._extra_columns)
+            return backend.query_region(self._center, self._radius, columns=cols)
+        return super()._query_backend(backend)
+
+    def _normalize_backend_table(self, table: _Table, backend: CatalogBackend) -> _Table:
+        """Assign degree units to GAVO coordinates and sort by separation."""
+        for coord_col in ('ra', 'dec'):
+            table[coord_col].unit = _u.deg  # type: ignore[union-attr]
+        return sort_by_separation(table, self._center, 'ra', 'dec')
 
 
 class GSC242Catalog(SurveyCatalog):
@@ -1000,6 +1054,7 @@ class VSXCatalog(SurveyCatalog):
 
 allwise = AllWISECatalog
 apass9 = APASS9Catalog
+apass10 = APASS10Catalog
 denis = DENISCatalog
 gsc242 = GSC242Catalog
 hip = HipparcosCatalog
