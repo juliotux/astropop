@@ -9,6 +9,8 @@ and version tags track the [GitHub releases](https://github.com/sparc4-dev/astro
 
 ### Added
 
+- Optional threaded FITS header scanning in `FitsFileGroup` through `workers`,
+  preserving input order, failed-file handling and cached-table ownership.
 - Configurable optional `FrameData` uncertainty and flag storage on `AstropopConfig`
   (`FRAMEDATA_DISABLE_UNCERTAINTY` and `FRAMEDATA_DISABLE_FLAGS`).
 - Bounded working-memory chunk planning (`memory_limit` and `use_disk_cache`)

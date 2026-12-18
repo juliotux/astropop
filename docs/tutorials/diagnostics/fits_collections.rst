@@ -139,6 +139,7 @@ indexing and adding custom columns do not calibrate or rewrite the files.
     Persist the ECSV table (``cache_table='headers.ecsv'``) when working
     with hundreds or thousands of exposures so repeated scripts do not re-read
     FITS headers. Use ``summary`` or ``values()`` for metadata already in the
-    index. ``headers()`` opens the files again when their full current headers
+    index. ``workers=4`` can parallelize that first scan or later updates.
+    ``headers()`` opens the files again when their full current headers
     are needed; ``data()`` reads arrays, while ``framedata()`` adds units,
     uncertainties and mask handling.

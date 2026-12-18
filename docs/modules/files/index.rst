@@ -100,6 +100,36 @@ To select basenames across subdirectories, build the list explicitly:
 
     >>> print('Selected bias files:', len(biases))  # doctest: +SKIP
 
+Parallel header scanning
+------------------------
+
+``workers=1`` reads headers sequentially and is the default. Set ``workers``
+to a larger positive integer to read different files concurrently in threads.
+This can help with compressed FITS files, where decompression adds CPU work to
+each read. Start with a small count, such as four; the useful count depends on
+CPU capacity, storage throughput and network latency. The setting applies to
+construction and ``update()``; iterators such as ``headers()`` continue to
+open their yielded files on demand.
+
+Each worker opens and closes its own FITS file. Successful rows retain input
+order even when reads finish in a different order. Unreadable files are logged
+and skipped, as in sequential scans. The table is assembled and the cache is
+written once after the scan completes.
+
+.. code-block:: pycon
+
+    >>> # Parallelize the first scan and cache headers for later sessions.
+    >>> group = FitsFileGroup(location=folder, fits_ext='.fts.bz2', workers=4,
+    ...                       cache_table='headers.ecsv')  # doctest: +SKIP
+
+    >>> # Override the worker count for this and subsequent updates.
+    >>> group.update(workers=2)  # doctest: +SKIP
+
+Copies and selections retain the parent's worker count. Worker counts are
+execution settings and are not saved in ECSV: pass ``workers=4`` again when
+reopening a cache if later updates should use four threads. Reopening an
+unchanged cache reads the saved table without scanning the FITS files.
+
 Files Summary and Header Keyword Values
 ---------------------------------------
 
@@ -153,7 +183,8 @@ modify the input list before constructing its group:
     >>> from astropop.file_collection import FitsFileGroup, list_fits_files
 
     >>> paths = list_fits_files(example_folder)
-    >>> small = FitsFileGroup(files=paths, ext='SCI', cache_table=example_folder / 'example.ecsv')
+    >>> small = FitsFileGroup(files=paths, ext='SCI', workers=2,
+    ...                       cache_table=example_folder / 'example.ecsv')
 
     >>> print('Files:', [Path(name).name for name in small.files])
     Files: ['image_0.fits', 'image_1.fits', 'image_2.fits']
