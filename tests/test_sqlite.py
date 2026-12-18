@@ -1,23 +1,17 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 
 import base64
+
 import numpy as np
 import pytest
 from astropy.table import Table
 
-from astropop._sqlite import (
-    _ID_KEY,
-    _SQLiteColumn,
-    _SQLiteDatabase,
-    _SQLiteTable,
-    _decode_legacy_col,
-    _fix_row_index,
-    _quote_ident,
-    _sanitize_sql_value,
-)
+from astropop._sqlite import (_ID_KEY, _decode_legacy_col, _fix_row_index, _quote_ident, _sanitize_sql_value,
+                              _SQLiteColumn, _SQLiteDatabase, _SQLiteTable)
 
 
 class TestSQLiteHelpers:
+
     def test_quote_ident(self):
         assert _quote_ident('simple') == '"simple"'
         assert _quote_ident('space key') == '"space key"'
@@ -51,6 +45,7 @@ class TestSQLiteHelpers:
 
 
 class TestSQLiteDatabase:
+
     def test_lifecycle_tables_and_close_idempotent(self, tmp_path):
         db_file = tmp_path / 'meta.db'
         db = _SQLiteDatabase(db_file)
@@ -79,19 +74,9 @@ class TestSQLiteDatabase:
         db = _SQLiteDatabase(':memory:')
         db.add_table('headers')
         db.add_column('headers', 'FILTER')
-        db.add_rows(
-            'headers',
-            {'FILE': 'a.fits', 'Filter': 'V', 'SPACE KEY': 1, 'EXPTIME': 10.0},
-            add_columns=True,
-        )
-        db.add_rows(
-            'headers',
-            {'file': 'b.fits', 'filter': None, 'space key': 2, 'exptime': 5.0},
-        )
-        db.add_rows(
-            'headers',
-            {'file': 'c.fits', 'filter': 'R', 'space key': 1, 'exptime': 15.0},
-        )
+        db.add_rows('headers', {'FILE': 'a.fits', 'Filter': 'V', 'SPACE KEY': 1, 'EXPTIME': 10.0}, add_columns=True)
+        db.add_rows('headers', {'file': 'b.fits', 'filter': None, 'space key': 2, 'exptime': 5.0})
+        db.add_rows('headers', {'file': 'c.fits', 'filter': 'R', 'space key': 1, 'exptime': 15.0})
 
         assert db.column_names('headers') == ['filter', 'file', 'space key', 'exptime']
         assert db.count('headers') == 3
@@ -125,17 +110,14 @@ class TestSQLiteDatabase:
 
         # Delete middle row and check contiguous _ID_KEY positions
         db.delete_row('headers', 1)
-        assert db.select('headers', columns=[_ID_KEY, 'file']) == [
-            (1, 'a.fits'),
-            (2, 'c.fits'),
-        ]
+        assert db.select('headers', columns=[_ID_KEY, 'file']) == [(1, 'a.fits'), (2, 'c.fits')]
         # Delete with negative index
         db.delete_row('headers', -1)
-        assert db.select('headers', columns=['file']) == [('a.fits',)]
+        assert db.select('headers', columns=['file']) == [('a.fits', )]
 
         # Filter by IS NULL
         db.add_rows('headers', {'file': 'd.fits', 'filter': None, 'flag': 9})
-        assert db.select('headers', columns=['file'], where={'filter': None}) == [('d.fits',)]
+        assert db.select('headers', columns=['file'], where={'filter': None}) == [('d.fits', )]
         db.close()
 
     def test_copy_empty_and_subset_ordering(self):
@@ -146,7 +128,8 @@ class TestSQLiteDatabase:
         for name in ('first', 'second', 'third'):
             db.add_rows('items', {'name': name})
 
-        # Full copy preserves empty tables (with/without cols) and non-empty rows
+        # Full copy preserves empty tables (with/without cols) and non-empty
+        # rows
         full_copy = db.copy()
         assert full_copy.column_names('empty_no_cols') == []
         assert full_copy.column_names('empty_with_cols') == ['a', 'b']
@@ -154,7 +137,8 @@ class TestSQLiteDatabase:
         assert full_copy['items', 'name'].values == ['first', 'second', 'third']
         full_copy.close()
 
-        # Indexed copy preserves reversed, negative, duplicate, and empty subsetting
+        # Indexed copy preserves reversed, negative, duplicate, and empty
+        # subsetting
         sub_copy = db.copy(indexes={'items': [-1, 0, -1], 'empty_with_cols': []})
         assert sub_copy['items', 'name'].values == ['third', 'first', 'third']
         assert sub_copy.count('empty_with_cols') == 0
@@ -181,7 +165,8 @@ class TestSQLiteDatabase:
         assert 'f1.fits' in col
         assert 'missing.fits' not in col
 
-        # __setitem__ sets existing column, creates missing column, sets cell tuple
+        # __setitem__ sets existing column, creates missing column, sets cell
+        # tuple
         tbl.add_column('extra', data=[1, 2])
         assert tbl['extra'].values == [1, 2]
         tbl['new_col'] = [10, 20]

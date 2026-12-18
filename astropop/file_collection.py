@@ -2,26 +2,23 @@
 
 from __future__ import annotations
 
-import typing as _t
-import numpy.typing as _npt
-from astropy.table import Table
-from ._typing import PathLike as _PathLike, ImageHDU as _ImageHDU
-from .framedata import FrameData
-
-import os
 import fnmatch
 import json
+import os
 import sqlite3 as sql
+import typing as _t
 from pathlib import Path
-import numpy as np
 
+import numpy as np
+import numpy.typing as _npt
 from astropy.io import fits
-from astropy.table import Column
+from astropy.table import Column, Table
 
 from ._sqlite import _ID_KEY, _SQLiteDatabase, _SQLiteTable
-from .fits_utils import _fits_extensions, \
-                        _fits_extensions_with_compress
-from .framedata import check_framedata
+from ._typing import ImageHDU as _ImageHDU
+from ._typing import PathLike as _PathLike
+from .fits_utils import _fits_extensions, _fits_extensions_with_compress
+from .framedata import FrameData, check_framedata
 from .logger import logger
 
 _Extension = int | str | tuple[str, int]
@@ -29,12 +26,9 @@ _Extension = int | str | tuple[str, int]
 __all__ = ['FitsFileGroup', 'list_fits_files']
 
 
-def list_fits_files(
-    location: _PathLike,
-    fits_extensions: str | _t.Iterable[str] | None=None,
-    glob_include: str | _t.Iterable[str] | None=None,
-    glob_exclude: str | _t.Iterable[str] | None=None,
-) -> list[str]:
+def list_fits_files(location: _PathLike, fits_extensions: str | _t.Iterable[str] | None = None,
+                    glob_include: str | _t.Iterable[str] | None = None,
+                    glob_exclude: str | _t.Iterable[str] | None = None) -> list[str]:
     """List FITS files recursively under ``location``.
 
     Parameters
@@ -72,7 +66,7 @@ def list_fits_files(
     if fits_extensions is None:
         exts = tuple(_fits_extensions)
     elif isinstance(fits_extensions, str):
-        exts = (fits_extensions,)
+        exts = (fits_extensions, )
     else:
         exts = tuple(fits_extensions)
 
@@ -83,7 +77,7 @@ def list_fits_files(
     if glob_include is None:
         includes = None
     elif isinstance(glob_include, str):
-        includes = (glob_include,)
+        includes = (glob_include, )
     else:
         includes = tuple(glob_include)
 
@@ -91,7 +85,7 @@ def list_fits_files(
     if glob_exclude is None:
         excludes = None
     elif isinstance(glob_exclude, str):
-        excludes = (glob_exclude,)
+        excludes = (glob_exclude, )
     else:
         excludes = tuple(glob_exclude)
 
@@ -102,13 +96,9 @@ def list_fits_files(
             if not name.endswith(exts):
                 continue
             filepath = os.path.join(root, name)
-            if includes is not None and not any(
-                fnmatch.fnmatch(filepath, pat) for pat in includes
-            ):
+            if includes is not None and not any(fnmatch.fnmatch(filepath, pat) for pat in includes):
                 continue
-            if excludes is not None and any(
-                fnmatch.fnmatch(filepath, pat) for pat in excludes
-            ):
+            if excludes is not None and any(fnmatch.fnmatch(filepath, pat) for pat in excludes):
                 continue
             matched.append(filepath)
 
@@ -121,9 +111,7 @@ _files_col = '__file'
 _JSON_PREFIX = 'json:'
 
 
-def _normalize_str_or_list(
-    value: str | _t.Iterable[str] | None,
-) -> str | list[str] | None:
+def _normalize_str_or_list(value: str | _t.Iterable[str] | None) -> str | list[str] | None:
     """Preserve None or str; materialize other iterables as a list."""
     if value is None or isinstance(value, str):
         return value
@@ -209,23 +197,18 @@ class FitsFileGroup():
     >>> from astropop.file_collection import FitsFileGroup
     >>> with TemporaryDirectory() as directory:
     ...     filename = Path(directory) / 'science.fits'
-    ...     fits.writeto(filename, np.ones((2, 2)), fits.Header({'FILTER': 'R'}))
-    ...     # Index headers in memory, then select files without retaining image arrays.
+    ...     fits.writeto(filename, np.ones((2, 2)),
+    ...                  fits.Header({'FILTER': 'R'}))
+    ...     # Index headers in memory, then select files by filter.
     ...     group = FitsFileGroup(files=[str(filename)])
     ...     red = group.filtered({'FILTER': 'R'})
     ...     print(len(red), [Path(name).name for name in red.files])
     1 ['science.fits']
     """
 
-    def __init__(
-        self,
-        location: _PathLike | None=None,
-        files: _t.Sequence[_PathLike] | None=None,
-        ext: _Extension=0,
-        compression: bool=False,
-        database: _PathLike=':memory:',
-        **kwargs: _t.Any,
-    ) -> None:
+    def __init__(self, location: _PathLike | None = None, files: _t.Sequence[_PathLike] | None = None,
+                 ext: _Extension = 0, compression: bool = False, database: _PathLike = ':memory:',
+                 **kwargs: _t.Any) -> None:
         """Open the summary database and load the selected FITS headers."""
         self._ext = ext
         self._extensions = _normalize_str_or_list(kwargs.pop('fits_ext', None))
@@ -246,16 +229,15 @@ class FitsFileGroup():
 
         self._read_db(files, location, compression, update)
 
-    def _list_files(
-        self,
-        files: _t.Sequence[_PathLike] | None,
-        location: _PathLike | None,
-        compression: bool,
-    ) -> list[_PathLike]:
-        """Resolve explicit files or scan a directory using the configured filters.
+    def _list_files(self, files: _t.Sequence[_PathLike] | None, location: _PathLike | None,
+                    compression: bool) -> list[_PathLike]:
+        """Resolve explicit files or scan a directory using the configured
+        filters.
 
-        Files and location are mutually exclusive. With neither supplied, return an
-        empty list. Compression controls the default extensions used for scanning.
+        Files and location are mutually exclusive. With neither supplied,
+        return an
+        empty list. Compression controls the default extensions used for
+        scanning.
         """
         extensions = self._extensions
         if extensions is None:
@@ -267,19 +249,13 @@ class FitsFileGroup():
         if files is not None and location is not None:
             raise ValueError('You can only specify either files or location.')
         if files is None and location is not None:
-            files = list_fits_files(location, extensions,
-                                    self._include, self._exclude)
+            files = list_fits_files(location, extensions, self._include, self._exclude)
         if files is None:
             files = []
         return files
 
-    def _read_db(
-        self,
-        files: _t.Sequence[_PathLike] | None,
-        location: _PathLike | None,
-        compression: bool | None,
-        update: bool=False,
-    ) -> None:
+    def _read_db(self, files: _t.Sequence[_PathLike] | None, location: _PathLike | None, compression: bool | None,
+                 update: bool = False) -> None:
         """Read the database and generate the summary if needed."""
         initialized = _metadata in self._db.table_names
         if location is not None:
@@ -289,17 +265,11 @@ class FitsFileGroup():
             comp_init = False if compression is None else bool(compression)
             self._db.add_table(_metadata)
             self._db.add_rows(
-                _metadata,
-                {
-                    'GLOB_INCLUDE': _encode_meta(self._include),
-                    'GLOB_EXCLUDE': _encode_meta(self._exclude),
-                    'LOCATION': location,
-                    'COMPRESSION': comp_init,
-                    'EXT': _encode_meta(self._ext),
-                    'FITS_EXT': _encode_meta(self._extensions),
-                },
-                add_columns=True,
-            )
+                _metadata, {
+                    'GLOB_INCLUDE': _encode_meta(self._include), 'GLOB_EXCLUDE': _encode_meta(
+                        self._exclude), 'LOCATION': location, 'COMPRESSION': comp_init, 'EXT': _encode_meta(self._ext),
+                    'FITS_EXT': _encode_meta(self._extensions)
+                }, add_columns=True)
 
         self._include = _decode_meta(self._db[_metadata, 'glob_include'][0])
         self._exclude = _decode_meta(self._db[_metadata, 'glob_exclude'][0])
@@ -329,10 +299,7 @@ class FitsFileGroup():
         """List the keywords of the headers table."""
         return self._table.column_names
 
-    def __copy__(
-        self,
-        indexes: _t.Sequence[int] | _npt.NDArray | None=None,
-    ) -> FitsFileGroup:
+    def __copy__(self, indexes: _t.Sequence[int] | _npt.NDArray | None = None) -> FitsFileGroup:
         """Copy the current instance to a new object."""
         if indexes is None:
             db = self._db.copy()
@@ -351,7 +318,8 @@ class FitsFileGroup():
         return len(self._table)
 
     def filtered(self, keywords: _t.Mapping[str, object]) -> FitsFileGroup:
-        """Create a new `FitsFileGroup` with only files matching all keyword values.
+        """Create a new `FitsFileGroup` with only files matching all keyword
+        values.
 
         Header keyword matching is case-insensitive and combines multiple
         entries with logical AND.
@@ -373,8 +341,7 @@ class FitsFileGroup():
             If any requested keyword is absent from the indexed summary table.
         """
         try:
-            indexes = self._table.select(columns=[_ID_KEY],
-                                         where=keywords)
+            indexes = self._table.select(columns=[_ID_KEY], where=keywords)
         except sql.OperationalError:
             indexes = []
         if len(indexes) == 0:
@@ -382,10 +349,7 @@ class FitsFileGroup():
         indexes = np.array(indexes).ravel() - 1
         return self.__copy__(indexes)
 
-    def group_by(
-        self,
-        keywords: str | _t.Sequence[str],
-    ) -> _t.Iterator[FitsFileGroup]:
+    def group_by(self, keywords: str | _t.Sequence[str]) -> _t.Iterator[FitsFileGroup]:
         """Create FitsFileGroups grouped by keywords.
 
         Parameters
@@ -405,19 +369,14 @@ class FitsFileGroup():
         id_key = 'id'
         while id_key in summary.colnames:
             id_key += '_'
-        summary.add_column(Column(np.arange(len(summary))),
-                           name=id_key)
+        summary.add_column(Column(np.arange(len(summary))), name=id_key)
 
         grouped = summary.group_by(keywords)
         for g in grouped.groups:
             yield self.__copy__(indexes=list(g[id_key]))
 
-    def update(
-        self,
-        files: _t.Sequence[_PathLike] | None=None,
-        location: _PathLike | None=None,
-        compression: bool | None=None,
-    ) -> None:
+    def update(self, files: _t.Sequence[_PathLike] | None = None, location: _PathLike | None = None,
+               compression: bool | None = None) -> None:
         """Rebuild the database index from the selected FITS files.
 
         Unreadable files are logged and skipped rather than aborting the scan.
@@ -454,7 +413,7 @@ class FitsFileGroup():
                 # just log error instead of raise an exception
                 logger.error('Error reading file %s: %s', f, e)
 
-    def values(self, keyword: str, unique: bool=False) -> list[_t.Any]:
+    def values(self, keyword: str, unique: bool = False) -> list[_t.Any]:
         """Return the values of a keyword in the summary.
 
         Parameters
@@ -475,7 +434,7 @@ class FitsFileGroup():
             vals = list(set(vals))
         return vals
 
-    def add_column(self, name: str, values: _t.Sequence[object] | None=None) -> None:
+    def add_column(self, name: str, values: _t.Sequence[object] | None = None) -> None:
         """Add a new column to the summary.
 
         Parameters
@@ -512,7 +471,8 @@ class FitsFileGroup():
         self._table.add_rows(hdr, add_columns=True)
 
     def remove_file(self, file: _PathLike | int | np.integer) -> None:
-        """Remove a file from the group's database index without deleting it from disk.
+        """Remove a file from the group's database index without deleting it
+        from disk.
 
         Parameters
         ----------
@@ -577,11 +537,9 @@ class FitsFileGroup():
             return os.path.relpath(file, self._db_dir)
         return os.fspath(file)
 
-    def __getitem__(
-        self,
-        item: str | int | np.integer | slice | _npt.ArrayLike,
-    ) -> FitsFileGroup | list[_t.Any]:
-        """Return a summary column or an independent group containing selected rows.
+    def __getitem__(self, item: str | int | np.integer | slice | _npt.ArrayLike) -> FitsFileGroup | list[_t.Any]:
+        """Return a summary column or an independent group containing selected
+        rows.
 
         A keyword name selects its column values. An integer selects a one-file
         group; slices and index arrays select a group in the requested order.
@@ -602,36 +560,25 @@ class FitsFileGroup():
             arr = np.asarray(item)
             if arr.dtype == bool:
                 if arr.ndim != 1 or len(arr) != len(self):
-                    raise IndexError(
-                        'Boolean mask must be 1D with the same length as the group.'
-                    )
+                    raise IndexError('Boolean mask must be 1D with the same length as the group.')
                 arr = np.flatnonzero(arr)
             return self.__copy__(indexes=arr)
 
         raise KeyError(f'{item}')
 
-    def __setitem__(
-        self,
-        item: str | tuple[str, int | np.integer],
-        value: _t.Any,
-    ) -> None:
+    def __setitem__(self, item: str | tuple[str, int | np.integer], value: _t.Any) -> None:
         """Set the value of a keyword in the summary."""
         self._table[item] = value
 
-    def _intern_yelder(
-        self,
-        ext: _Extension | None=None,
-        ret_type: _t.Literal['header', 'data', 'hdu', 'framedata'] | None=None,
-        **kwargs: _t.Any,
-    ) -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]:
+    def _intern_yelder(self, ext: _Extension | None = None,
+                       ret_type: _t.Literal['header', 'data', 'hdu', 'framedata'] | None = None,
+                       **kwargs: _t.Any) -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]:
         """Iterate over files."""
         if ret_type not in ('header', 'data', 'hdu', 'framedata'):
             raise ValueError(f'Invalid ret_type: {ret_type!r}')
         target_ext = ext if ext is not None else self._ext
 
-        def _iterator() -> _t.Iterator[
-            fits.Header | _ImageHDU | _npt.NDArray | FrameData | None
-        ]:
+        def _iterator() -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]:
             for i in self.files:
                 if ret_type == 'header':
                     with fits.open(i, **kwargs) as hdul:
@@ -653,11 +600,7 @@ class FitsFileGroup():
 
         return _iterator()
 
-    def hdus(
-        self,
-        ext: _Extension | None=None,
-        **kwargs: _t.Any,
-    ) -> _t.Iterator[_ImageHDU]:
+    def hdus(self, ext: _Extension | None = None, **kwargs: _t.Any) -> _t.Iterator[_ImageHDU]:
         """Read the files and iterate over their FITS HDUs.
 
         Parameters
@@ -674,11 +617,7 @@ class FitsFileGroup():
         """
         return self._intern_yelder(ext=ext, ret_type='hdu', **kwargs)
 
-    def headers(
-        self,
-        ext: _Extension | None=None,
-        **kwargs: _t.Any,
-    ) -> _t.Iterator[fits.Header]:
+    def headers(self, ext: _Extension | None = None, **kwargs: _t.Any) -> _t.Iterator[fits.Header]:
         """Read the files and iterate over their FITS headers.
 
         Parameters
@@ -695,11 +634,7 @@ class FitsFileGroup():
         """
         return self._intern_yelder(ext=ext, ret_type='header', **kwargs)
 
-    def data(
-        self,
-        ext: _Extension | None=None,
-        **kwargs: _t.Any,
-    ) -> _t.Iterator[_npt.NDArray | None]:
+    def data(self, ext: _Extension | None = None, **kwargs: _t.Any) -> _t.Iterator[_npt.NDArray | None]:
         """Read the files and iterate over their data arrays.
 
         Parameters
@@ -716,12 +651,9 @@ class FitsFileGroup():
         """
         return self._intern_yelder(ext=ext, ret_type='data', **kwargs)
 
-    def framedata(
-        self,
-        ext: _Extension | None=None,
-        **kwargs: _t.Any,
-    ) -> _t.Iterator[FrameData]:
-        """Read the files and iterate over their `~astropop.framedata.FrameData` objects.
+    def framedata(self, ext: _Extension | None = None, **kwargs: _t.Any) -> _t.Iterator[FrameData]:
+        """Read the files and iterate over their
+        `~astropop.framedata.FrameData` objects.
 
         Parameters
         ----------

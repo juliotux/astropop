@@ -1,15 +1,15 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-# flake8: noqa: F403, F405
 
 import os
-import pytest
-import numpy as np
 import warnings
 
+import numpy as np
+import pytest
 from astropy.io import fits
+
 from astropop.file_collection import FitsFileGroup, list_fits_files
 from astropop.framedata import FrameData
-from astropop.testing import *
+from astropop.testing import (assert_equal, assert_in, assert_is_instance, assert_is_none, assert_true)
 
 
 @pytest.fixture(scope='session')
@@ -30,16 +30,9 @@ def tmpdir(tmp_path_factory):
         fname = tmpdir / f'bias_{i+1}.fits'
         if fname.is_file():
             continue
-        hdr = fits.Header({'obstype': 'bias',
-                           'exptime': 0.0001,
-                           'observer': 'Galileo Galileo',
-                           'object': 'bias',
-                           'filter': ''})
-        hdul = fits.HDUList([
-            fits.PrimaryHDU(),
-            fits.ImageHDU(np.ones((8, 8), dtype=np.int16), hdr,
-                          name='image')
-            ])
+        hdr = fits.Header(
+            {'obstype': 'bias', 'exptime': 0.0001, 'observer': 'Galileo Galileo', 'object': 'bias', 'filter': ''})
+        hdul = fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(np.ones((8, 8), dtype=np.int16), hdr, name='image')])
         hdul.writeto(fname)
         flist.append(str(fname))
     files['custom_hdu'] = flist
@@ -65,15 +58,11 @@ def create_test_files(tmpdir, extension='fits'):
         if fname.is_file():
             continue
         with warnings.catch_warnings():
-            warnings.simplefilter('ignore',
-                                  category=fits.verify.VerifyWarning)
-            hdr = fits.Header({'obstype': 'bias',
-                               'exptime': 0.0001,
-                               'observer': 'Galileo Galileo',
-                               'object': 'bias',
-                               'filter': '',
-                               'space key': 1,
-                               'image': iname})
+            warnings.simplefilter('ignore', category=fits.verify.VerifyWarning)
+            hdr = fits.Header({
+                'obstype': 'bias', 'exptime': 0.0001, 'observer': 'Galileo Galileo', 'object': 'bias', 'filter': '',
+                'space key': 1, 'image': iname
+            })
             hdu = fits.PrimaryHDU(np.ones((8, 8), dtype=np.int16), hdr)
             hdu.writeto(fname)
         files_list.append(str(fname))
@@ -84,13 +73,10 @@ def create_test_files(tmpdir, extension='fits'):
         fname = tmpdir / iname
         if fname.is_file():
             continue
-        hdr = fits.Header({'obstype': 'flat',
-                           'exptime': 10.0,
-                           'observer': 'Galileo Galileo',
-                           'object': 'flat',
-                           'filter': 'V',
-                           'space key': 1,
-                           'image': iname})
+        hdr = fits.Header({
+            'obstype': 'flat', 'exptime': 10.0, 'observer': 'Galileo Galileo', 'object': 'flat', 'filter': 'V',
+            'space key': 1, 'image': iname
+        })
         hdu = fits.PrimaryHDU(np.ones((8, 8), dtype=np.int16), hdr)
         hdu.writeto(fname)
         files_list.append(str(fname))
@@ -101,13 +87,10 @@ def create_test_files(tmpdir, extension='fits'):
         fname = tmpdir / iname
         if fname.is_file():
             continue
-        hdr = fits.Header({'obstype': 'science',
-                           'exptime': 1.0,
-                           'observer': 'Galileo Galileo',
-                           'object': 'Moon',
-                           'filter': 'V',
-                           'space key': 1,
-                           'image': iname})
+        hdr = fits.Header({
+            'obstype': 'science', 'exptime': 1.0, 'observer': 'Galileo Galileo', 'object': 'Moon', 'filter': 'V',
+            'space key': 1, 'image': iname
+        })
         hdu = fits.PrimaryHDU(np.ones((8, 8), dtype=np.int16), hdr)
         hdu.writeto(fname)
         files_list.append(str(fname))
@@ -116,6 +99,7 @@ def create_test_files(tmpdir, extension='fits'):
 
 
 class Test_FitsFileGroup():
+
     def test_fg_creation_empty(self):
         fg = FitsFileGroup()
         assert_is_instance(fg, FitsFileGroup)
@@ -123,20 +107,20 @@ class Test_FitsFileGroup():
 
     def test_fg_create_filegroup(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits_gz', compression=True)
+        fg = FitsFileGroup(location=tmpdir / 'fits_gz', compression=True)
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 30)
         assert_equal(sorted(fg.files), sorted(flist['fits.gz']))
 
     def test_fg_create_filegroup_without_compression(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 30)
         assert_equal(sorted(fg.files), sorted(flist['fits']))
 
         # Default is False
-        fg = FitsFileGroup(location=tmpdir/'fits')
+        fg = FitsFileGroup(location=tmpdir / 'fits')
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 30)
         assert_equal(sorted(fg.files), sorted(flist['fits']))
@@ -150,24 +134,23 @@ class Test_FitsFileGroup():
 
     def test_fg_creation_files_and_location_error(self, tmpdir):
         tmpdir, flist = tmpdir
-        with pytest.raises(ValueError,
-                           match='You can only specify either files or '
+        with pytest.raises(ValueError, match='You can only specify either files or '
                            'location.'):
-            _fg = FitsFileGroup(location=tmpdir/'fits', files=flist['fits'])
+            _fg = FitsFileGroup(location=tmpdir / 'fits', files=flist['fits'])
 
     def test_fg_creation_no_std_extension(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fts')
+        fg = FitsFileGroup(location=tmpdir / 'fts')
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 30)
         assert_equal(sorted(fg.files), sorted(flist['fts']))
 
-        fg = FitsFileGroup(location=tmpdir/'fit')
+        fg = FitsFileGroup(location=tmpdir / 'fit')
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 30)
         assert_equal(sorted(fg.files), sorted(flist['fit']))
 
-        fg = FitsFileGroup(location=tmpdir/'fz')
+        fg = FitsFileGroup(location=tmpdir / 'fz')
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 30)
         assert_equal(sorted(fg.files), sorted(flist['fz']))
@@ -175,13 +158,13 @@ class Test_FitsFileGroup():
     def test_fg_creation_glob_include_exclude(self, tmpdir):
         tmpdir, flist = tmpdir
         # only bias
-        fg = FitsFileGroup(location=tmpdir/'fits', glob_include='*bias*')
+        fg = FitsFileGroup(location=tmpdir / 'fits', glob_include='*bias*')
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 10)
         assert_equal(sorted(fg.files), sorted(flist['fits'][:10]))
 
         # everything except bias
-        fg = FitsFileGroup(location=tmpdir/'fits', glob_exclude='*bias*')
+        fg = FitsFileGroup(location=tmpdir / 'fits', glob_exclude='*bias*')
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 20)
         assert_equal(sorted(fg.files), sorted(flist['fits'][10:]))
@@ -189,7 +172,7 @@ class Test_FitsFileGroup():
     @pytest.mark.parametrize('hdu', [1, 'image'])
     def test_fg_creation_custom_hdu(self, tmpdir, hdu):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=str(tmpdir/'custom_hdu'), ext=hdu)
+        fg = FitsFileGroup(location=str(tmpdir / 'custom_hdu'), ext=hdu)
         assert_is_instance(fg, FitsFileGroup)
         assert_equal(len(fg), 10)
         assert_equal(sorted(fg.files), sorted(flist['custom_hdu']))
@@ -200,7 +183,7 @@ class Test_FitsFileGroup():
 
     def test_fg_filtered_single_key(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         bias_files = flist['fits'][:10]
         flat_files = flist['fits'][10:20]
         sci_files = flist['fits'][20:]
@@ -208,33 +191,28 @@ class Test_FitsFileGroup():
         # object keyword
         fg_b = fg.filtered({'object': 'bias'})
         assert_equal(len(fg_b), 10)
-        assert_equal(sorted(fg_b.files),
-                     sorted(bias_files))
+        assert_equal(sorted(fg_b.files), sorted(bias_files))
 
         # filter keyword
         fg_v = fg.filtered({'filter': 'V'})
         assert_equal(len(fg_v), 20)
-        assert_equal(sorted(fg_v.files),
-                     sorted(flat_files + sci_files))
+        assert_equal(sorted(fg_v.files), sorted(flat_files + sci_files))
 
         # Hierarch key with space
         fg_s = fg.filtered({'space key': 1})
         assert_equal(len(fg_s), 30)
-        assert_equal(sorted(fg_s.files),
-                     sorted(bias_files + flat_files + sci_files))
+        assert_equal(sorted(fg_s.files), sorted(bias_files + flat_files + sci_files))
 
     def test_fg_filtered_multiple_key(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
-        nfg = fg.filtered({'object': 'Moon',
-                           'exptime': 1.0,
-                           'image': 'object_4_v.fits'})
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
+        nfg = fg.filtered({'object': 'Moon', 'exptime': 1.0, 'image': 'object_4_v.fits'})
         assert_equal(len(nfg), 1)
         assert_equal(nfg.files, [flist['fits'][24]])
 
     def test_fg_filtered_empty(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
 
         # non existing key
         with pytest.raises(KeyError):
@@ -248,14 +226,13 @@ class Test_FitsFileGroup():
 
     def test_fg_getitem_column(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         obj_column = fg['object']
-        assert_equal(sorted(obj_column),
-                     sorted(['bias']*10+['flat']*10+['Moon']*10))
+        assert_equal(sorted(obj_column), sorted(['bias'] * 10 + ['flat'] * 10 + ['Moon'] * 10))
 
     def test_fg_getitem_single_file(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         row = fg[1]
         assert_is_instance(row, FitsFileGroup)
         assert_equal(len(row), 1)
@@ -263,7 +240,7 @@ class Test_FitsFileGroup():
 
     def test_fg_getitem_slice(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         row = fg[2:5]
         assert_is_instance(row, FitsFileGroup)
         assert_equal(len(row), 3)
@@ -273,7 +250,7 @@ class Test_FitsFileGroup():
         tmpdir, flist = tmpdir
         flist = flist['fits']
         files = [flist[2], flist[4]]
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
 
         row = fg[[2, 4]]
         assert_is_instance(row, FitsFileGroup)
@@ -287,7 +264,7 @@ class Test_FitsFileGroup():
 
     def test_fg_getitem_empty(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         row = fg[[]]
         assert_is_instance(row, FitsFileGroup)
         assert_equal(len(row), 0)
@@ -295,56 +272,54 @@ class Test_FitsFileGroup():
 
     def test_fg_getitem_keyerror(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         with pytest.raises(KeyError):
             fg['NonExistingKey']
 
     def test_fg_getitem_keyerror_type(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         with pytest.raises(KeyError):
             fg[1.0]
 
     def test_fg_setitem_str(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         fg.add_column('new_column')
-        fg['new_column'] = ['test']*len(fg)
-        assert_equal(sorted(fg['new_column']), ['test']*len(fg))
+        fg['new_column'] = ['test'] * len(fg)
+        assert_equal(sorted(fg['new_column']), ['test'] * len(fg))
 
     def test_fg_setitem_tuple(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
-        fg.add_column('new_column', values=['test']*len(fg))
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
+        fg.add_column('new_column', values=['test'] * len(fg))
         fg['new_column', -1] = 'test1'
-        expect = ['test']*len(fg)
+        expect = ['test'] * len(fg)
         expect[-1] = 'test1'
         assert_equal(sorted(fg['new_column']), expect)
 
     def test_fg_group_by(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i in fg.group_by('object'):
             assert_is_instance(i, FitsFileGroup)
             assert_equal(len(i.values('object', unique=True)), 1)
-            assert_in(i.values('object', unique=True)[0],
-                      ['bias', 'flat', 'Moon'])
+            assert_in(i.values('object', unique=True)[0], ['bias', 'flat', 'Moon'])
             assert_equal(len(i), 10)
 
     def test_fg_group_by_used_id(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         fg.add_column('id', values=np.arange(len(fg)))
         for i in fg.group_by('object'):
             assert_is_instance(i, FitsFileGroup)
             assert_equal(len(i.values('object', unique=True)), 1)
-            assert_in(i.values('object', unique=True)[0],
-                      ['bias', 'flat', 'Moon'])
+            assert_in(i.values('object', unique=True)[0], ['bias', 'flat', 'Moon'])
             assert_equal(len(i), 10)
 
     def test_fg_remove_file_int(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
 
         fg.remove_file(0)
         assert_equal(len(fg), 29)
@@ -356,7 +331,7 @@ class Test_FitsFileGroup():
 
     def test_fg_remove_file_str(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
 
         fg.remove_file(flist['fits'][0])
         assert_equal(len(fg), 29)
@@ -371,50 +346,50 @@ class Test_FitsFileGroup():
 
 
 class Test_FitsFileGroup_Properties():
+
     def test_fg_keys(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
-        assert_equal(fg.keys,
-                     ['__file', 'simple', 'bitpix', 'naxis', 'naxis1',
-                      'naxis2', 'obstype', 'exptime', 'observer', 'object',
-                      'filter', 'space key', 'image'])
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
+        assert_equal(fg.keys, [
+            '__file', 'simple', 'bitpix', 'naxis', 'naxis1', 'naxis2', 'obstype', 'exptime', 'observer', 'object',
+            'filter', 'space key', 'image'
+        ])
 
 
 class Test_ListFitsFiles():
+
     def test_list_custom_extension(self, tmpdir):
         tmpdir, flist = tmpdir
-        found_files = list_fits_files(tmpdir/'custom',
-                                      fits_extensions='.myfits')
+        found_files = list_fits_files(tmpdir / 'custom', fits_extensions='.myfits')
         assert_equal(sorted(found_files), sorted(flist['myfits']))
 
-        found_files = list_fits_files(tmpdir/'custom',
-                                      fits_extensions=['.myfits',
-                                                       '.otherfits'])
+        found_files = list_fits_files(tmpdir / 'custom', fits_extensions=['.myfits', '.otherfits'])
         assert_equal(sorted(found_files), sorted(flist['custom']))
 
     @pytest.mark.parametrize('ext', ['fits', 'fz', 'fit', 'fts'])
     def test_list_no_extension(self, tmpdir, ext):
         tmpdir, flist = tmpdir
-        found_files = list_fits_files(tmpdir/f'{ext}')
+        found_files = list_fits_files(tmpdir / f'{ext}')
         assert_equal(sorted(found_files), sorted(flist[ext]))
 
     def test_list_glob_include(self, tmpdir):
         tmpdir, flist = tmpdir
-        found_files = list_fits_files(tmpdir/'fits', glob_include='*bias*')
+        found_files = list_fits_files(tmpdir / 'fits', glob_include='*bias*')
         # must find only bias
         assert_equal(sorted(found_files), sorted(flist['fits'][:10]))
 
     def test_list_glob_exclude(self, tmpdir):
         tmpdir, flist = tmpdir
-        found_files = list_fits_files(tmpdir/'fits', glob_exclude='*bias*')
+        found_files = list_fits_files(tmpdir / 'fits', glob_exclude='*bias*')
         # find everything except bias
         assert_equal(sorted(found_files), sorted(flist['fits'][10:]))
 
 
 class Test_FitsFileGroup_Paths():
+
     def test_fg_full_path_file(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i in range(len(fg)):
             assert_equal(fg.full_path(i), str(flist['fits'][i]))
         for f in fg.files:
@@ -422,8 +397,7 @@ class Test_FitsFileGroup_Paths():
 
     def test_fg_full_path_file_db(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False,
-                           database=tmpdir/'fits'/'database.db')
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False, database=tmpdir / 'fits' / 'database.db')
 
         for i in range(len(fg)):
             assert_equal(fg.full_path(i), str(flist['fits'][i]))
@@ -432,13 +406,12 @@ class Test_FitsFileGroup_Paths():
 
         # but the files must be stored relativelly in database
         for i in range(len(fg)):
-            assert_equal(fg['__file'][i],
-                         os.path.relpath(flist['fits'][i], tmpdir/'fits'))
+            assert_equal(fg['__file'][i], os.path.relpath(flist['fits'][i], tmpdir / 'fits'))
 
     def test_fg_relative_path_file(self, tmpdir):
         # no database means full paths
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i in range(len(fg)):
             assert_equal(fg.relative_path(flist['fits'][i]), flist['fits'][i])
 
@@ -448,21 +421,19 @@ class Test_FitsFileGroup_Paths():
     def test_fg_relative_path_file_db(self, tmpdir):
         # database means relative paths
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False,
-                           database=tmpdir/'fits'/'database.db')
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False, database=tmpdir / 'fits' / 'database.db')
         for i in range(len(fg)):
-            assert_equal(fg.relative_path(flist['fits'][i]),
-                         os.path.relpath(flist['fits'][i], tmpdir/'fits'))
+            assert_equal(fg.relative_path(flist['fits'][i]), os.path.relpath(flist['fits'][i], tmpdir / 'fits'))
 
         for f in fg.files:
-            assert_equal(fg.relative_path(f),
-                         os.path.relpath(f, tmpdir/'fits'))
+            assert_equal(fg.relative_path(f), os.path.relpath(f, tmpdir / 'fits'))
 
 
 class Test_FitsFileGroup_Yielders:
+
     def test_fg_yield_files(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i, f in enumerate(fg.hdus()):
             with fits.open(flist['fits'][i]) as hdul:
                 h = hdul[0]
@@ -472,25 +443,24 @@ class Test_FitsFileGroup_Yielders:
 
     def test_fg_yield_headers(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i, h in enumerate(fg.headers()):
             assert_is_instance(h, fits.Header)
             assert_equal(h, fits.getheader(flist['fits'][i]))
 
     def test_fg_yield_data(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i, d in enumerate(fg.data()):
             assert_is_instance(d, np.ndarray)
             assert_equal(d, fits.getdata(flist['fits'][i]))
 
     def test_fg_yield_framedata(self, tmpdir):
         tmpdir, flist = tmpdir
-        fg = FitsFileGroup(location=tmpdir/'fits', compression=False)
+        fg = FitsFileGroup(location=tmpdir / 'fits', compression=False)
         for i, d in enumerate(fg.framedata()):
             assert_is_instance(d, FrameData)
-            frame = FrameData(fits.getdata(flist['fits'][i]),
-                              header=fits.getheader(flist['fits'][i]))
+            frame = FrameData(fits.getdata(flist['fits'][i]), header=fits.getheader(flist['fits'][i]))
             assert_equal(d.data, frame.data)
             assert_equal(d.header, frame.header)
 
@@ -536,10 +506,8 @@ class Test_FitsFileGroup_Yielders:
         f1 = tmp_path / 'img1.fits'
         f2 = tmp_path / 'img2.fits'
         fits.PrimaryHDU(np.ones((3, 3), dtype=np.float32)).writeto(f1)
-        fits.HDUList([
-            fits.PrimaryHDU(),
-            fits.ImageHDU(np.full((3, 3), 2.0, dtype=np.float32), name='SCI', ver=2),
-        ]).writeto(f2)
+        fits.HDUList([fits.PrimaryHDU(),
+                      fits.ImageHDU(np.full((3, 3), 2.0, dtype=np.float32), name='SCI', ver=2)]).writeto(f2)
 
         opened_hduls = []
         real_open = fits.open
@@ -576,6 +544,7 @@ class Test_FitsFileGroup_Yielders:
 
 
 class Test_FitsFileGroup_Regressions:
+
     def test_list_fits_files_metachars_multiple_globs_and_generators(self, tmp_path):
         bracket_dir = tmp_path / 'night[1]'
         bracket_dir.mkdir()
@@ -590,19 +559,14 @@ class Test_FitsFileGroup_Regressions:
         found_all = list_fits_files(bracket_dir)
         assert_equal(found_all, sorted([str(b_file), str(f_file), str(s_file)]))
 
-        # Multiple glob_include patterns combine with logical OR and accept generators
-        found_inc = list_fits_files(
-            bracket_dir,
-            fits_extensions=(ext for ext in ('.fits', '.fts')),
-            glob_include=(pat for pat in ('*bias*', '*sci*')),
-        )
+        # Multiple glob_include patterns combine with logical OR and accept
+        # generators
+        found_inc = list_fits_files(bracket_dir, fits_extensions=(ext for ext in ('.fits', '.fts')),
+                                    glob_include=(pat for pat in ('*bias*', '*sci*')))
         assert_equal(found_inc, sorted([str(b_file), str(s_file)]))
 
         # Multiple glob_exclude patterns and empty extensions
-        found_exc = list_fits_files(
-            bracket_dir,
-            glob_exclude=['*bias*', '*flat*'],
-        )
+        found_exc = list_fits_files(bracket_dir, glob_exclude=['*bias*', '*flat*'])
         assert_equal(found_exc, [str(s_file)])
         assert_equal(list_fits_files(bracket_dir, fits_extensions=[]), [])
 
@@ -613,27 +577,20 @@ class Test_FitsFileGroup_Regressions:
         for path, name in ((f1, 'bias'), (f2, 'flat')):
             fits.HDUList([
                 fits.PrimaryHDU(),
-                fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': name}),
-                              name='SCI', ver=2),
+                fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': name}), name='SCI', ver=2)
             ]).writeto(path)
 
-        fg = FitsFileGroup(
-            location=tmp_path,
-            ext=('SCI', 2),
-            fits_ext=['.myfits', '.otherfits'],
-            glob_include=['*bias*', '*flat*'],
-            glob_exclude='json:ignore*',
-            database=db_path,
-        )
+        fg = FitsFileGroup(location=tmp_path, ext=('SCI', 2), fits_ext=['.myfits', '.otherfits'],
+                           glob_include=['*bias*', '*flat*'], glob_exclude='json:ignore*', database=db_path)
         assert_equal(len(fg), 2)
         del fg
 
-        # Reopen without update=True keeps cached 2 rows even after adding a 3rd file
+        # Reopen without update=True keeps cached 2 rows even after adding a
+        # 3rd file
         f3 = tmp_path / 'bias_2.myfits'
         fits.HDUList([
             fits.PrimaryHDU(),
-            fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'bias2'}),
-                          name='SCI', ver=2),
+            fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'bias2'}), name='SCI', ver=2)
         ]).writeto(f3)
 
         reopened = FitsFileGroup(database=db_path, update=False)
@@ -667,11 +624,13 @@ class Test_FitsFileGroup_Regressions:
             sub.update(files=[f_plain])
             assert_equal(len(sub), 1)
 
-        # Disabling compression in update() must override stored compression=True
+        # Disabling compression in update() must override stored
+        # compression=True
         fg.update(compression=False)
         assert_equal(fg.files, [str(f_plain)])
 
-        # Passing files=[...] to update() on a location-backed group must not raise ValueError
+        # Passing files=[...] to update() on a location-backed group must not
+        # raise ValueError
         fg.update(files=[f_gz])
         assert_equal(fg.files, [str(f_gz)])
 
@@ -691,7 +650,8 @@ class Test_FitsFileGroup_Regressions:
         assert_equal(fg.full_path(Path(f1)), str(f1))
         assert_equal(fg.full_path(np.int64(0)), str(f1))
 
-        # Scalar booleans are rejected across indexing, full_path, and remove_file
+        # Scalar booleans are rejected across indexing, full_path, and
+        # remove_file
         for bad_bool in (True, False, np.bool_(True)):
             with pytest.raises(KeyError):
                 _ = fg[bad_bool]
@@ -719,18 +679,9 @@ class Test_FitsFileGroup_Regressions:
         f1 = tmp_path / 'a.fits'
         f2 = tmp_path / 'b.fits'
         f3 = tmp_path / 'c.fits'
-        fits.PrimaryHDU(
-            np.ones((2, 2)),
-            header=fits.Header({'OBJECT': 'star1', 'OPTKEY': 'keep'}),
-        ).writeto(f1)
-        fits.PrimaryHDU(
-            np.ones((2, 2)),
-            header=fits.Header({'OBJECT': 'star2'}),
-        ).writeto(f2)
-        fits.PrimaryHDU(
-            np.ones((2, 2)),
-            header=fits.Header({'OBJECT': 'star3', 'OPTKEY': 'keep'}),
-        ).writeto(f3)
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'star1', 'OPTKEY': 'keep'})).writeto(f1)
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'star2'})).writeto(f2)
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'star3', 'OPTKEY': 'keep'})).writeto(f3)
 
         fg = FitsFileGroup(files=[f1, f2, f3])
 
@@ -749,7 +700,8 @@ class Test_FitsFileGroup_Regressions:
         reordered = fg[[1, 0]]
         assert_equal(reordered.files, [str(f3), str(f2)])
 
-        # Assigning a new column directly creates and populates it; existing errors propagate
+        # Assigning a new column directly creates and populates it; existing
+        # errors propagate
         fg['direct_col'] = [np.bool_(True), np.bool_(False)]
         assert_equal(fg['direct_col'], [1, 0])
         with pytest.raises(ValueError, match='already exists'):
@@ -769,27 +721,19 @@ class Test_FitsFileGroup_Regressions:
         with pytest.raises(TypeError):
             fg.filtered({'object': object()})
 
-        # Legacy Base32-encoded column names in existing SQLite DBs remain readable
+        # Legacy Base32-encoded column names in existing SQLite DBs remain
+        # readable
         legacy_db = tmp_path / 'legacy.db'
         b32_name = '__b32__' + base64.b32encode(b'space key').decode('ascii').rstrip('=')
         con = sqlite3.connect(legacy_db)
-        con.execute(
-            'CREATE TABLE astropop_metadata (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
-            'glob_include, glob_exclude, location, compression, ext, fits_ext);'
-        )
+        con.execute('CREATE TABLE astropop_metadata (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
+                    'glob_include, glob_exclude, location, compression, ext, fits_ext);')
         con.execute(
             'INSERT INTO astropop_metadata (glob_include, glob_exclude, location, '
-            'compression, ext, fits_ext) VALUES (?, ?, ?, ?, ?, ?);',
-            (None, None, None, 0, 0, None),
-        )
-        con.execute(
-            f'CREATE TABLE headers (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
-            f'__file, "{b32_name}");'
-        )
-        con.execute(
-            f'INSERT INTO headers (__file, "{b32_name}") VALUES (?, ?);',
-            ('a.fits', 7),
-        )
+            'compression, ext, fits_ext) VALUES (?, ?, ?, ?, ?, ?);', (None, None, None, 0, 0, None))
+        con.execute(f'CREATE TABLE headers (__id__ INTEGER PRIMARY KEY AUTOINCREMENT, '
+                    f'__file, "{b32_name}");')
+        con.execute(f'INSERT INTO headers (__file, "{b32_name}") VALUES (?, ?);', ('a.fits', 7))
         con.commit()
         con.close()
 
