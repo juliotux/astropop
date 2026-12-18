@@ -3,20 +3,24 @@
 
 from __future__ import annotations
 
-import numpy.typing as _npt
-from .._typing import NumberArray as _NumberArray
+from typing import TypeAlias as _TypeAlias
 
 import numpy as np
-from astropy.stats import gaussian_fwhm_to_sigma
+import numpy.typing as _npt
 from astropy.modeling import Fittable1DModel, Fittable2DModel, Parameter
+from astropy.stats import gaussian_fwhm_to_sigma
 
+from .._typing import NumberArray as _NumberArray
 
-__all__ = ['MoffatEquations', 'PSFMoffat2D', 'PSFMoffat1D', 'PSFMoffatRadial',
-           'GaussianEquations', 'PSFGaussian2D', 'PSFGaussian1D',
-           'PSFGaussianRadial']
+# Keep evaluate's PEP 484 type comments short enough for the style limit.
+_A: _TypeAlias = _npt.ArrayLike
 
+__all__ = [
+    'MoffatEquations', 'PSFMoffat2D', 'PSFMoffat1D', 'PSFMoffatRadial', 'GaussianEquations', 'PSFGaussian2D',
+    'PSFGaussian1D', 'PSFGaussianRadial'
+]
 
-TWO_PI = 2*np.pi
+TWO_PI = 2 * np.pi
 SQRT_TWO_PI = np.sqrt(TWO_PI)
 
 
@@ -34,24 +38,24 @@ class MoffatEquations:
     >>> print(f'{MoffatEquations.fwhm(width=2., power=2.5):.3f}')
     2.261
     """
+
     @staticmethod
     def normalize(width: _npt.ArrayLike, power: _npt.ArrayLike) -> _NumberArray:
         """Normalization factor for 2D distribution."""
-        return (power - 1)/(np.pi*width**2)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        return (power - 1) / (np.pi * width**2)
 
     @staticmethod
     def fwhm(width: _npt.ArrayLike, power: _npt.ArrayLike) -> _NumberArray:
         """Get FWHM based on Moffat width."""
-        return 2*width*np.sqrt(2**(1/power) - 1)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        return 2 * width * np.sqrt(2**(1 / power) - 1)
 
     @staticmethod
-    def model_radial(
-        r: _npt.ArrayLike,
-        width: _npt.ArrayLike,
-        power: _npt.ArrayLike,
-        flux: _npt.ArrayLike,
-        sky: _npt.ArrayLike,
-    ) -> _NumberArray:
+    def model_radial(r: _npt.ArrayLike, width: _npt.ArrayLike, power: _npt.ArrayLike, flux: _npt.ArrayLike,
+                     sky: _npt.ArrayLike) -> _NumberArray:
         """Radial Moffat model.
 
         Parameters
@@ -73,19 +77,18 @@ class MoffatEquations:
         values
             Values of the model at r.
         """
-        # multiply by pi to normalize in 1D
-        a = flux*2*(power - 1)/(width**2)
-        return sky + a*(1 + (r/width)**2)**(-power)
+        r = np.asarray(r)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        flux = np.asarray(flux)
+        sky = np.asarray(sky)
+        # Historical radial amplitude: 2*pi times the normalized 2D peak.
+        a = flux * TWO_PI * MoffatEquations.normalize(width, power)
+        return sky + a * (1 + (r / width)**2)**(-power)
 
     @staticmethod
-    def model_1d(
-        x: _npt.ArrayLike,
-        x0: _npt.ArrayLike,
-        width: _npt.ArrayLike,
-        power: _npt.ArrayLike,
-        flux: _npt.ArrayLike,
-        sky: _npt.ArrayLike,
-    ) -> _NumberArray:
+    def model_1d(x: _npt.ArrayLike, x0: _npt.ArrayLike, width: _npt.ArrayLike, power: _npt.ArrayLike,
+                 flux: _npt.ArrayLike, sky: _npt.ArrayLike) -> _NumberArray:
         """1D Moffat model.
 
         Parameters
@@ -109,20 +112,18 @@ class MoffatEquations:
         values
             Values of the model at x.
         """
-        a = flux*2*(power - 1)/(width**2)
-        return sky + a*(1 + ((x - x0)/width)**2)**(-power)
+        x = np.asarray(x)
+        x0 = np.asarray(x0)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        flux = np.asarray(flux)
+        sky = np.asarray(sky)
+        a = flux * TWO_PI * MoffatEquations.normalize(width, power)
+        return sky + a * (1 + ((x - x0) / width)**2)**(-power)
 
     @staticmethod
-    def model_2d(
-        x: _npt.ArrayLike,
-        y: _npt.ArrayLike,
-        x0: _npt.ArrayLike,
-        y0: _npt.ArrayLike,
-        width: _npt.ArrayLike,
-        power: _npt.ArrayLike,
-        flux: _npt.ArrayLike,
-        sky: _npt.ArrayLike,
-    ) -> _NumberArray:
+    def model_2d(x: _npt.ArrayLike, y: _npt.ArrayLike, x0: _npt.ArrayLike, y0: _npt.ArrayLike, width: _npt.ArrayLike,
+                 power: _npt.ArrayLike, flux: _npt.ArrayLike, sky: _npt.ArrayLike) -> _NumberArray:
         """2D Moffat model.
 
         Parameters
@@ -145,13 +146,23 @@ class MoffatEquations:
         values
             Values of the model at (x, y).
         """
-        a = flux*(power - 1)/(np.pi*width**2)
+        x = np.asarray(x)
+        y = np.asarray(y)
+        x0 = np.asarray(x0)
+        y0 = np.asarray(y0)
+        width = np.asarray(width)
+        power = np.asarray(power)
+        flux = np.asarray(flux)
+        sky = np.asarray(sky)
+        a = flux * MoffatEquations.normalize(width, power)
         r_sq = (x - x0)**2 + (y - y0)**2
-        return sky + a*(1 + r_sq/(width**2))**(-power)
+        return sky + a * (1 + r_sq / (width**2))**(-power)
 
 
 # Astropy interprets evaluate annotations as units. Use PEP 484 type comments
 # on those six methods to keep static types without changing unit handling.
+# Model.evaluate is an abstract placeholder inferred as returning None in
+# Astropy; suppress only that upstream override diagnostic on these methods.
 class PSFMoffat2D(Fittable2DModel):
     """2D Moffat profile with an additive constant sky.
 
@@ -185,35 +196,46 @@ class PSFMoffat2D(Fittable2DModel):
     >>> from astropop.math.models import PSFMoffat2D
     >>> profile = PSFMoffat2D(flux=100., sky=10., width=2., power=2.5)
 
-    >>> # The 2D flux is an integral over the plane, not the central pixel value.
+    >>> # The 2D flux is integrated over the plane.
     >>> print(f'{profile(0., 0.):.2f}')
     21.94
     """
 
     x_0 = Parameter(default=0, description='X center')
     y_0 = Parameter(default=0, description='Y center')
-    flux = Parameter(default=1, fixed=False,
-                     description='Total integrated flux',
-                     bounds=(0, None))
-    width = Parameter(default=1, fixed=False, bounds=(0, None),
-                      description='Moffat width parameter',)
-    power = Parameter(default=1.5, fixed=False, bounds=(1, None),
-                      description='Moffat power parameter')
-    sky = Parameter(default=0, fixed=False,
-                    description='Sky level')
+    flux = Parameter(default=1, fixed=False, description='Total integrated flux', bounds=(0, None))
+    width = Parameter(default=1, fixed=False, bounds=(1e-12, None), description='Moffat width parameter')
+    power = Parameter(default=1.5, fixed=False, bounds=(1 + 1e-6, None), description='Moffat power parameter')
+    sky = Parameter(default=0, fixed=False, description='Sky level')
 
     @staticmethod
-    def evaluate(x, y, x_0, y_0, flux, width, power, sky):
-        # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the normalized profile and additive sky at the supplied coordinates."""
-        return MoffatEquations.model_2d(x, y, x_0, y_0, width=width,
-                                        power=power, flux=flux, sky=sky)
+    def evaluate(  # pyright: ignore[reportIncompatibleMethodOverride]
+            x, y, x_0, y_0, flux, width, power, sky):
+        # type: (_A, _A, _A, _A, _A, _A, _A, _A) -> _NumberArray
+        """Evaluate the normalized profile and additive sky at the supplied
+        coordinates.
+        """
+        return MoffatEquations.model_2d(x, y, x_0, y_0, width=width, power=power, flux=flux, sky=sky)
+
+    @staticmethod
+    def fit_deriv(x: _npt.ArrayLike, y: _npt.ArrayLike, x_0: _NumberArray, y_0: _NumberArray, flux: _NumberArray,
+                  width: _NumberArray, power: _NumberArray, sky: _NumberArray) -> list[_NumberArray]:
+        """Differentiate the flux-normalized Moffat profile and sky."""
+        dx, dy = np.asarray(x) - x_0, np.asarray(y) - y_0
+        r2 = dx**2 + dy**2
+        t = 1 + r2 / width**2
+        shape = MoffatEquations.normalize(width, power) * t**(-power)
+        profile = flux * shape
+        return [
+            profile * 2 * power * dx / (width**2 * t), profile * 2 * power * dy / (width**2 * t), shape,
+            profile * (-2 / width + 2 * power * r2 / (width**3 * t)), profile * (1 / (power - 1) - np.log(t)),
+            np.ones_like(profile)
+        ]
 
     @property
     def fwhm(self) -> _NumberArray:
         """Full width at half maximum in the model coordinate units."""
-        return MoffatEquations.fwhm(width=self.width,
-                                    power=self.power)
+        return MoffatEquations.fwhm(width=self.width, power=self.power)
 
 
 class PSFMoffat1D(Fittable1DModel):
@@ -250,32 +272,39 @@ class PSFMoffat1D(Fittable1DModel):
     >>> from astropop.math.models import PSFMoffat1D
     >>> profile = PSFMoffat1D(flux=100., sky=10., width=2., power=2.5)
 
-    >>> # Here flux is an amplitude coefficient rather than a one-dimensional integral.
+    >>> # Here flux controls the peak, rather than a 1D integral.
     >>> print(f'{profile(0.):.2f}')
     85.00
     """
 
     x_0 = Parameter(default=0, description='X center')
-    flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='Amplitude coefficient')
-    width = Parameter(default=1, fixed=False, bounds=(0, None),
-                      description='Moffat width parameter',)
-    power = Parameter(default=1.5, fixed=False, bounds=(1, None),
-                      description='Moffat power parameter')
+    flux = Parameter(default=1, fixed=False, bounds=(0, None), description='Amplitude coefficient')
+    width = Parameter(default=1, fixed=False, bounds=(1e-12, None), description='Moffat width parameter')
+    power = Parameter(default=1.5, fixed=False, bounds=(1 + 1e-6, None), description='Moffat power parameter')
     sky = Parameter(default=0, fixed=False, description='Sky level')
 
     @staticmethod
-    def evaluate(x, x_0, flux, width, power, sky):
-        # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the 1D Moffat profile and additive sky at the supplied coordinates."""
-        return MoffatEquations.model_1d(x, x0=x_0, width=width, power=power,
-                                        flux=flux, sky=sky)
+    def evaluate(  # pyright: ignore[reportIncompatibleMethodOverride]
+            x, x_0, flux, width, power, sky):
+        # type: (_A, _A, _A, _A, _A, _A) -> _NumberArray
+        """Evaluate the 1D Moffat profile and additive sky at the supplied
+        coordinates.
+        """
+        return MoffatEquations.model_1d(x, x0=x_0, width=width, power=power, flux=flux, sky=sky)
+
+    @staticmethod
+    def fit_deriv(x: _npt.ArrayLike, x_0: _NumberArray, flux: _NumberArray, width: _NumberArray, power: _NumberArray,
+                  sky: _NumberArray) -> list[_NumberArray]:
+        """Differentiate the historical Moffat amplitude, center and sky."""
+        dx = np.asarray(x) - x_0
+        shape, dw, dp, ds = PSFMoffatRadial.fit_deriv(dx, flux, width, power, sky)
+        center = flux * shape * 2 * power * dx / (width**2 + dx**2)
+        return [center, shape, dw, dp, ds]
 
     @property
     def fwhm(self) -> _NumberArray:
         """Full width at half maximum in the model coordinate units."""
-        return MoffatEquations.fwhm(width=self.width,
-                                    power=self.power)
+        return MoffatEquations.fwhm(width=self.width, power=self.power)
 
 
 class PSFMoffatRadial(Fittable1DModel):
@@ -310,31 +339,42 @@ class PSFMoffatRadial(Fittable1DModel):
     >>> from astropop.math.models import PSFMoffatRadial
     >>> profile = PSFMoffatRadial(flux=100., sky=10., width=2., power=2.5)
 
-    >>> # This radial helper uses the Moffat amplitude coefficient, not a flux integral.
+    >>> # The radial amplitude coefficient is not a flux integral.
     >>> print(f'{profile(0.):.2f}')
     85.00
     """
 
-    flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='Amplitude coefficient')
-    width = Parameter(default=1, fixed=False, bounds=(0, None),
-                      description='Moffat width parameter')
-    power = Parameter(default=1.5, fixed=False, bounds=(1, None),
-                      description='Moffat power parameter')
+    flux = Parameter(default=1, fixed=False, bounds=(0, None), description='Amplitude coefficient')
+    width = Parameter(default=1, fixed=False, bounds=(1e-12, None), description='Moffat width parameter')
+    power = Parameter(default=1.5, fixed=False, bounds=(1 + 1e-6, None), description='Moffat power parameter')
     sky = Parameter(default=0, fixed=False, description='Sky level')
 
     @staticmethod
-    def evaluate(x, flux, width, power, sky):
-        # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the radial Moffat profile and additive sky at the supplied radii."""
-        return MoffatEquations.model_radial(x, width=width, power=power,
-                                            flux=flux, sky=sky)
+    def evaluate(  # pyright: ignore[reportIncompatibleMethodOverride]
+            x, flux, width, power, sky):
+        # type: (_A, _A, _A, _A, _A) -> _NumberArray
+        """Evaluate the radial Moffat profile and additive sky at the supplied
+        radii.
+        """
+        return MoffatEquations.model_radial(x, width=width, power=power, flux=flux, sky=sky)
+
+    @staticmethod
+    def fit_deriv(x: _npt.ArrayLike, flux: _NumberArray, width: _NumberArray, power: _NumberArray,
+                  sky: _NumberArray) -> list[_NumberArray]:
+        """Differentiate the radial Moffat amplitude, width, power and sky."""
+        r2 = np.asarray(x)**2
+        t = 1 + r2 / width**2
+        shape = TWO_PI * MoffatEquations.normalize(width, power) * t**(-power)
+        profile = flux * shape
+        return [
+            shape, profile * (-2 / width + 2 * power * r2 / (width**3 * t)), profile * (1 / (power - 1) - np.log(t)),
+            np.ones_like(profile)
+        ]
 
     @property
     def fwhm(self) -> _NumberArray:
         """Full width at half maximum in the model coordinate units."""
-        return MoffatEquations.fwhm(width=self.width,
-                                    power=self.power)
+        return MoffatEquations.fwhm(width=self.width, power=self.power)
 
 
 class GaussianEquations:
@@ -344,7 +384,7 @@ class GaussianEquations:
     --------
     >>> from astropop.math.models import GaussianEquations
 
-    >>> # Convert Gaussian sigma to full width at half maximum in the same unit.
+    >>> # Convert sigma to FWHM in the same unit.
     >>> print(f'{GaussianEquations.fwhm(2.):.3f}')
     4.710
     """
@@ -352,25 +392,25 @@ class GaussianEquations:
     @staticmethod
     def normalize_2d(sigmax: _npt.ArrayLike, sigmay: _npt.ArrayLike) -> _NumberArray:
         """Normalization factor for 2D distribution."""
-        return 1/(TWO_PI*sigmax*sigmay)
+        sigmax = np.asarray(sigmax)
+        sigmay = np.asarray(sigmay)
+        return 1 / (TWO_PI * sigmax * sigmay)
 
     @staticmethod
     def normalize_1d(sigma: _npt.ArrayLike) -> _NumberArray:
         """Normalization factor for 1D distribution."""
-        return 1/(SQRT_TWO_PI*sigma)
+        sigma = np.asarray(sigma)
+        return 1 / (SQRT_TWO_PI * sigma)
 
     @staticmethod
     def fwhm(sigma: _npt.ArrayLike) -> _NumberArray:
         """Get FWHM based on Gaussian width."""
-        return sigma/gaussian_fwhm_to_sigma
+        sigma = np.asarray(sigma)
+        return sigma / gaussian_fwhm_to_sigma
 
     @staticmethod
-    def model_radial(
-        r: _npt.ArrayLike,
-        flux: _npt.ArrayLike,
-        sigma: _npt.ArrayLike,
-        sky: _npt.ArrayLike,
-    ) -> _NumberArray:
+    def model_radial(r: _npt.ArrayLike, flux: _npt.ArrayLike, sigma: _npt.ArrayLike,
+                     sky: _npt.ArrayLike) -> _NumberArray:
         """Radial Gaussian model.
 
         Parameters
@@ -390,16 +430,15 @@ class GaussianEquations:
         values
             Values of the model at r.
         """
-        return sky + flux*np.exp(-0.5*(r**2)/(sigma**2))/(SQRT_TWO_PI*sigma)
+        r = np.asarray(r)
+        flux = np.asarray(flux)
+        sigma = np.asarray(sigma)
+        sky = np.asarray(sky)
+        return GaussianEquations.model_1d(r, 0, flux, sigma, sky)
 
     @staticmethod
-    def model_1d(
-        x: _npt.ArrayLike,
-        x0: _npt.ArrayLike,
-        flux: _npt.ArrayLike,
-        sigma: _npt.ArrayLike,
-        sky: _npt.ArrayLike,
-    ) -> _NumberArray:
+    def model_1d(x: _npt.ArrayLike, x0: _npt.ArrayLike, flux: _npt.ArrayLike, sigma: _npt.ArrayLike,
+                 sky: _npt.ArrayLike) -> _NumberArray:
         """1D Gaussian model.
 
         Parameters
@@ -420,21 +459,18 @@ class GaussianEquations:
         values
             Values of the model at x.
         """
-        a = flux/(SQRT_TWO_PI*sigma)
-        return sky + a*np.exp(-0.5*((x-x0)**2)/(sigma**2))
+        x = np.asarray(x)
+        x0 = np.asarray(x0)
+        flux = np.asarray(flux)
+        sigma = np.asarray(sigma)
+        sky = np.asarray(sky)
+        a = flux * GaussianEquations.normalize_1d(sigma)
+        return sky + a * np.exp(-0.5 * ((x - x0)**2) / (sigma**2))
 
     @staticmethod
-    def model_2d(
-        x: _npt.ArrayLike,
-        y: _npt.ArrayLike,
-        x0: _npt.ArrayLike,
-        y0: _npt.ArrayLike,
-        flux: _npt.ArrayLike,
-        sigma_x: _npt.ArrayLike,
-        sigma_y: _npt.ArrayLike,
-        theta: _npt.ArrayLike,
-        sky: _npt.ArrayLike,
-    ) -> _NumberArray:
+    def model_2d(x: _npt.ArrayLike, y: _npt.ArrayLike, x0: _npt.ArrayLike, y0: _npt.ArrayLike, flux: _npt.ArrayLike,
+                 sigma_x: _npt.ArrayLike, sigma_y: _npt.ArrayLike, theta: _npt.ArrayLike,
+                 sky: _npt.ArrayLike) -> _NumberArray:
         """2D Gaussian model.
 
         Parameters
@@ -457,19 +493,28 @@ class GaussianEquations:
         values
             Values of the model at (x, y).
         """
+        x = np.asarray(x)
+        y = np.asarray(y)
+        x0 = np.asarray(x0)
+        y0 = np.asarray(y0)
+        flux = np.asarray(flux)
+        sigma_x = np.asarray(sigma_x)
+        sigma_y = np.asarray(sigma_y)
+        theta = np.asarray(theta)
+        sky = np.asarray(sky)
         theta = np.radians(theta)
         xstd2 = sigma_x**2
         ystd2 = sigma_y**2
         cost2 = np.cos(theta)**2
         sint2 = np.sin(theta)**2
-        sin2t = np.sin(2*theta)
-        a = (cost2/xstd2) + (sint2/ystd2)
-        b = (sin2t/xstd2) - (sin2t/ystd2)
-        c = (sint2/xstd2) + (cost2/ystd2)
+        sin2t = np.sin(2 * theta)
+        a = (cost2 / xstd2) + (sint2 / ystd2)
+        b = (sin2t / xstd2) - (sin2t / ystd2)
+        c = (sint2 / xstd2) + (cost2 / ystd2)
         xi = x - x0
         yi = y - y0
-        amp = flux/(TWO_PI*sigma_x*sigma_y)
-        return amp*np.exp(-0.5*((a*xi**2) + (b*xi*yi) + (c*yi**2))) + sky
+        amp = flux * GaussianEquations.normalize_2d(sigma_x, sigma_y)
+        return amp * np.exp(-0.5 * ((a * xi**2) + (b * xi * yi) + (c * yi**2))) + sky
 
 
 class PSFGaussian2D(Fittable2DModel):
@@ -504,36 +549,52 @@ class PSFGaussian2D(Fittable2DModel):
     >>> from astropop.math.models import PSFGaussian2D
     >>> profile = PSFGaussian2D(flux=100., sky=10., sigma_x=1., sigma_y=1.)
 
-    >>> # The 2D flux is an integral over the plane, not the central pixel value.
+    >>> # The 2D flux is integrated over the plane.
     >>> print(f'{profile(0., 0.):.2f}')
     25.92
     """
     x_0 = Parameter(default=0, description='X center')
     y_0 = Parameter(default=0, description='Y center')
-    flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='Total integrated flux')
-    sigma_x = Parameter(default=1, fixed=False, bounds=(0, None),
-                        description='Gaussian standard deviation in X')
-    sigma_y = Parameter(default=1, fixed=False, bounds=(0, None),
-                        description='Gaussian standard deviation in Y')
-    theta = Parameter(default=0, fixed=False, bounds=(0, 360),
-                      description='Position angle')
-    sky = Parameter(default=0, fixed=False,
-                    description='Sky level')
+    flux = Parameter(default=1, fixed=False, bounds=(0, None), description='Total integrated flux')
+    sigma_x = Parameter(default=1, fixed=False, bounds=(1e-12, None), description='Gaussian standard deviation in X')
+    sigma_y = Parameter(default=1, fixed=False, bounds=(1e-12, None), description='Gaussian standard deviation in Y')
+    theta = Parameter(default=0, fixed=False, description='Position angle')
+    sky = Parameter(default=0, fixed=False, description='Sky level')
 
     @staticmethod
-    def evaluate(x, y, x_0, y_0, flux, sigma_x, sigma_y, theta, sky):
-        # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the normalized profile and additive sky at the supplied coordinates."""
-        return GaussianEquations.model_2d(x, y, x0=x_0, y0=y_0,
-                                          sigma_x=sigma_x, sigma_y=sigma_y,
-                                          theta=theta, flux=flux, sky=sky)
+    def evaluate(  # pyright: ignore[reportIncompatibleMethodOverride]
+            x, y, x_0, y_0, flux, sigma_x, sigma_y, theta, sky):
+        # type: (_A, _A, _A, _A, _A, _A, _A, _A, _A) -> _NumberArray
+        """Evaluate the normalized profile and additive sky at the supplied
+        coordinates.
+        """
+        return GaussianEquations.model_2d(x, y, x0=x_0, y0=y_0, sigma_x=sigma_x, sigma_y=sigma_y, theta=theta,
+                                          flux=flux, sky=sky)
+
+    @staticmethod
+    def fit_deriv(x: _npt.ArrayLike, y: _npt.ArrayLike, x_0: _NumberArray, y_0: _NumberArray, flux: _NumberArray,
+                  sigma_x: _NumberArray, sigma_y: _NumberArray, theta: _NumberArray,
+                  sky: _NumberArray) -> list[_NumberArray]:
+        """Differentiate a rotated Gaussian; theta derivatives are per degree.
+        """
+        angle = np.radians(theta)
+        cosine, sine = np.cos(angle), np.sin(angle)
+        dx, dy = np.asarray(x) - x_0, np.asarray(y) - y_0
+        u, v = cosine * dx + sine * dy, -sine * dx + cosine * dy
+        shape = GaussianEquations.normalize_2d(sigma_x, sigma_y) * np.exp(-0.5 * ((u / sigma_x)**2 + (v / sigma_y)**2))
+        profile = flux * shape
+        return [
+            profile * (u * cosine / sigma_x**2 - v * sine / sigma_y**2),
+            profile * (u * sine / sigma_x**2 + v * cosine / sigma_y**2), shape,
+            profile * (u**2 / sigma_x**3 - 1 / sigma_x), profile * (v**2 / sigma_y**3 - 1 / sigma_y),
+            profile * u * v * (1 / sigma_y**2 - 1 / sigma_x**2) * np.pi / 180,
+            np.ones_like(profile)
+        ]
 
     @property
     def fwhm(self) -> _NumberArray:
         """Mean FWHM of the Gaussian in X and Y."""
-        return np.mean([GaussianEquations.fwhm(sigma=self.sigma_x),
-                        GaussianEquations.fwhm(sigma=self.sigma_y)])
+        return GaussianEquations.fwhm(0.5 * (self.sigma_x.value + self.sigma_y.value))
 
 
 class PSFGaussian1D(Fittable1DModel):
@@ -564,25 +625,32 @@ class PSFGaussian1D(Fittable1DModel):
     >>> from astropop.math.models import PSFGaussian1D
     >>> profile = PSFGaussian1D(flux=100., sky=10., sigma=1.)
 
-    >>> # The 1D flux is an integral along the line; sky adds a constant offset.
+    >>> # The 1D flux is a line integral; sky adds a constant offset.
     >>> print(f'{profile(0.):.2f}')
     49.89
     """
 
     x_0 = Parameter(default=0, description='X center')
-    flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='Total integrated flux')
-    sigma = Parameter(default=1, fixed=False, bounds=(0, None),
-                      description='Gaussian standard deviation')
-    sky = Parameter(default=0, fixed=False,
-                    description='Sky level')
+    flux = Parameter(default=1, fixed=False, bounds=(0, None), description='Total integrated flux')
+    sigma = Parameter(default=1, fixed=False, bounds=(1e-12, None), description='Gaussian standard deviation')
+    sky = Parameter(default=0, fixed=False, description='Sky level')
 
     @staticmethod
-    def evaluate(x, x_0, flux, sigma, sky):
-        # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the normalized profile and additive sky at the supplied coordinates."""
-        return GaussianEquations.model_1d(x, x0=x_0, sigma=sigma,
-                                          flux=flux, sky=sky)
+    def evaluate(  # pyright: ignore[reportIncompatibleMethodOverride]
+            x, x_0, flux, sigma, sky):
+        # type: (_A, _A, _A, _A, _A) -> _NumberArray
+        """Evaluate the normalized profile and additive sky at the supplied
+        coordinates.
+        """
+        return GaussianEquations.model_1d(x, x0=x_0, sigma=sigma, flux=flux, sky=sky)
+
+    @staticmethod
+    def fit_deriv(x: _npt.ArrayLike, x_0: _NumberArray, flux: _NumberArray, sigma: _NumberArray,
+                  sky: _NumberArray) -> list[_NumberArray]:
+        """Differentiate the line-integrated Gaussian flux, center and sky."""
+        dx = np.asarray(x) - x_0
+        shape, dsigma, dsky = PSFGaussianRadial.fit_deriv(dx, flux, sigma, sky)
+        return [flux * shape * dx / sigma**2, shape, dsigma, dsky]
 
     @property
     def fwhm(self) -> _NumberArray:
@@ -622,19 +690,25 @@ class PSFGaussianRadial(Fittable1DModel):
     49.89
     """
 
-    flux = Parameter(default=1, fixed=False, bounds=(0, None),
-                     description='1D Gaussian amplitude coefficient')
-    sigma = Parameter(default=1, fixed=False, bounds=(0, None),
-                      description='Gaussian standard deviation')
-    sky = Parameter(default=0, fixed=False,
-                    description='Sky level')
+    flux = Parameter(default=1, fixed=False, bounds=(0, None), description='1D Gaussian amplitude coefficient')
+    sigma = Parameter(default=1, fixed=False, bounds=(1e-12, None), description='Gaussian standard deviation')
+    sky = Parameter(default=0, fixed=False, description='Sky level')
 
     @staticmethod
-    def evaluate(x, flux, sigma, sky):
-        # type: (_npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike, _npt.ArrayLike) -> _NumberArray
-        """Evaluate the radial Gaussian profile and additive sky at the supplied radii."""
-        return GaussianEquations.model_radial(x, sigma=sigma, flux=flux,
-                                              sky=sky)
+    def evaluate(  # pyright: ignore[reportIncompatibleMethodOverride]
+            x, flux, sigma, sky):
+        # type: (_A, _A, _A, _A) -> _NumberArray
+        """Evaluate the radial Gaussian profile and additive sky at the
+        supplied radii.
+        """
+        return GaussianEquations.model_radial(x, sigma=sigma, flux=flux, sky=sky)
+
+    @staticmethod
+    def fit_deriv(x: _npt.ArrayLike, flux: _NumberArray, sigma: _NumberArray, sky: _NumberArray) -> list[_NumberArray]:
+        """Differentiate the radial profile's 1D Gaussian normalization."""
+        r2 = np.asarray(x)**2
+        shape = GaussianEquations.normalize_1d(sigma) * np.exp(-0.5 * r2 / sigma**2)
+        return [shape, flux * shape * (r2 / sigma**3 - 1 / sigma), np.ones_like(shape)]
 
     @property
     def fwhm(self) -> _NumberArray:

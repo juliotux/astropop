@@ -110,8 +110,9 @@ nominal array, and ``reset`` replaces values, uncertainties and unit together::
     >>> print(f'Reset measurement: {measured.nominal:.1f} +/- {measured.uncertainty:.1f} {measured.unit}')
     Reset measurement: 1.5 +/- 0.1 s
 
-When omitted from ``reset``, uncertainty becomes zero and unit becomes
-dimensionless. Setting the unit property alone changes the unit label; it is
+For plain numerical inputs to ``reset``, omitted uncertainty becomes zero
+and unit becomes dimensionless. Passing another QFloat instead copies its
+values, uncertainties and unit into independent storage. Setting the unit property alone changes the unit label; it is
 not a numerical conversion. Use ``to`` or ``<<`` when the numerical scale must
 change with the unit.
 
@@ -188,10 +189,14 @@ Supported Math Operations
 
 The operators ``+``, ``-``, ``*``, ``/``, ``//``, ``%`` and ``**`` are supported;
 matrix multiplication is not. Addition and subtraction require compatible
-units; multiplication and division form the resulting unit. Note that ``//``
-and ``%`` operate on raw numerical values without converting units (``//``
-forms the quotient unit with zero propagated error, and ``%`` keeps the first
-operand's unit), and ``**`` requires a dimensionless scalar exponent::
+units; multiplication and division form the resulting unit. For compatible
+units, ``//`` and ``%`` convert the divisor to the dividend's unit before
+computing. ``//`` returns a dimensionless integer-valued quotient with zero
+propagated error; ``%`` retains the dividend's unit. The historical numerical
+convention is retained for incompatible units: operations use the stored
+nominal values, ``//`` forms their quotient unit, and ``%`` retains the first
+unit. A bare numerical divisor is also used directly. ``**`` requires a
+scalar dimensionless exponent, including scaled units such as percent::
 
     >>> first = QFloat(1, 0.1, 'm')
     >>> second = QFloat(200, 10, 'cm')
@@ -229,9 +234,11 @@ Statistical reductions
 ^^^^^^^^^^^^^^^^^^^^^^
 
 The following reductions accept ``axis=None`` (all elements), an integer axis,
-or a tuple of axes. Their handlers accept only ``axis`` beyond the input;
-``dtype``, ``out``, ``keepdims``, ``where``, and ``ddof`` are not supported and
-raise ``TypeError``. Population standard deviation is used (``ddof=0``).
+or a tuple of axes. ``keepdims`` retains reduced axes of length one. NumPy
+options such as ``dtype`` and ``where`` are forwarded where the underlying
+reduction supports them. ``std``, ``nanstd``, ``var`` and ``nanvar`` also
+accept ``ddof``; its default is zero. QFloat-valued reductions do not support
+``out``.
 
 .. list-table:: Reduction contracts
     :header-rows: 1
@@ -249,17 +256,17 @@ raise ``TypeError``. Population standard deviation is used (``ddof=0``).
         the number of elements; input uncertainties are ignored.
     * - ``median``
       - QFloat in the input unit
-      - NaN-ignoring population scatter divided by the square root of the
-        total number of elements. Input uncertainties are ignored; the
-        nominal median itself does not ignore NaNs.
+      - Population scatter divided by the square root of the total number of
+        elements. Input uncertainties are ignored. NaNs propagate into both
+        the nominal median and its uncertainty.
     * - ``nanmean``
       - QFloat in the input unit
-      - NaN-ignoring scatter divided by
-        ``sqrt(nansum(nominal) / nanmean(nominal))``.
+      - NaN-ignoring scatter divided by the square root of the number of
+        non-NaN nominal values in each reduced slice.
     * - ``nanmedian``
       - QFloat in the input unit
-      - NaN-ignoring scatter divided by
-        ``sqrt(nansum(nominal) / nanmedian(nominal))``.
+      - NaN-ignoring scatter divided by the square root of the number of
+        non-NaN nominal values in each reduced slice.
     * - ``std``, ``nanstd``
       - Plain NumPy scalar or array
       - Population scatter of nominal values; units and input uncertainties
@@ -269,9 +276,8 @@ raise ``TypeError``. Population standard deviation is used (``ddof=0``).
       - Population variance of nominal values; units and input uncertainties
         are discarded. Interpret the numbers in the squared input unit.
 
-The ``nanmedian`` denominator is not generally the number of finite samples.
-Both NaN-aware mean/median denominators can be invalid for zero or signed data;
-all-NaN slices also produce invalid results and NumPy warnings. These estimators
+Both NaN-aware estimators count samples explicitly, including zero and
+negative nominal values. All-NaN slices produce NaNs and NumPy warnings. These estimators
 are not substitutes for propagating measurement errors. ``nansum`` is not
 implemented for QFloat.
 
@@ -319,7 +325,7 @@ Inspect nominal values, uncertainties and units from each reduction::
     >>> print('middle.nominal:', np.round(middle.nominal, 6))
     middle.nominal: 3.0
     >>> print('middle.uncertainty:', np.round(middle.uncertainty, 6))
-    middle.uncertainty: 1.47196
+    middle.uncertainty: 1.699673
     >>> print('average.unit:', average.unit)
     average.unit: adu
     >>> for reduce in (np.std, np.nanstd):
@@ -360,11 +366,11 @@ ufunc names.
 Trigonometric Math
 ^^^^^^^^^^^^^^^^^^
 
-Direct trigonometric and hyperbolic handlers require angles in ``deg`` or
-``rad`` and return dimensionless values. Other angular units must first be
-converted. Inverse handlers require dimensionless unscaled inputs and return
-radians. These are the implemented conventions, including the hyperbolic
-functions::
+Direct trigonometric functions accept any angular unit, convert it to
+radians, and return dimensionless values. Inverse trigonometric functions
+accept dimensionless values and return radians. Hyperbolic functions and
+their inverses instead accept and return dimensionless values. Scaled
+dimensionless units such as percent are converted before evaluation::
 
     >>> inverse = np.arcsin(QFloat(0.5, 0.01))
 
@@ -490,6 +496,17 @@ Array functions
 - `~numpy.tile`
 - `~numpy.transpose`
 
+Nominal predicates
+~~~~~~~~~~~~~~~~~~
+
+``isneginf``, ``isposinf``, ``isreal`` and ``iscomplex`` inspect nominal values
+and return ordinary Boolean arrays. They use NumPy's array-function protocol;
+they do not propagate or inspect uncertainty values::
+
+    >>> samples = QFloat([-np.inf, 0., np.inf])
+    >>> print(np.isneginf(samples).tolist())
+    [True, False, False]
+
 Statistical functions
 ~~~~~~~~~~~~~~~~~~~~~
 
@@ -555,9 +572,9 @@ inspect nominal values and return ordinary NumPy results without testing the
 uncertainty array. ``floor``, ``ceil`` and ``trunc`` return QFloat and round
 its uncertainty to zero decimal places. ``arctan2(y, x)`` accepts compatible
 units and returns radians, unlike the dimensionless-input inverse functions.
-Note that ``np.square(q)`` currently evaluates ``q * q`` as two independent
-operands (yielding :math:`\sqrt{2}\,|x|\sigma_x`), whereas ``q ** 2`` and
-``np.power(q, 2)`` apply the univariate derivative :math:`2|x|\sigma_x`.
+``np.square(q)``, ``q ** 2`` and ``np.power(q, 2)`` all propagate the
+univariate derivative :math:`2|x|\sigma_x`. Multiplying ``q * q`` follows
+the ordinary binary-operation convention of independent operands instead.
 
 
 .. currentmodule:: None

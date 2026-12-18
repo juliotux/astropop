@@ -43,6 +43,13 @@ and version tags track the [GitHub releases](https://github.com/sparc4-dev/astro
 
 ### Fixed
 
+- `math`: corrected uncertainty propagation at singularities and exact powers,
+  QFloat validation, copying, formatting, unit conversion, NumPy dispatch,
+  squared uncertainties and NaN-aware reduction sample counts.
+- `math`: clipped off-image cutouts without negative-index wrapping, included
+  all array elements in short hashes, and validated hash lengths.
+- `math`: excluded singular PSF fit bounds, added analytical model derivatives,
+  and preserved individual Gaussian FWHMs in model sets.
 - `framedata`: preserved uncertainty assignment dtypes, separated multiline FITS
   `HISTORY`/`COMMENT` cards, fixed protected-header stripping, checked uncertainty
   units on float frames, compared units by value, closed memmap files before

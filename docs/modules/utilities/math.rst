@@ -33,7 +33,9 @@ same order::
     >>> bool(all_equal(np.ones((2, 2))))
     True
 
-``trim_array`` clips the requested region to image boundaries. Its
+``trim_array`` floors the requested bounds and clips them to image boundaries.
+A region fully outside the image returns an empty cutout; negative coordinates
+do not wrap around to the opposite image edge. Its
 ``box_size`` describes the width used to compute integer bounds; the inclusive
 upper bound yields ``box_size + 1`` pixels along an unclipped axis for integer
 sizes (both odd and even). The default
@@ -172,13 +174,19 @@ mean of the x- and y-axis FWHMs. It is not an area-equivalent circular width.
 Choose positive Gaussian widths, and positive Moffat width with ``power > 1``
 when using the normalized 2D model. See the
 `Astropy modeling guide <https://docs.astropy.org/en/stable/modeling/>`_ for
-parameter constraints and fitting these fittable models.
+parameter constraints and fitting these fittable models. All six profile
+classes provide analytical ``fit_deriv`` methods for least-squares fitting,
+including a per-degree derivative for Gaussian rotation. Fit bounds exclude
+zero widths and Moffat powers at or below one; Gaussian rotation is unbounded.
+For model sets, the Gaussian FWHM retains one value per model.
 
 Short identifiers
 -----------------
 
 ``hasher(string, size=8)`` stringifies its input, computes its UTF-8 SHA-256
-hex digest, and returns the first ``size`` characters::
+hex digest, and returns the first ``size`` characters. ``size`` must be an
+integer from 1 through 64. NumPy arrays are rendered without summarizing away
+their middle elements before hashing::
 
     >>> from astropop.math.hasher import hasher
 

@@ -3,5 +3,4 @@
 
 from .physical import QFloat, qfloat
 
-
 __all__ = ['QFloat', 'qfloat']

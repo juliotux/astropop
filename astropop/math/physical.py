@@ -3,56 +3,59 @@
 Math operations with uncertainties and units.
 
 Simplified version of ``uncertainties`` python package with some
-`~astropy.units` addings, in a much more free form.
-"""
+`~astropy.units` addings, in a much more free form."""
 
 from __future__ import annotations
 
-import typing as _t
-import types as _types
-import numpy.typing as _npt
-from .._typing import (NumberArray as _NumberArray, QuantityInput as _QuantityInput,
-                       UnitLike as _UnitLike, Axis as _Axis, Index as _Index)
-
 import numbers
-from functools import partial
-from astropy import units
-from astropy.units.quantity_helper.helpers import get_converters_and_unit
-from astropy.units import UnitsError, Quantity
+import types as _types
+import typing as _t
+from functools import partial, wraps
+
 import numpy as np
+import numpy.typing as _npt
+from astropy import units
+from astropy.nddata import CCDData, StdDevUncertainty
+from astropy.units import Quantity, UnitsError
 
+from .._typing import Axis as _Axis
+from .._typing import Index as _Index
+from .._typing import NumberArray as _NumberArray
+from .._typing import QuantityInput as _QuantityInput
+from .._typing import UnitLike as _UnitLike
 from .._unit_property import unit_property
-from ._deriv import propagate_2, propagate_1
-
+from ._deriv import propagate_1, propagate_2
 
 _F = _t.TypeVar('_F', bound=_t.Callable[..., object])
-_R = _t.TypeVar('_R')
+_FloatArray: _t.TypeAlias = float | _npt.NDArray[np.float64]
 
-__all__ = ['unit_property', 'QFloat', 'qfloat', 'units', 'UnitsError',
-           'equal_within_errors']
-
+__all__ = ['unit_property', 'QFloat', 'qfloat', 'units', 'UnitsError', 'equal_within_errors']
 
 HANDLED_AFUNCS = {}
 HANDLED_UFUNCS = {}  # must be func(method, *inputs, **kwargs)
 
 
-def _implements_array_func(
-    numpy_function: _t.Callable[..., object],
-) -> _t.Callable[[_F], _F]:
+def _implements_array_func(numpy_function: _t.Callable[..., object]) -> _t.Callable[[_F], _F]:
     """Register an __array_function__ implementation for QFloat objects."""
+
     def decorator_array_func(func: _F) -> _F:
-        """Register the callable for the selected NumPy array function and return it."""
+        """Register the callable for the selected NumPy array function and
+        return it.
+        """
         HANDLED_AFUNCS[numpy_function] = func
         return func
+
     return decorator_array_func
 
 
 def _implements_ufunc(numpy_ufunc: np.ufunc) -> _t.Callable[[_F], _F]:
     """Register an ufunc implementation for QFloat objects."""
+
     def decorator_ufunc(func: _F) -> _F:
         """Register the callable for the selected NumPy ufunc and return it."""
         HANDLED_UFUNCS[numpy_ufunc] = func
         return func
+
     return decorator_ufunc
 
 
@@ -68,6 +71,8 @@ def convert_to_qfloat(value: _QuantityInput) -> QFloat:
         * NumPy arrays, lists and tuples of real numbers;
         * `~astropy.units.Quantity` and `~astropop.framedata.FrameData`
           instances;
+        * `~astropy.nddata.CCDData` instances, converting variance or inverse
+          variance uncertainties to standard deviations;
         * `~astropy.units.UnitBase` and unit strings (converted to ``1.0``
           with zero uncertainty in that unit).
     """
@@ -87,31 +92,46 @@ def convert_to_qfloat(value: _QuantityInput) -> QFloat:
     if isinstance(value, (np.ndarray, list, tuple)):
         # Astropy Quantities
         if isinstance(value, Quantity):
-            return QFloat(value.value, None, value.unit)
-        # Everithing else is considered numbers.
+            return QFloat(value.value, None, _t.cast(_UnitLike, value.unit))
+        # Everything else is considered numbers.
         return QFloat(value, None, unit)
 
     # FrameData support
-    if value.__class__.__name__ == 'FrameData':
+
+    from ..framedata import FrameData
+
+    if isinstance(value, FrameData):
         # avoid breaking the code due to cyclic imports
         return QFloat(value.data, value.get_uncertainty(False), value.unit)
 
-    # Handle Astropy units to multuply
+    # Handle Astropy units to multiply
     if isinstance(value, (units.UnitBase, str)):
         return QFloat(1.0, 0.0, value)
 
-    # TODO: astropy NDData support?
+    if isinstance(value, CCDData):
+        uncertainty = value.uncertainty
+        if uncertainty is not None:
+            uncertainty = uncertainty.represent_as(StdDevUncertainty).array
+        return QFloat(value.data, uncertainty, value.unit)
 
     raise ValueError(f'Value {value} is not QFloat compliant.')
 
 
-def require_qfloat(func: _t.Callable[..., _R]) -> _t.Callable[..., _R]:
+def require_qfloat(func: _F) -> _F:
     """Require qfloat as argument decorator."""
-    def decorator(self: QFloat, *others: _QuantityInput) -> _R:
-        """Convert the other operands to QFloat before invoking the wrapped method."""
-        others = [convert_to_qfloat(i) for i in others]
+
+    @wraps(func)
+    def decorator(self: QFloat, *others: _QuantityInput) -> object:
+        """Convert the other operands to QFloat before invoking the wrapped
+        method.
+        """
+        try:
+            others = tuple(convert_to_qfloat(i) for i in others)
+        except (TypeError, ValueError):
+            return NotImplemented
         return func(self, *others)
-    return decorator
+
+    return _t.cast(_F, decorator)
 
 
 def _get_round_digit(std: float, sig: int) -> np.integer:
@@ -119,104 +139,59 @@ def _get_round_digit(std: float, sig: int) -> np.integer:
     return -np.int_(np.floor(np.log10(np.abs(std)))) + sig - 1
 
 
-def _round_to_error(
-    nom: float,
-    std: float,
-    sdig: int,
-) -> tuple[float, float, float | np.integer]:
+def _round_to_error(nom: float, std: float, sdig: int) -> tuple[float, float, float | np.integer]:
     """Round the numbers to the first digit of the error."""
-    try:
-        dig = _get_round_digit(std, sdig)
-        std = np.round(std, dig)
-        # repeat the process for handle std>5 in the first digit cases
-        dig = _get_round_digit(std, sdig)
-        nom = np.round(nom, dig)
-        std = np.round(std, dig)
-    except (ValueError, ZeroDivisionError, OverflowError, RuntimeWarning):
-        # Do not change the values
-        dig = np.nan
-    return nom, std, dig
+    if not np.isfinite(std) or std == 0:
+        return nom, std, np.nan
+    dig = _get_round_digit(std, sdig)
+    with np.errstate(all='ignore'):
+        rounded = np.round(std, dig)
+    if not np.isfinite(rounded) or rounded == 0:
+        return nom, std, np.nan
+    # Rounding can cross a decade (e.g. 0.98 -> 1); recompute the precision.
+    dig = _get_round_digit(rounded, sdig)
+    with np.errstate(all='ignore'):
+        return np.round(nom, dig), np.round(rounded, dig), dig
 
 
-def _format_qfloat(
-    nominal: float,
-    std_dev: float,
-    sig_digits: int,
-    pm_sign: str='+-',
-) -> str:
+def _format_qfloat(nominal: float, std_dev: float, sig_digits: int, pm_sign: str = '+-') -> str:
     """Format a qfloat number."""
     # TODO: scientific notation?
     # the numbers need to be rounded for larger than one error.
     nom, std, dig = _round_to_error(nominal, std_dev, sig_digits)
     if not np.isnan(dig):
         if dig > 0:
-            return f"{nom:.{int(dig)}f}{pm_sign}{std:.{int(dig)}f}"
-        return f"{nom:.0f}{pm_sign}{std:.0f}"
-    return f"{nom}{pm_sign}{std}"
+            return f'{nom:.{int(dig)}f}{pm_sign}{std:.{int(dig)}f}'
+        return f'{nom:.0f}{pm_sign}{std:.0f}'
+    return f'{nom}{pm_sign}{std}'
 
 
-class _FormaterElement:
-    """Class to format a QFloat array."""
-
-    __slots__ = ('_value', '_std', '_sig_digits')
-
-    def __init__(self, value: float, std: float, sig_digits: int) -> None:
-        """Retain one nominal value, its uncertainty and the display precision."""
-        self._value = value
-        self._std = std
-        self._sig_digits = sig_digits
-
-    def __repr__(self) -> str:
-        """Format the retained value and uncertainty at the selected precision."""
-        return _format_qfloat(self._value, self._std, self._sig_digits)
-
-
-def _create_formater_array(
-    n: _npt.ArrayLike,
-    s: _npt.ArrayLike,
-    digits: int,
-) -> _npt.NDArray:
-    """Create an array of _FormaterElements."""
-    if np.isscalar(n):
-        return _FormaterElement(n, s, digits)
+def _visible_errors(array: _npt.ArrayLike, summarize: bool, edgeitems: int) -> _t.Iterator[float]:
+    """Yield errors in NumPy's displayed order without formatting hidden data.
+    """
+    array = np.asarray(array)
+    if array.ndim == 0:
+        yield float(array)
+        return
+    count = len(array)
+    if summarize and count > 2 * edgeitems:
+        indices = (*range(edgeitems), *range(count - edgeitems, count))
     else:
-        return [_create_formater_array(ni, si, digits) for ni, si in zip(n, s)]
+        indices = range(count)
+    for index in indices:
+        yield from _visible_errors(array[index], summarize, edgeitems)
 
 
-def same_unit(
-    qfloat1: _QuantityInput,
-    qfloat2: _QuantityInput,
-    func: _t.Callable[..., object] | None=None,
-) -> tuple[QFloat, QFloat]:
+def same_unit(qfloat1: _QuantityInput, qfloat2: _QuantityInput,
+              func: _t.Callable[..., object] | None = None) -> tuple[QFloat, QFloat]:
     """Put 2 qfloats in the same unit."""
-    # both units must be the same
-    def convert(
-        converter: _t.Callable[[object], object] | None,
-        qf: QFloat,
-        unit: _UnitLike,
-    ) -> QFloat:
-        """Apply a unit converter to nominal values and uncertainties when needed."""
-        if converter is None:
-            return qf
-        nom = converter(qf.nominal)
-        std = converter(qf.uncertainty)
-        return QFloat(nom, std, unit)
-
     qfloat1, qfloat2 = [convert_to_qfloat(i) for i in (qfloat1, qfloat2)]
-
-    # The error raising require a funcion name
-    converters, unit = get_converters_and_unit(func, qfloat1.unit,
-                                               qfloat2.unit)
-    qfloat1 = convert(converters[0], qfloat1, unit)
-    qfloat2 = convert(converters[1], qfloat2, unit)
-
-    return qfloat1, qfloat2
+    if qfloat1.unit == qfloat2.unit:
+        return qfloat1, qfloat2
+    return qfloat1, qfloat2.to(qfloat1.unit)
 
 
-def equal_within_errors(
-    qf1: _QuantityInput,
-    qf2: _QuantityInput,
-) -> bool | _npt.NDArray[np.bool_]:
+def equal_within_errors(qf1: _QuantityInput, qf2: _QuantityInput) -> bool | _npt.NDArray[np.bool_]:
     """Check if two QFloats are equal within errors.
 
     Parameters
@@ -261,11 +236,7 @@ def equal_within_errors(
     return diff <= erro
 
 
-def qfloat(
-    value: _QuantityInput,
-    uncertainty: _npt.ArrayLike | None=None,
-    unit: _UnitLike=None,
-) -> QFloat:
+def qfloat(value: _QuantityInput, uncertainty: _npt.ArrayLike | None = None, unit: _UnitLike = None) -> QFloat:
     """Create a QFloat from the values.
 
     Parameters
@@ -323,7 +294,8 @@ class QFloat():
 
     >>> # Multiplying by an exact scalar scales the standard uncertainty too.
     >>> doubled = length * 3
-    >>> print(f'{doubled.nominal:.1f} +/- {doubled.uncertainty:.1f} {doubled.unit}')
+    >>> print(f'{doubled.nominal:.1f} +/- '
+    ...       f'{doubled.uncertainty:.1f} {doubled.unit}')
     6.0 +/- 0.3 m
 
     >>> # Arrays carry one standard uncertainty per nominal value.
@@ -335,40 +307,40 @@ class QFloat():
     # The decorator installs this descriptor at runtime; expose both access
     # contracts to static tools without replacing the runtime implementation.
     if _t.TYPE_CHECKING:
+
         @property
         def unit(self) -> units.UnitBase:
-            """Return the physical unit, using dimensionless units when none was stored."""
+            """Return the physical unit, using dimensionless units when none
+            was stored.
+            """
             ...
 
         @unit.setter
         def unit(self, value: _UnitLike) -> None:
-            """Normalize and replace the unit without converting nominal values or errors."""
+            """Normalize and replace the unit without converting nominal values
+            or errors.
+            """
             ...
 
-    _nominal = None
-    _uncert = None
-    _unit = None
+    _nominal: _FloatArray
+    _uncert: _FloatArray
+    _unit: units.UnitBase | None = None
     _sig_digits = 1
 
-    def __init__(
-        self,
-        value: _QuantityInput,
-        uncertainty: _npt.ArrayLike | None=None,
-        unit: _UnitLike=None,
-    ) -> None:
-        """Normalize nominal values, initialize standard uncertainties and assign the unit."""
+    def __init__(self, value: _QuantityInput, uncertainty: _npt.ArrayLike | None = None,
+                 unit: _UnitLike = None) -> None:
+        """Normalize nominal values, initialize standard uncertainties and
+        assign the unit.
+        """
         value, uncertainty, unit = self._check_inputs(value, uncertainty, unit)
         self._nominal = value
         self._set_uncert(uncertainty)
         self.unit = unit
 
-    def _check_inputs(
-        self,
-        value: _QuantityInput,
-        uncertainty: _npt.ArrayLike | None=None,
-        unit: _UnitLike=None,
-    ) -> tuple[_NumberArray, _NumberArray | None, _UnitLike]:
-        """Normalize real nominal values and extract an existing QFloat's components.
+    def _check_inputs(self, value: _QuantityInput, uncertainty: _npt.ArrayLike | None = None,
+                      unit: _UnitLike = None) -> tuple[_FloatArray, _npt.ArrayLike | None, _UnitLike]:
+        """Normalize real nominal values and extract an existing QFloat's
+        components.
 
         Explicit uncertainty or unit overrides are rejected for QFloat inputs.
         Nonscalar nominal values are copied to floating-point arrays.
@@ -383,16 +355,16 @@ class QFloat():
             if unit is not None:
                 raise ValueError('unit must be None if value is a QFloat.')
             unit = qf.unit
-        if np.any(np.array(value) == None):  # noqa: E711
+        if np.any(np.asarray(value) == None):  # noqa: E711
             raise TypeError('value must be not None.')
         for i in value, uncertainty:
-            if not np.any(np.isreal(i)):
+            if i is not None and (np.iscomplexobj(i) or not np.all(np.isreal(i))):
                 raise TypeError('value and uncertainty must be real numbers, '
                                 'or arrays of real numbers.')
         if not np.isscalar(value):
             value = np.array(value, dtype=float)
         else:
-            value = float(value)
+            value = float(_t.cast(float, value))
         return value, uncertainty, unit
 
     def _set_uncert(self, value: _npt.ArrayLike | None) -> None:
@@ -407,7 +379,7 @@ class QFloat():
             else:
                 self._uncert = 0.0
         else:
-            if not np.any(np.isreal(value)):
+            if np.iscomplexobj(value) or not np.all(np.isreal(value)):
                 raise TypeError('uncertainty must be real numbers')
             if np.shape(value) != np.shape(self._nominal):
                 raise ValueError('Uncertainty with shape different from '
@@ -416,16 +388,20 @@ class QFloat():
                                  f'{np.shape(self._nominal)}')
             if not np.isscalar(self._nominal):
                 # Errors must be always positive
-                value = np.array(value)
-                value[value == None] = 0.0  # noqa: E711
-                self._uncert = np.abs(np.array(value))
+                original = np.asarray(value)
+                value = np.array(original, dtype=float, copy=True)
+                if original.dtype.kind == 'O':
+                    value[original == None] = 0.0  # noqa: E711
+                np.abs(value, out=value)
+                self._uncert = value
             else:
-                self._uncert = float(abs(value))
+                self._uncert = float(np.abs(value))
 
     def _set_nominal(self, value: _npt.ArrayLike) -> None:
         """Replace nominal values and reset their uncertainties.
 
-        A tuple can supply value and uncertainty, optionally followed by a unit.
+        A tuple can supply value and uncertainty, optionally followed by a
+        unit.
         Without a supplied unit the current unit is retained.
         """
         uncertainty = None
@@ -435,34 +411,38 @@ class QFloat():
                 value, uncertainty = value
             else:
                 value, uncertainty, unit = value
-        value, uncertainty, unit = self._check_inputs(value, uncertainty, unit)
+        value, uncertainty, unit = self._check_inputs(value, uncertainty, _t.cast(_UnitLike, unit))
         self._nominal = value
         self._set_uncert(uncertainty)
         if unit is not None:
             self.unit = unit
 
     @property
-    def uncertainty(self) -> _NumberArray:
+    def uncertainty(self) -> _FloatArray:
         """Uncertainty of the quantity."""
         return self._uncert
 
     @uncertainty.setter
     def uncertainty(self, value: _npt.ArrayLike | None) -> None:
-        """Replace standard uncertainties after checking shape and taking absolute values."""
+        """Replace standard uncertainties after checking shape and taking
+        absolute values.
+        """
         self._set_uncert(value)
 
     @property
-    def nominal(self) -> _NumberArray:
+    def nominal(self) -> _FloatArray:
         """Nominal value of the quantity."""
         return self._nominal
 
     @nominal.setter
     def nominal(self, value: _npt.ArrayLike) -> None:
-        """Replace nominal values, accepting optional uncertainty and unit tuple entries."""
+        """Replace nominal values, accepting optional uncertainty and unit
+        tuple entries.
+        """
         self._set_nominal(value)
 
     @property
-    def std_dev(self) -> _NumberArray:
+    def std_dev(self) -> _FloatArray:
         """Alias for uncertainty."""
         return self.uncertainty
 
@@ -493,12 +473,7 @@ class QFloat():
             raise TypeError('sig_digits must be a real number.')
         self._sig_digits = int(value)
 
-    def reset(
-        self,
-        value: _QuantityInput,
-        uncertainty: _npt.ArrayLike | None=None,
-        unit: _UnitLike=None,
-    ) -> None:
+    def reset(self, value: _QuantityInput, uncertainty: _npt.ArrayLike | None = None, unit: _UnitLike = None) -> None:
         """Reset all the data.
 
         Parameters
@@ -511,9 +486,8 @@ class QFloat():
         unit
             The data unit. Must be `~astropy.units.Unit` compliant.
         """
-        self.nominal = value
-        self.uncertainty = uncertainty
-        self.unit = unit
+        result = QFloat(value, uncertainty, unit)
+        self._nominal, self._uncert, self._unit = result.nominal, result.uncertainty, result._unit
 
     def to(self, unit: _UnitLike) -> QFloat:
         """Convert this QFloat to another unit.
@@ -535,44 +509,56 @@ class QFloat():
         >>> centimeters = meters.to('cm')
 
         >>> # Convert both the nominal value and its standard uncertainty.
-        >>> print(centimeters.nominal, centimeters.uncertainty, centimeters.unit)
+        >>> print(centimeters.nominal, centimeters.uncertainty,
+        ...       centimeters.unit)
         100.0 2.0 cm
         >>> print(meters.nominal, meters.unit)
         1.0 m
         """
-        other = units.Unit(unit, parse_strict='silent')
-        (_, conv), unit = get_converters_and_unit(self.to, other, self.unit)
-        if conv is not None:
-            nvalue = conv(self.nominal)
-            nstd = conv(self.uncertainty)
-            return QFloat(nvalue, nstd, unit)
-        # None converter means no conversion
-        return QFloat(self.nominal, self.uncertainty, self.unit)
+        # Unit's metaclass accepts the full UnitLike contract; its constructor
+        # annotation describes only its string overload.
+        unit_factory = _t.cast(_t.Callable[[_UnitLike], units.UnitBase], units.Unit)
+        other = unit_factory(unit)
+        # Absolute temperature conversion shifts values, but errors only scale.
+        equivalencies = units.temperature()
+        nominal = self.unit.to(other, self.nominal, equivalencies=equivalencies)
+        factor = (self.unit.to(other, 1., equivalencies=equivalencies)
+                  - self.unit.to(other, 0., equivalencies=equivalencies))
+        uncertainty = np.multiply(self.uncertainty, abs(factor))
+        return QFloat(nominal, uncertainty, other)
 
     @property
-    def value(self) -> _NumberArray:
+    def value(self) -> _FloatArray:
         """Same as nominal. For Astropy compatibility."""
         return self.nominal
 
     def __repr__(self) -> str:
-        """Identify the quantity by its address and formatted value with uncertainty."""
+        """Identify the quantity by its address and formatted value with
+        uncertainty.
+        """
         i = hex(id(self))
         return f'<QFloat at {i}>\n{self.__str__()}'
 
     def __str__(self) -> str:
-        """Format nominal values and uncertainties with the selected precision and unit."""
-        if np.isscalar(self.nominal):
-            s = _format_qfloat(self.nominal, self.uncertainty, self.sig_digits)
+        """Format nominal values and uncertainties with the selected precision
+        and unit.
+        """
+        if self.shape == ():
+            s = _format_qfloat(float(self.nominal), float(self.uncertainty), self.sig_digits)
         else:
             opt = np.get_printoptions()
-            a = _create_formater_array(self.nominal, self.uncertainty,
-                                       self.sig_digits)
-            s = np.array2string(np.array(a), separator=', ',
-                                max_line_width=opt['linewidth'],
-                                edgeitems=opt['edgeitems'],
-                                threshold=50)
+            errors = iter(_visible_errors(np.asarray(self.uncertainty), self.size > 50, opt['edgeitems']))
+
+            def formatter(value: np.floating) -> str:
+                """Pair each visible nominal value with its corresponding
+                error.
+                """
+                return _format_qfloat(float(value), next(errors), self.sig_digits)
+
+            s = np.array2string(np.asarray(self.nominal), separator=', ', formatter={'float_kind': formatter},
+                                max_line_width=opt['linewidth'], edgeitems=opt['edgeitems'], threshold=50)
         if self.unit != units.dimensionless_unscaled:
-            if not np.isscalar(self.nominal):
+            if self.shape != ():
                 s += ' unit='
             else:
                 s += ' '
@@ -581,8 +567,12 @@ class QFloat():
 
     def __getitem__(self, index: _Index) -> QFloat:
         """Get one item of given index IF this is iterable."""
-        v = self.nominal[index]
-        s = self.uncertainty[index]
+        if not isinstance(self.nominal, np.ndarray):
+            raise TypeError('Scalar QFloat does not support indexing.')
+        # NumPy accepts the dimension-dependent index forms in Index.
+        numpy_index = _t.cast(_t.Any, index)
+        v = self.nominal[numpy_index]
+        s = np.asarray(self.uncertainty)[numpy_index]
         return QFloat(v, s, self.unit)
 
     def __setitem__(self, index: _Index, value: _QuantityInput) -> None:
@@ -590,20 +580,22 @@ class QFloat():
         value = convert_to_qfloat(value)
         _, value = same_unit(self, value, self.__setitem__)
 
-        self._nominal[index] = value.nominal
-        self._uncert[index] = value.uncertainty
+        if not isinstance(self._nominal, np.ndarray):
+            raise TypeError('Scalar QFloat does not support item assignment.')
+        numpy_index = _t.cast(_t.Any, index)
+        self._nominal[numpy_index] = value.nominal
+        _t.cast(np.ndarray, self._uncert)[numpy_index] = value.uncertainty
 
     def __len__(self) -> int:
-        """Return the leading nominal-array length; scalar quantities raise TypeError."""
+        """Return the leading nominal-array length; scalar quantities raise
+        TypeError.
+        """
+        if not isinstance(self.nominal, np.ndarray):
+            raise TypeError('Scalar QFloat has no length.')
         return len(self.nominal)
 
-    def __array_ufunc__(
-        self,
-        ufunc: np.ufunc,
-        method: str,
-        *inputs: _QuantityInput,
-        **kwargs: _t.Any,
-    ) -> QFloat | _NumberArray | tuple[QFloat, QFloat] | _types.NotImplementedType:
+    def __array_ufunc__(self, ufunc: np.ufunc, method: str, *inputs: _QuantityInput,
+                        **kwargs: _t.Any) -> QFloat | _NumberArray | tuple[QFloat, QFloat] | _types.NotImplementedType:
         """Wrap numpy ufuncs, using uncertainties and units.
 
         Parameters
@@ -632,23 +624,19 @@ class QFloat():
             return NotImplemented
 
         # put all inputs as QFloats, a local "require_qfloat"
-        inputs = [convert_to_qfloat(i) for i in inputs]
+        converted = [convert_to_qfloat(i) for i in inputs]
 
         out = kwargs.get('out', None)
         if out is not None:
-            raise NotImplementedError("`out` argument not supported yet.")
+            raise NotImplementedError('`out` argument not supported yet.')
 
-        result = HANDLED_UFUNCS[ufunc](*inputs, **kwargs)
+        result = HANDLED_UFUNCS[ufunc](*converted, **kwargs)
 
         return result
 
     def __array_function__(
-        self,
-        func: _t.Callable[..., object],
-        types: _t.Collection[type],
-        args: tuple[object, ...],
-        kwargs: dict[str, _t.Any],
-    ) -> QFloat | _NumberArray | tuple[int, ...] | _types.NotImplementedType:
+            self, func: _t.Callable[..., object], types: _t.Collection[type], args: tuple[object, ...],
+            kwargs: dict[str, _t.Any]) -> QFloat | _NumberArray | tuple[int, ...] | _types.NotImplementedType:
         """Wrap numpy functions.
 
         Parameters
@@ -668,11 +656,14 @@ class QFloat():
 
         return HANDLED_AFUNCS[func](*args, **kwargs)
 
-    def __eq__(self, other: object) -> bool | _npt.NDArray[np.bool_]:
-        """Test exact equality of all nominal values and uncertainties after unit conversion.
+    def __eq__(self, other: object) -> bool:
+        """Test exact equality of all nominal values and uncertainties after
+        unit conversion.
 
-        Return False for incompatible units or objects that cannot be converted.
-        This compares the complete quantity rather than returning an elementwise mask.
+        Return False for incompatible units or objects that cannot be
+        converted.
+        This compares the complete quantity rather than returning an
+        elementwise mask.
         """
         try:
             this, other = same_unit(self, other, self.__eq__)
@@ -681,37 +672,50 @@ class QFloat():
             # Incompatible types are different
             return False
 
+        if this.shape != other.shape:
+            return False
         if np.any(this.nominal != other.nominal) or \
            np.any(this.uncertainty != other.uncertainty):
             return False
         return True
 
-    def __ne__(self, other: object) -> bool | _npt.NDArray[np.bool_]:
-        """Negate exact whole-quantity equality, including uncertainties and unit conversion."""
+    def __ne__(self, other: object) -> bool:
+        """Negate exact whole-quantity equality, including uncertainties and
+        unit conversion.
+        """
         return not self == other
 
     @require_qfloat
     def __gt__(self, other: _QuantityInput) -> bool | _npt.NDArray[np.bool_]:
-        """Compare nominal values elementwise after converting to compatible units."""
+        """Compare nominal values elementwise after converting to compatible
+        units.
+        """
+        other = _t.cast(QFloat, other)
         this, other = same_unit(self, other, self.__gt__)
         return this.nominal > other.nominal
 
     @require_qfloat
     def __ge__(self, other: _QuantityInput) -> bool | _npt.NDArray[np.bool_]:
-        """Test nominal values for greater-than-or-equal after unit conversion."""
-        this, other = same_unit(self, other, self.__lt__)
+        """Test nominal values for greater-than-or-equal after unit conversion.
+        """
+        other = _t.cast(QFloat, other)
+        this, other = same_unit(self, other, self.__ge__)
         return this.nominal >= other.nominal
 
     @require_qfloat
     def __lt__(self, other: _QuantityInput) -> bool | _npt.NDArray[np.bool_]:
-        """Compare nominal values elementwise after converting to compatible units."""
+        """Compare nominal values elementwise after converting to compatible
+        units.
+        """
+        other = _t.cast(QFloat, other)
         this, other = same_unit(self, other, self.__lt__)
         return this.nominal < other.nominal
 
     @require_qfloat
     def __le__(self, other: _QuantityInput) -> bool | _npt.NDArray[np.bool_]:
         """Test nominal values for less-than-or-equal after unit conversion."""
-        this, other = same_unit(self, other, self.__lt__)
+        other = _t.cast(QFloat, other)
+        this, other = same_unit(self, other, self.__le__)
         return this.nominal <= other.nominal
 
     def __lshift__(self, other: _UnitLike) -> QFloat:
@@ -719,203 +723,263 @@ class QFloat():
         return self.to(other)
 
     def __ilshift__(self, other: _UnitLike) -> _t.Self:
-        """Convert the nominal values and uncertainties to another unit in place."""
+        """Convert the nominal values and uncertainties to another unit in
+        place.
+        """
         res = self << other
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __add__(self, other: _QuantityInput) -> QFloat:
-        """Add quantities, converting compatible units and propagating independent errors."""
+        """Add quantities, converting compatible units and propagating
+        independent errors.
+        """
+        other = _t.cast(QFloat, other)
         qf1, qf2 = same_unit(self, other, self.__add__)
         sum_n = qf1.nominal + qf2.nominal
-        sum_s = propagate_2('add', sum_n,
-                            qf1.nominal, qf2.nominal,
-                            qf1.std_dev, qf2.std_dev)
+        sum_s = propagate_2('add', sum_n, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
         return QFloat(sum_n, sum_s, qf1.unit)
 
     @require_qfloat
     def __iadd__(self, other: _QuantityInput) -> _t.Self:
-        """Add in place, converting units and updating nominal values and errors."""
+        """Add in place, converting units and updating nominal values and
+        errors.
+        """
+        other = _t.cast(QFloat, other)
         res = self.__add__(other)
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __radd__(self, other: _QuantityInput) -> QFloat:
-        """Add the other operand to this quantity with compatible-unit conversion."""
+        """Add the other operand to this quantity with compatible-unit
+        conversion.
+        """
+        other = _t.cast(QFloat, other)
         return other.__add__(self)
 
     @require_qfloat
     def __sub__(self, other: _QuantityInput) -> QFloat:
-        """Subtract quantities, converting compatible units and propagating independent errors."""
-        qf1, qf2 = same_unit(self, other, self.__add__)
+        """Subtract quantities, converting compatible units and propagating
+        independent errors.
+        """
+        other = _t.cast(QFloat, other)
+        qf1, qf2 = same_unit(self, other, self.__sub__)
         sub_n = qf1.nominal - qf2.nominal
-        sub_s = propagate_2('add', sub_n,
-                            qf1.nominal, qf2.nominal,
-                            qf1.std_dev, qf2.std_dev)
+        sub_s = propagate_2('sub', sub_n, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
         return QFloat(sub_n, sub_s, qf1.unit)
 
     @require_qfloat
     def __isub__(self, other: _QuantityInput) -> _t.Self:
-        """Subtract in place, converting units and updating nominal values and errors."""
+        """Subtract in place, converting units and updating nominal values and
+        errors.
+        """
+        other = _t.cast(QFloat, other)
         res = self.__sub__(other)
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __rsub__(self, other: _QuantityInput) -> QFloat:
-        """Subtract this quantity from the other operand with compatible-unit conversion."""
-        return -self.__sub__(other)
+        """Subtract this quantity from the other operand with compatible-unit
+        conversion.
+        """
+        other = _t.cast(QFloat, other)
+        return other.__sub__(self)
 
     @require_qfloat
     def __mul__(self, other: _QuantityInput) -> QFloat:
-        """Multiply quantities, combining units and propagating independent errors."""
+        """Multiply quantities, combining units and propagating independent
+        errors.
+        """
+        other = _t.cast(QFloat, other)
         unit = self.unit * other.unit
         qf1, qf2 = self, other
         mul_n = qf1.nominal * qf2.nominal
-        mul_s = propagate_2('mul', mul_n,
-                            qf1.nominal, qf2.nominal,
-                            qf1.std_dev, qf2.std_dev)
+        mul_s = propagate_2('mul', mul_n, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
         return QFloat(mul_n, mul_s, unit)
 
     @require_qfloat
     def __imul__(self, other: _QuantityInput) -> _t.Self:
-        """Multiply in place, updating nominal values, uncertainties and unit."""
+        """Multiply in place, updating nominal values, uncertainties and unit.
+        """
+        other = _t.cast(QFloat, other)
         res = self.__mul__(other)
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __rmul__(self, other: _QuantityInput) -> QFloat:
-        """Multiply the other operand by this quantity, combining units and errors."""
+        """Multiply the other operand by this quantity, combining units and
+        errors.
+        """
+        other = _t.cast(QFloat, other)
         return self.__mul__(other)
 
     @require_qfloat
     def __truediv__(self, other: _QuantityInput) -> QFloat:
-        """Divide quantities, combining units and propagating independent errors."""
+        """Divide quantities, combining units and propagating independent
+        errors.
+        """
+        other = _t.cast(QFloat, other)
         unit = self.unit / other.unit
         qf1, qf2 = self, other
         div_n = qf1.nominal / qf2.nominal
-        div_s = propagate_2('truediv', div_n,
-                            qf1.nominal, qf2.nominal,
-                            qf1.std_dev, qf2.std_dev)
+        div_s = propagate_2('truediv', div_n, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
         return QFloat(div_n, div_s, unit)
 
     @require_qfloat
     def __itruediv__(self, other: _QuantityInput) -> _t.Self:
         """Divide in place, updating nominal values, uncertainties and unit."""
+        other = _t.cast(QFloat, other)
         res = self.__truediv__(other)
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __rtruediv__(self, other: _QuantityInput) -> QFloat:
-        """Divide the other operand by this quantity, combining units and errors."""
+        """Divide the other operand by this quantity, combining units and
+        errors.
+        """
+        other = _t.cast(QFloat, other)
         return other.__truediv__(self)
 
     @require_qfloat
     def __floordiv__(self, other: _QuantityInput) -> QFloat:
-        """Floor-divide quantities, using raw nominal values and the quotient unit."""
+        """Floor-divide after converting compatible units.
+
+        Compatible operands give a dimensionless quotient. Incompatible
+        operands retain the historical nominal quotient and ratio unit.
+        """
+        other = _t.cast(QFloat, other)
         unit = self.unit / other.unit
         qf1, qf2 = self, other
+        if self.unit.is_equivalent(other.unit):
+            qf2 = other.to(self.unit)
+            unit = units.dimensionless_unscaled
         div_n = qf1.nominal // qf2.nominal
-        div_s = propagate_2('floordiv', div_n,
-                            qf1.nominal, qf2.nominal,
-                            qf1.std_dev, qf2.std_dev)
+        div_s = propagate_2('floordiv', div_n, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
         return QFloat(div_n, div_s, unit)
 
     @require_qfloat
     def __ifloordiv__(self, other: _QuantityInput) -> _t.Self:
-        """Floor-divide in place, updating nominal values, uncertainties and unit."""
+        """Floor-divide in place, updating nominal values, uncertainties and
+        unit.
+        """
+        other = _t.cast(QFloat, other)
         res = self.__floordiv__(other)
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __rfloordiv__(self, other: _QuantityInput) -> QFloat:
-        """Floor-divide the other operand by this quantity using raw nominal values."""
+        """Floor-divide the other operand by this quantity using raw nominal
+        values.
+        """
+        other = _t.cast(QFloat, other)
         # As the argument always enter here as a qfloat...
         return other.__floordiv__(self)
 
     @require_qfloat
     def __mod__(self, other: _QuantityInput) -> QFloat:
-        """Take the remainder of quantities, using raw nominal values and retaining the first unit."""
+        """Take a remainder in the first unit, converting compatible divisors.
+
+        Incompatible units and bare numbers retain the historical numerical
+        convention and operate directly on stored nominal values.
+        """
+        other = _t.cast(QFloat, other)
         qf1, qf2 = self, other
+        if self.unit.is_equivalent(other.unit):
+            qf2 = other.to(self.unit)
         mod_n = qf1.nominal % qf2.nominal
-        mod_s = propagate_2('mod', mod_n,
-                            qf1.nominal, qf2.nominal,
-                            qf1.std_dev, qf2.std_dev)
+        mod_s = propagate_2('mod', mod_n, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
         return QFloat(mod_n, mod_s, self.unit)
 
     @require_qfloat
     def __imod__(self, other: _QuantityInput) -> _t.Self:
-        """Take the remainder in place, updating nominal values and uncertainties."""
+        """Take the remainder in place, updating nominal values and
+        uncertainties.
+        """
+        other = _t.cast(QFloat, other)
         res = self.__mod__(other)
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __rmod__(self, other: _QuantityInput) -> QFloat:
-        """Take the other operand modulo this quantity using raw nominal values."""
+        """Take the other operand modulo this quantity using raw nominal
+        values.
+        """
+        other = _t.cast(QFloat, other)
         return other.__mod__(self)
 
     @require_qfloat
     def __pow__(self, other: _QuantityInput) -> QFloat:
-        """Raise the quantity to a dimensionless scalar power and propagate uncertainty.
+        """Raise the quantity to a dimensionless scalar power and propagate
+        uncertainty.
 
-        The exponent may carry uncertainty, but must be scalar and dimensionless.
+        The exponent may carry uncertainty, but must be scalar and
+        dimensionless.
         The result unit is the input unit raised to the nominal exponent.
         """
+        other = _t.cast(QFloat, other)
         # Important: different from normal arrays, QFloat cannot be raises
         # to an array due to inconsistencies in unit. Each element could
         # have it's own unit.
-        if other.unit != units.dimensionless_unscaled or \
-           not np.isscalar(other.nominal):
+        other = other.to(units.dimensionless_unscaled)
+        if other.shape != ():
             raise ValueError('Power operation size-1 require dimensionless'
-                             ' expoent')
+                             ' exponent')
         qf1, qf2 = self, other
-        pow_n = qf1.nominal ** qf2.nominal
-        pow_s = propagate_2('pow', pow_n,
-                            qf1.nominal, qf2.nominal,
-                            qf1.std_dev, qf2.std_dev)
-        return QFloat(pow_n, pow_s, self.unit**other.nominal)
+        pow_n = qf1.nominal**qf2.nominal
+        pow_s = propagate_2('pow', pow_n, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
+        return QFloat(pow_n, pow_s, self.unit**float(other.nominal))
 
     @require_qfloat
     def __ipow__(self, other: _QuantityInput) -> _t.Self:
-        """Apply exponentiation in place, replacing nominal values, uncertainties and unit."""
+        """Apply exponentiation in place, replacing nominal values,
+        uncertainties and unit.
+        """
+        other = _t.cast(QFloat, other)
         res = self.__pow__(other)
-        self.reset(res.nominal, res.uncertainty, res.unit)
+        self._nominal, self._uncert, self._unit = res.nominal, res.uncertainty, res._unit
         return self
 
     @require_qfloat
     def __rpow__(self, other: _QuantityInput) -> QFloat:
         """Raise the other operand to this dimensionless scalar exponent."""
+        other = _t.cast(QFloat, other)
         return other.__pow__(self)
 
-    @require_qfloat
     def __neg__(self) -> QFloat:
-        """Negate nominal values while preserving standard uncertainties and the unit."""
+        """Negate nominal values while preserving standard uncertainties and
+        the unit.
+        """
         return QFloat(-self.nominal, self.uncertainty, self.unit)
 
-    @require_qfloat
     def __pos__(self) -> QFloat:
-        """Return a quantity with the same nominal values, uncertainties and unit."""
+        """Return a quantity with the same nominal values, uncertainties and
+        unit.
+        """
         return QFloat(self.nominal, self.uncertainty, self.unit)
 
-    @require_qfloat
     def __abs__(self) -> QFloat:
-        """Take absolute nominal values while preserving uncertainties and the unit."""
+        """Take absolute nominal values while preserving uncertainties and the
+        unit.
+        """
         return QFloat(np.abs(self.nominal), self.uncertainty, self.unit)
 
-    @require_qfloat
     def __int__(self) -> int:
-        """Convert the scalar nominal value to int, discarding its unit and uncertainty."""
+        """Convert the scalar nominal value to int, discarding its unit and
+        uncertainty.
+        """
         return int(self.nominal)
 
-    @require_qfloat
     def __float__(self) -> float:
-        """Convert the scalar nominal value to float, discarding its unit and uncertainty."""
+        """Convert the scalar nominal value to float, discarding its unit and
+        uncertainty.
+        """
         return float(self.nominal)
 
 
@@ -925,6 +989,7 @@ class QFloat():
 #             - sum, prod, nanprod, nansum, cumprod, cumsum, nancumprod,
 #             - nancumsum, diff, ediff1d, cross
 #             - concatenate, stack, block, vstack, hstack, dstack, columnstack
+
 
 @_implements_array_func(np.shape)
 def _qfloat_shape(qf: QFloat) -> tuple[int, ...]:
@@ -939,16 +1004,23 @@ def _qfloat_size(qf: QFloat) -> int:
 
 
 @_implements_array_func(np.clip)
-def _qfloat_clip(
-    qf: QFloat,
-    a_min: _npt.ArrayLike | None,
-    a_max: _npt.ArrayLike | None,
-    **kwargs: _t.Any,
-) -> QFloat:
-    """Clip nominal values while retaining the original uncertainties and unit."""
+def _qfloat_clip(qf: QFloat, a_min: _npt.ArrayLike | None, a_max: _npt.ArrayLike | None, **kwargs: _t.Any) -> QFloat:
+    """Clip nominal values while retaining the original uncertainties and unit.
+    """
+
     # we mantain the original errors
-    nominal = np.clip(qf.nominal, a_min, a_max)
-    return QFloat(nominal, qf.std_dev, qf.unit)
+    def bound(value: _QuantityInput | None) -> _NumberArray | None:
+        """Convert unit-bearing bounds, leaving plain numbers in the input
+        unit.
+        """
+        if value is None:
+            return None
+        if isinstance(value, (QFloat, Quantity)):
+            return convert_to_qfloat(value).to(qf.unit).nominal
+        return np.asarray(value)
+
+    nominal = np.clip(qf.nominal, bound(a_min), bound(a_max), **kwargs)
+    return QFloat(nominal, np.broadcast_to(qf.std_dev, np.shape(nominal)), qf.unit)
 
 
 # Use a simple wrapper for general functions
@@ -962,11 +1034,15 @@ def _array_func_simple_wrapper(numpy_func: _t.Callable[..., _t.Any]) -> None:
     - No conversion or special treatment is done in this wrapper.
     - Only for one array ate once.
     """
+
     def wrapper(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> QFloat:
-        """Apply the same array transformation to nominal values and uncertainties."""
+        """Apply the same array transformation to nominal values and
+        uncertainties.
+        """
         nominal = numpy_func(qf.nominal, *args, **kwargs)
         std = numpy_func(qf.uncertainty, *args, **kwargs)
         return QFloat(nominal, std, qf.unit)
+
     _implements_array_func(numpy_func)(wrapper)
 
 
@@ -992,7 +1068,7 @@ _array_func_simple_wrapper(np.transpose)
 
 @_implements_array_func(np.round)
 @_implements_array_func(np.around)
-def _qfloat_round(qf: QFloat, decimals: int=0) -> QFloat:
+def _qfloat_round(qf: QFloat, decimals: int = 0) -> QFloat:
     """Implement np.round for qfloats."""
     nominal = np.round(qf.nominal, decimals)
     std = np.round(qf.uncertainty, decimals)
@@ -1000,131 +1076,146 @@ def _qfloat_round(qf: QFloat, decimals: int=0) -> QFloat:
 
 
 @_implements_array_func(np.append)
-def _qfloat_append(qf: QFloat, values: _QuantityInput, axis: _Axis=None) -> QFloat:
+def _qfloat_append(qf: QFloat, values: _QuantityInput, axis: int | None = None) -> QFloat:
     """Implement np.append for qfloats."""
     # First, convert to the same unit.
     qf1, qf2 = same_unit(qf, values, func=np.append)
-    nominal = np.append(qf1.nominal, qf2.nominal, axis)
-    std = np.append(qf1.uncertainty, qf2.uncertainty, axis)
+    nominal = np.append(np.asarray(qf1.nominal), np.asarray(qf2.nominal), axis=axis)
+    std = np.append(np.asarray(qf1.uncertainty), np.asarray(qf2.uncertainty), axis=axis)
     return QFloat(nominal, std, qf1.unit)
 
 
 @_implements_array_func(np.insert)
-def _qfloat_insert(
-    qf: QFloat,
-    obj: _Index,
-    values: _QuantityInput,
-    axis: _Axis=None,
-) -> QFloat:
+def _qfloat_insert(qf: QFloat, obj: int | slice | list[int] | _npt.NDArray, values: _QuantityInput,
+                   axis: int | None = None) -> QFloat:
     """Implement np.insert for qfloats."""
     # Same unit needed too
     qf1, qf2 = same_unit(qf, values, func=np.insert)
-    nominal = np.insert(qf1.nominal, obj, qf2.nominal, axis)
-    std = np.insert(qf1.uncertainty, obj, qf2.uncertainty, axis)
+    nominal = np.insert(np.asarray(qf1.nominal), obj, qf2.nominal, axis=axis)
+    std = np.insert(np.asarray(qf1.uncertainty), obj, qf2.uncertainty, axis=axis)
     return QFloat(nominal, std, qf1.unit)
 
 
 @_implements_array_func(np.sum)
-def _qfloat_sum(qf: QFloat, axis: _Axis=None) -> QFloat:
+def _qfloat_sum(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> QFloat:
     """Implement np.sum for qfloats."""
-    nominal = np.sum(qf.nominal, axis=axis)
-    std = np.sqrt(np.sum(np.square(qf.uncertainty), axis=axis))
+    if kwargs.get('out') is not None:
+        raise NotImplementedError('QFloat reductions do not support out.')
+    nominal = np.sum(qf.nominal, axis=axis, **kwargs)
+    error_kwargs = {key: value for key, value in kwargs.items() if key != 'initial'}
+    std = np.sqrt(np.sum(np.square(qf.uncertainty), axis=axis, **error_kwargs))
+    return QFloat(nominal, std, qf.unit)
+
+
+def _qfloat_average(qf: QFloat, statistic: _t.Callable[..., _t.Any], axis: _Axis, skip_nan: bool,
+                    **kwargs: _t.Any) -> QFloat:
+    """Retain the scatter/sqrt(N) estimator with the actual selected count."""
+    if kwargs.get('out') is not None:
+        raise NotImplementedError('QFloat reductions do not support out.')
+    nominal = statistic(qf.nominal, axis=axis, **kwargs)
+    std_kwargs: dict[str, _t.Any] = {'axis': axis, 'keepdims': kwargs.get('keepdims', False)}
+    std_kwargs.update((key, kwargs[key]) for key in ('dtype', 'where') if key in kwargs)
+    std_func = np.nanstd if skip_nan else np.std
+    std = std_func(qf.nominal, **std_kwargs)
+    if skip_nan or 'where' in kwargs:
+        valid = ~np.isnan(qf.nominal) if skip_nan else np.ones(qf.shape, dtype=bool)
+        valid &= kwargs.get('where', True)
+        count = np.count_nonzero(valid, axis=axis, keepdims=std_kwargs['keepdims'])
+    else:
+        axes = range(len(qf.shape)) if axis is None else np.atleast_1d(axis)
+        count = np.prod([qf.shape[i] for i in axes], dtype=np.intp)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        std = std / np.sqrt(count)
     return QFloat(nominal, std, qf.unit)
 
 
 @_implements_array_func(np.mean)
-def _qfloat_mean(qf: QFloat, axis: _Axis=None) -> QFloat:
-    """Implement np.mean for qfloats."""
-    nominal = np.mean(qf.nominal, axis=axis)
-    # error of average = std_dev/sqrt(N)
-    std = np.std(qf.nominal, axis=axis)
-    # N is determined by the number of elements in the axis
-    std /= np.sqrt(np.sum(np.ones_like(qf.nominal), axis=axis))
-    return QFloat(nominal, std, qf.unit)
+def _qfloat_mean(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> QFloat:
+    """Compute the mean with scatter/sqrt(N) uncertainty."""
+    return _qfloat_average(qf, np.mean, axis, False, **kwargs)
 
 
 @_implements_array_func(np.nanmean)
-def _qfloat_nanmean(qf: QFloat, axis: _Axis=None) -> QFloat:
-    """Implement np.mean for qfloats."""
-    nominal = np.nanmean(qf.nominal, axis=axis)
-    # error of average = std_dev/sqrt(N)
-    std = np.nanstd(qf.nominal, axis=axis)
-    # N is determined by the number of elements in the axis
-    std /= np.sqrt(np.nansum(qf.nominal, axis=axis)/nominal)
-    return QFloat(nominal, std, qf.unit)
+def _qfloat_nanmean(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> QFloat:
+    """Compute a NaN-ignoring mean with the count of non-NaN samples."""
+    return _qfloat_average(qf, np.nanmean, axis, True, **kwargs)
 
 
 @_implements_array_func(np.median)
-def _qfloat_median(qf: QFloat, axis: _Axis=None) -> QFloat:
-    """Implement np.median for qfloats."""
-    nominal = np.median(qf.nominal, axis=axis)
-    # error of median = error of average = std_dev/sqrt(N)
-    std = np.nanstd(qf.nominal, axis=axis)
-    # N is determined by the number of elements in the axis
-    std /= np.sqrt(np.sum(np.ones_like(qf.nominal), axis=axis))
-    return QFloat(nominal, std, qf.unit)
+def _qfloat_median(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> QFloat:
+    """Compute a median retaining the established scatter/sqrt(N) estimator."""
+    return _qfloat_average(qf, np.median, axis, False, **kwargs)
 
 
 @_implements_array_func(np.nanmedian)
-def _qfloat_nanmedian(qf: QFloat, axis: _Axis=None) -> QFloat:
-    """Implement np.median for qfloats."""
-    nominal = np.nanmedian(qf.nominal, axis=axis)
-    # error of average = std_dev/sqrt(N)
-    std = np.nanstd(qf.nominal, axis=axis)
-    # N is determined by the number of elements in the axis
-    std /= np.sqrt(np.nansum(qf.nominal, axis=axis)/nominal)
-    return QFloat(nominal, std, qf.unit)
+def _qfloat_nanmedian(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> QFloat:
+    """Compute a NaN-ignoring median with the actual valid sample count."""
+    return _qfloat_average(qf, np.nanmedian, axis, True, **kwargs)
 
 
 @_implements_array_func(np.std)
-def _qfloat_std(qf: QFloat, axis: _Axis=None) -> _NumberArray:
-    """Implement np.std for qfloats."""
-    return np.std(qf.nominal, axis=axis)
+def _qfloat_std(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> _NumberArray:
+    """Compute nominal standard deviation, forwarding ddof and keepdims."""
+    return np.std(qf.nominal, axis=axis, **kwargs)
 
 
 @_implements_array_func(np.nanstd)
-def _qfloat_nanstd(qf: QFloat, axis: _Axis=None) -> _NumberArray:
-    """Implement np.std for qfloats."""
-    return np.nanstd(qf.nominal, axis=axis)
+def _qfloat_nanstd(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> _NumberArray:
+    """Compute NaN-ignoring nominal standard deviation."""
+    return np.nanstd(qf.nominal, axis=axis, **kwargs)
 
 
 @_implements_array_func(np.var)
-def _qfloat_var(qf: QFloat, axis: _Axis=None) -> _NumberArray:
-    """Implement np.var for qfloats."""
-    return np.var(qf.nominal, axis=axis)
+def _qfloat_var(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> _NumberArray:
+    """Compute nominal variance, forwarding ddof and keepdims."""
+    return np.var(qf.nominal, axis=axis, **kwargs)
 
 
 @_implements_array_func(np.nanvar)
-def _qfloat_nanvar(qf: QFloat, axis: _Axis=None) -> _NumberArray:
-    """Implement np.var for qfloats."""
-    return np.nanvar(qf.nominal, axis=axis)
+def _qfloat_nanvar(qf: QFloat, axis: _Axis = None, **kwargs: _t.Any) -> _NumberArray:
+    """Compute NaN-ignoring nominal variance."""
+    return np.nanvar(qf.nominal, axis=axis, **kwargs)
 
 
 def _implements_ufunc_on_nominal(func: np.ufunc) -> None:
     """Wraps ufuncs only on the nominal value and don't return QFloat."""
+
     def wrapper(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> _NumberArray:
-        """Apply the ufunc to nominal values and return its ordinary NumPy result."""
+        """Apply the ufunc to nominal values and return its ordinary NumPy
+        result.
+        """
         return func(qf.nominal, *args, **kwargs)
+
     _implements_ufunc(func)(wrapper)
 
 
 _implements_ufunc_on_nominal(np.isnan)
 _implements_ufunc_on_nominal(np.isinf)
 _implements_ufunc_on_nominal(np.isfinite)
-_implements_ufunc_on_nominal(np.isneginf)
-_implements_ufunc_on_nominal(np.isposinf)
-_implements_ufunc_on_nominal(np.isreal)
-_implements_ufunc_on_nominal(np.iscomplex)
-_implements_ufunc_on_nominal(np.isscalar)
+
 _implements_ufunc_on_nominal(np.signbit)
 _implements_ufunc_on_nominal(np.sign)
 
 
+def _array_func_on_nominal(func: _t.Callable[..., _t.Any]) -> None:
+    """Register a nominal-only NumPy array function."""
+
+    def wrapper(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> _t.Any:
+        """Return NumPy's result for the nominal array."""
+        return func(qf.nominal, *args, **kwargs)
+
+    _implements_array_func(func)(wrapper)
+
+
+for _function in (np.isneginf, np.isposinf, np.isreal, np.iscomplex):
+    _array_func_on_nominal(_function)
+
+
 def _qfloat_exp_log(qf: QFloat, func: np.ufunc) -> QFloat:
     """General implementation for exp and log functions."""
-    if qf.unit != units.dimensionless_unscaled:
-        raise UnitsError(f'{func.__name__} is only defined for dimensionless'
-                         ' quantities.')
+    if not qf.unit.is_equivalent(units.dimensionless_unscaled):
+        raise UnitsError(f'{func.__name__} is only defined for dimensionless quantities.')
+    qf = qf.to(units.dimensionless_unscaled)
     val = func(qf.nominal)
     std = propagate_1(func.__name__, val, qf.nominal, qf.uncertainty)
     return QFloat(val, std, units.dimensionless_unscaled)
@@ -1149,19 +1240,6 @@ _implements_ufunc(np.ceil)(partial(_qfloat_floor_wrapper, func=np.ceil))
 _implements_ufunc(np.trunc)(partial(_qfloat_floor_wrapper, func=np.trunc))
 
 
-def _qfloat_only_nominal_wrapper(qf: QFloat, func: np.ufunc) -> _NumberArray:
-    """General implementation for isfinite, isinf, isnan."""
-    return func(qf.nominal)
-
-
-_implements_ufunc(np.isfinite)(partial(_qfloat_only_nominal_wrapper,
-                                       func=np.isfinite))
-_implements_ufunc(np.isinf)(partial(_qfloat_only_nominal_wrapper,
-                                    func=np.isinf))
-_implements_ufunc(np.isnan)(partial(_qfloat_only_nominal_wrapper,
-                                    func=np.isnan))
-
-
 @_implements_ufunc(np.radians)
 @_implements_ufunc(np.deg2rad)
 def _qfloat_radians(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> QFloat:
@@ -1177,52 +1255,52 @@ def _qfloat_degrees(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> QFloat:
 
 
 def _trigonometric_simple_wrapper(numpy_ufunc: np.ufunc) -> None:
-    """Register an angular ufunc with derivative-based uncertainty propagation."""
-    def trig_wrapper(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> QFloat:
-        """Evaluate an angle in radians and return dimensionless values with errors."""
-        # check if qf is angle
-        if qf.unit not in (units.degree, units.radian):
-            raise UnitsError('qfloat unit is not degree or radian.')
+    """Register an angular ufunc with derivative-based uncertainty propagation.
+    """
 
-        # if degree, convert to radian as required for numpy inputs.
-        if qf.unit == units.degree:
-            qf = qf.to(units.radian)
+    def trig_wrapper(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> QFloat:
+        """Evaluate an angle in radians and return dimensionless values with
+        errors.
+        """
+        # check if qf is angle
+        qf = qf.to(units.radian)
 
         nominal = numpy_ufunc(qf.nominal)
-        std = propagate_1(numpy_ufunc.__name__, nominal,
-                          qf.nominal, qf.std_dev)
+        std = propagate_1(numpy_ufunc.__name__, nominal, qf.nominal, qf.std_dev)
         return QFloat(nominal, std, units.dimensionless_unscaled)
+
     _implements_ufunc(numpy_ufunc)(trig_wrapper)
 
 
 def _inverse_trigonometric_simple_wrapper(numpy_ufunc: np.ufunc) -> None:
     """Register an inverse angular ufunc for dimensionless inputs."""
+
     def inv_wrapper(qf: QFloat, *args: _t.Any, **kwargs: _t.Any) -> QFloat:
-        """Evaluate a dimensionless input and return radians with propagated errors."""
-        if qf.unit != units.dimensionless_unscaled:
-            raise UnitsError('inverse trigonometric functions require '
-                             'dimensionless unscaled variables.')
+        """Evaluate a dimensionless input and return radians with propagated
+        errors.
+        """
+        qf = qf.to(units.dimensionless_unscaled)
 
         nominal = numpy_ufunc(qf.nominal)
-        std = propagate_1(numpy_ufunc.__name__, nominal,
-                          qf.nominal, qf.std_dev)
+        std = propagate_1(numpy_ufunc.__name__, nominal, qf.nominal, qf.std_dev)
 
         return QFloat(nominal, std, units.radian)
+
     _implements_ufunc(numpy_ufunc)(inv_wrapper)
 
 
 _trigonometric_simple_wrapper(np.sin)
 _trigonometric_simple_wrapper(np.cos)
 _trigonometric_simple_wrapper(np.tan)
-_trigonometric_simple_wrapper(np.sinh)
-_trigonometric_simple_wrapper(np.cosh)
-_trigonometric_simple_wrapper(np.tanh)
+_implements_ufunc(np.sinh)(partial(_qfloat_exp_log, func=np.sinh))
+_implements_ufunc(np.cosh)(partial(_qfloat_exp_log, func=np.cosh))
+_implements_ufunc(np.tanh)(partial(_qfloat_exp_log, func=np.tanh))
 _inverse_trigonometric_simple_wrapper(np.arcsin)
 _inverse_trigonometric_simple_wrapper(np.arccos)
 _inverse_trigonometric_simple_wrapper(np.arctan)
-_inverse_trigonometric_simple_wrapper(np.arcsinh)
-_inverse_trigonometric_simple_wrapper(np.arccosh)
-_inverse_trigonometric_simple_wrapper(np.arctanh)
+_implements_ufunc(np.arcsinh)(partial(_qfloat_exp_log, func=np.arcsinh))
+_implements_ufunc(np.arccosh)(partial(_qfloat_exp_log, func=np.arccosh))
+_implements_ufunc(np.arctanh)(partial(_qfloat_exp_log, func=np.arctanh))
 
 
 @_implements_ufunc(np.arctan2)
@@ -1231,8 +1309,7 @@ def _qfloat_arctan2(qf1: QFloat, qf2: QFloat) -> QFloat:
     # The 2 values must be in the same unit.
     qf2 = qf2.to(qf1.unit)
     nominal = np.arctan2(qf1.nominal, qf2.nominal)
-    std = propagate_2('arctan2', nominal, qf1.nominal, qf2.nominal,
-                      qf1.std_dev, qf2.std_dev)
+    std = propagate_2('arctan2', nominal, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
     return QFloat(nominal, std, units.radian)
 
 
@@ -1266,8 +1343,11 @@ def _general_ufunc_wrapper(numpy_ufunc: np.ufunc) -> None:
     true_func = _ufunc_translate[ufunc_name]
 
     def ufunc_wrapper(*inputs: QFloat) -> QFloat | tuple[QFloat, QFloat]:
-        """Dispatch converted operands to the corresponding QFloat arithmetic method."""
+        """Dispatch converted operands to the corresponding QFloat arithmetic
+        method.
+        """
         return true_func(*inputs)
+
     _implements_ufunc(numpy_ufunc)(ufunc_wrapper)
 
 
@@ -1291,28 +1371,30 @@ _general_ufunc_wrapper(np.true_divide)
 def _qfloat_copysign(qf1: QFloat, qf2: QFloat) -> QFloat:
     """Return the first argument with the sign of the second argument."""
     nominal = np.copysign(qf1.nominal, qf2.nominal)
-    std = propagate_2('copysign', nominal, qf1.nominal, qf2.nominal,
-                      qf1.std_dev, qf2.std_dev)
+    std = propagate_2('copysign', nominal, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
     return QFloat(nominal, std, qf1.unit)
 
 
 @_implements_ufunc(np.square)
 def _qfloat_square(qf: QFloat) -> QFloat:
-    """Square the quantity through QFloat multiplication and error propagation."""
-    return qf * qf
+    """Square a single measurement, propagating its derivative 2*x."""
+    return QFloat(np.square(qf.nominal), 2 * np.abs(qf.nominal) * qf.uncertainty, qf.unit**2)
 
 
 @_implements_ufunc(np.sqrt)
 def _qfloat_sqrt(qf: QFloat) -> QFloat:
-    """Take the square root through QFloat exponentiation and error propagation."""
+    """Take the square root through QFloat exponentiation and error
+    propagation.
+    """
     return qf**0.5
 
 
 @_implements_ufunc(np.hypot)
 def _qfloat_hypot(qf1: QFloat, qf2: QFloat) -> QFloat:
-    """Compute a hypotenuse in the first operand unit with independent-error propagation."""
+    """Compute a hypotenuse in the first operand unit with independent-error
+    propagation.
+    """
     qf2 = qf2.to(qf1.unit)
     nominal = np.hypot(qf1.nominal, qf2.nominal)
-    std = propagate_2('hypot', nominal, qf1.nominal, qf2.nominal,
-                      qf1.std_dev, qf2.std_dev)
+    std = propagate_2('hypot', nominal, qf1.nominal, qf2.nominal, qf1.std_dev, qf2.std_dev)
     return QFloat(nominal, std, qf1.unit)
