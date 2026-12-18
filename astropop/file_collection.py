@@ -72,8 +72,15 @@ def list_fits_files(location: _PathLike, fits_extensions: str | _t.Iterable[str]
 
     loc_str = os.fspath(location)
     matched: list[str] = []
+    # Scan once for all extensions instead of repeating a recursive glob for
+    # each suffix. Keep location literal so names such as night[1] are not
+    # interpreted as glob patterns.
+    # Unlike recursive glob, os.walk includes hidden files/directories and
+    # does not descend into symlinked subdirectories with followlinks=False.
     for root, _, filenames in os.walk(loc_str):
         for name in filenames:
+            # Extensions are literal suffixes; only include/exclude options
+            # use shell-style patterns, matched against the full path below.
             if not name.endswith(exts):
                 continue
             filepath = os.path.join(root, name)
@@ -93,6 +100,8 @@ def _as_pattern_tuple(patterns: str | _t.Iterable[str]) -> tuple[str, ...]:
 def _matches_file_patterns(filepath: str, includes: tuple[str, ...] | None,
                            excludes: tuple[str, ...] | None) -> bool:
     """Apply inclusion and exclusion patterns to a full discovered path."""
+    # Include patterns combine with OR; any exclusion vetoes the path.
+    # None means no inclusion filter, whereas an empty tuple includes nothing.
     if includes is not None and not any(fnmatch.fnmatch(filepath, pat) for pat in includes):
         return False
     if excludes is not None and any(fnmatch.fnmatch(filepath, pat) for pat in excludes):
