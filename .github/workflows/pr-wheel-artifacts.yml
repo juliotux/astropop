@@ -1,0 +1,78 @@
+name: Pull request wheel artifacts
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: pr-wheels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build-wheels:
+    name: Build wheel artifacts
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install build
+        run: python -m pip install --upgrade build
+
+      - name: Build wheel and source distribution
+        run: python -m build --wheel --sdist --outdir dist
+
+      - name: Upload wheel artifacts
+        id: artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: astropop-pr-${{ github.event.pull_request.number }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Add artifact link to job summary
+        env:
+          ARTIFACT_URL: ${{ steps.artifacts.outputs.artifact-url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Python wheel artifacts
+
+          Pull request: #${PR_NUMBER}
+
+          [Download wheel and source distribution artifacts](${ARTIFACT_URL})
+
+          Artifact name: \`astropop-pr-${PR_NUMBER}\`
+          EOF
+
+      - name: Add artifact link to pull request checks
+        uses: actions/github-script@v8
+        env:
+          ARTIFACT_URL: ${{ steps.artifacts.outputs.artifact-url }}
+        with:
+          script: |
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: "Wheel artifacts",
+              head_sha: context.payload.pull_request.head.sha,
+              status: "completed",
+              conclusion: "success",
+              details_url: process.env.ARTIFACT_URL,
+              output: {
+                title: "Python wheel and source distribution artifacts",
+                summary: `[Download wheel and source distribution artifacts](${process.env.ARTIFACT_URL})`
+              }
+            });

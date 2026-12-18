@@ -4,13 +4,13 @@ dynamic = ["version"]
 authors = [
     {name="Julio Campagnolo", email="julio.campagnolo@cefet-rj.br"},
 ]
-license = {text = "BSD-3-Clause"}
+license = "BSD-3-Clause"
+license-files = ["licenses/LICENSE.rst"]
 description = "Astronomical Polarimetry and Photometry Pipeline"
 readme = "README.rst"
 requires-python = ">=3.11"
 classifiers = [
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: BSD License",
     "Operating System :: OS Independent",
     "Programming Language :: C",
     "Programming Language :: Cython",
@@ -80,7 +80,6 @@ repository = "https://github.com/sparc4-dev/astropop"
 
 [tool.setuptools]
 include-package-data = true
-license-files = ["LICENSE.rst"]
 
 [tool.setuptools.packages.find]
 include = ["astropop*"]
