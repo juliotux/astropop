@@ -1,15 +1,14 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-# flake8: noqa: F403, F405
 
 import pytest
-from astropop.logger import logger, log_to_list, resolve_level_string, \
-                            ListHandler
-from astropop.testing import *
+
+from astropop.logger import ListHandler, log_to_list, logger, resolve_level_string
+from astropop.testing import (assert_equal, assert_in, assert_is_instance, assert_not_in)
 
 
 class Test_Logger_To_List():
-    @pytest.mark.parametrize('level, expected', [('WARN', 2), ('INFO', 3),
-                                                ('DEBUG', 4)])
+
+    @pytest.mark.parametrize('level, expected', [('WARN', 2), ('INFO', 3), ('DEBUG', 4)])
     def test_logger_list_defaults(self, level, expected):
         mylog = logger.getChild('testing')
         logs = []
@@ -21,13 +20,10 @@ class Test_Logger_To_List():
         mylog.debug('Debug test')
         assert_equal(mylog.name, 'astropop.testing')
         assert_equal(len(logs), expected)
-        for i, k in zip(['Error test', 'Warning test', 'Info test',
-                        'Debug test'][0:expected],
-                        logs):
+        for i, k in zip(['Error test', 'Warning test', 'Info test', 'Debug test'][0:expected], logs):
             assert_equal(i, k)
 
-    @pytest.mark.parametrize('level, expected', [('WARN', 2), ('INFO', 3),
-                                                ('DEBUG', 4)])
+    @pytest.mark.parametrize('level, expected', [('WARN', 2), ('INFO', 3), ('DEBUG', 4)])
     def test_logger_list_only_messagens(self, level, expected):
         mylog = logger.getChild('testing')
         logs = []
@@ -39,12 +35,10 @@ class Test_Logger_To_List():
         mylog.debug('Debug test %i', 10)
         assert_equal(mylog.name, 'astropop.testing')
         assert_equal(len(logs), expected)
-        for i, k in zip(['Error test 40', 'Warning test 30', 'Info test 20',
-                         'Debug test 10'][0:expected], logs):
+        for i, k in zip(['Error test 40', 'Warning test 30', 'Info test 20', 'Debug test 10'][0:expected], logs):
             assert_equal(i, k)
 
-    @pytest.mark.parametrize('level, expected', [('WARN', 2), ('INFO', 3),
-                                                ('DEBUG', 4)])
+    @pytest.mark.parametrize('level, expected', [('WARN', 2), ('INFO', 3), ('DEBUG', 4)])
     def test_logger_list_full_record(self, level, expected):
         mylog = logger.getChild('testing')
         logs = []
@@ -56,10 +50,7 @@ class Test_Logger_To_List():
         mylog.debug('Debug test')
         assert_equal(mylog.name, 'astropop.testing')
         assert_equal(len(logs), expected)
-        for i, k, n in zip(['Error', 'Warning', 'Info',
-                            'Debug'][0:expected],
-                        logs,
-                        [40, 30, 20, 10][0:expected]):
+        for i, k, n in zip(['Error', 'Warning', 'Info', 'Debug'][0:expected], logs, [40, 30, 20, 10][0:expected]):
             assert_equal(f'{i} test', k.msg)
             assert_equal(k.name, 'astropop.testing')
             assert_equal(k.levelno, n)
@@ -105,14 +96,8 @@ def test_logger_list_debug():
     assert_equal(len(logs), 4)
 
 
-@pytest.mark.parametrize('val, res', [('DEBUG', 10),
-                                      ('INFO', 20),
-                                      ('WARN', 30),
-                                      ('WARNING', 30),
-                                      ('ERROR', 40),
-                                      ('CRITICAL', 50),
-                                      ('FATAL', 50),
-                                      (50, 50)])
+@pytest.mark.parametrize('val, res', [('DEBUG', 10), ('INFO', 20), ('WARN', 30), ('WARNING', 30), ('ERROR', 40),
+                                      ('CRITICAL', 50), ('FATAL', 50), (50, 50)])
 def test_resolve_string(val, res):
     assert_equal(resolve_level_string(val), res)
 
@@ -139,12 +124,10 @@ def test_import_does_not_configure_root_logger():
     import subprocess
     import sys
 
-    code = (
-        "import logging; "
-        "import astropop.logger as l; "
-        "root = logging.getLogger(); "
-        "assert root.handlers == [], root.handlers; "
-        "assert any(isinstance(h, logging.NullHandler) for h in l.logger.handlers); "
-        "assert l.logger.level == logging.INFO"
-    )
+    code = ('import logging; '
+            'import astropop.logger as l; '
+            'root = logging.getLogger(); '
+            'assert root.handlers == [], root.handlers; '
+            'assert any(isinstance(h, logging.NullHandler) for h in l.logger.handlers); '
+            'assert l.logger.level == logging.INFO')
     subprocess.run([sys.executable, '-c', code], check=True)

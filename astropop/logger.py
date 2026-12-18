@@ -1,15 +1,11 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-
-
 """Configure Astropop logging and capture messages in caller-owned lists."""
 from __future__ import annotations
 
-import typing as _t
 import logging
-
+import typing as _t
 
 __all__ = ['logger', 'ListHandler', 'log_to_list', 'resolve_level_string']
-
 
 logger = logging.getLogger('astropop')
 logger.setLevel('INFO')
@@ -39,12 +35,11 @@ class ListHandler(logging.Handler):
     >>> print(handler.log_list)
     ['Processed 3 frames']
     """
-    def __init__(
-        self,
-        log_list: list[_t.Any] | None=None,
-        full_record: bool=False,
-    ) -> None:
-        """Retain a destination list or create one, choosing messages or full records."""
+
+    def __init__(self, log_list: list[_t.Any] | None = None, full_record: bool = False) -> None:
+        """Retain a destination list or create one, choosing messages or full
+        records.
+        """
         logging.Handler.__init__(self)
         if log_list is None:
             log_list = []
@@ -70,11 +65,7 @@ class ListHandler(logging.Handler):
             self.log_list.append(record.getMessage())
 
 
-def log_to_list(
-    logger: logging.Logger,
-    log_list: list[_t.Any] | None=None,
-    full_record: bool=False,
-) -> ListHandler:
+def log_to_list(logger: logging.Logger, log_list: list[_t.Any] | None = None, full_record: bool = False) -> ListHandler:
     """Add a ListHandler and a log_list to a Logger.
 
     Parameters
@@ -148,6 +139,4 @@ def resolve_level_string(value: str | int) -> int:
         try:
             return levels[value]
         except KeyError as exc:
-            raise AttributeError(
-                f'Invalid logging level name: {value!r}'
-            ) from exc
+            raise AttributeError(f'Invalid logging level name: {value!r}') from exc
