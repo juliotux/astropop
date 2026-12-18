@@ -20,13 +20,13 @@ before depending on a remote service.
     * - Gaia DR3 astrometry and available bands
       - :doc:`gaia`
       - Proper-motion epoch, row completeness and quality columns.
-    * - A configured survey or custom VizieR table
-      - :doc:`vizier`
-      - Packaged table identifier, exact filter spelling and units.
+    * - Built-in surveys or custom multi-backend catalogs
+      - :doc:`surveys`
+      - Available backends, exact filter spelling and units.
 
-Print :func:`~astropop.catalogs.vizier.list_vizier_catalogs` to inspect the catalog
-names/descriptions shipped with your installed version. This reads packaged
-configuration, not a live catalog. Each returned catalog exposes ``filters``;
+Print :func:`~astropop.catalogs.list_catalogs` to inspect the catalog
+classes, backends, and descriptions shipped with your installed version. This
+reads local class metadata, not a live catalog. Each returned catalog exposes ``filters``;
 use those names exactly. Missing errors or photometry do not establish a
 high-quality measurement. Inspect finite magnitudes/errors and appropriate
 survey quality columns before calibration.

@@ -48,7 +48,7 @@ it to subsequent catalog queries so the name is only resolved once:
 
 .. code-block:: pycon
 
-    >>> from astropop.catalogs import gaia, vizier  # doctest: +SKIP
+    >>> from astropop.catalogs import apass9, gaiadr3  # doctest: +SKIP
     >>> from astropop.catalogs.sesame import SesameNameResolver  # doctest: +SKIP
 
     >>> resolver = SesameNameResolver()  # doctest: +SKIP
@@ -56,8 +56,8 @@ it to subsequent catalog queries so the name is only resolved once:
     >>> print(m67)  # doctest: +SKIP
 
     >>> # Reuse the resolved SkyCoord across multiple surveys.
-    >>> gaia_cat = gaia.gaiadr3(m67, radius='5 arcmin', band=['G'])  # doctest: +SKIP
-    >>> apass_cat = vizier.apass9(m67, radius='5 arcmin', band=['B', 'V'])  # doctest: +SKIP
+    >>> gaia_cat = gaiadr3(m67, radius='5 arcmin', band=['G'])  # doctest: +SKIP
+    >>> apass_cat = apass9(m67, radius='5 arcmin', band=['B', 'V'])  # doctest: +SKIP
 
 Pass names directly to catalog queries
 --------------------------------------
@@ -69,9 +69,9 @@ locally when possible, otherwise queries SIMBAD and automatically falls back to
 
 .. code-block:: pycon
 
-    >>> from astropop.catalogs import vizier  # doctest: +SKIP
+    >>> from astropop.catalogs import ucac4  # doctest: +SKIP
 
-    >>> cat = vizier.ucac4('Sirius', radius='2 arcmin', band=['B', 'V'])  # doctest: +SKIP
+    >>> cat = ucac4('Sirius', radius='2 arcmin', band=['B', 'V'])  # doctest: +SKIP
     >>> print(len(cat))  # doctest: +SKIP
 
 Reverse lookup: coordinates to SIMBAD ID

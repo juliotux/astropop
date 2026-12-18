@@ -21,9 +21,9 @@ How online catalogs resolve ``center``
 --------------------------------------
 
 When you pass a string ``center`` to
-:class:`~astropop.catalogs.simbad.SimbadSourcesCatalog`,
-:class:`~astropop.catalogs.gaia.GaiaDR3SourcesCatalog`, or
-:class:`~astropop.catalogs.vizier.VizierSourcesCatalog`:
+:class:`~astropop.catalogs.simbad.SimbadCatalog`,
+:class:`~astropop.catalogs.gaia.GaiaDR3Catalog`, or any
+:class:`~astropop.catalogs.surveys.SurveyCatalog`:
 
 1. Astropop first tries ``SkyCoord(center)`` offline. Sexagesimal coordinate
    strings such as ``'06h45m09s -16d42m58s'`` are parsed locally with no
