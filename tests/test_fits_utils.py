@@ -22,10 +22,11 @@ class Test_Fits_Utils():
         assert fits.StreamingHDU not in imhdus
 
     def test_fits_extensions_with_compress(self):
-        expected = len(_fits_extensions) * 5  # raw + 4 compression suffixes
+        expected = len(_fits_extensions) * 6  # raw + 5 compression suffixes
         assert_equal(len(_fits_extensions_with_compress), expected)
         assert_equal(len(set(_fits_extensions_with_compress)), expected)
         assert '.fits.gz' in _fits_extensions_with_compress
+        assert '.fits.xz' in _fits_extensions_with_compress
         assert '.fits.gz.zip' not in _fits_extensions_with_compress
 
     @pytest.mark.parametrize(

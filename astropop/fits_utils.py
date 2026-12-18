@@ -10,7 +10,7 @@ __all__ = ['imhdus', 'string_to_header_key']
 _FITS_KEYWORD_RE = re.compile(r'^[A-Z0-9_-]{0,8}$')
 
 _fits_extensions = ['.fits', '.fts', '.fit', '.fz']
-_fits_compression = ['.gz', '.zip', '.bz2', '.Z']
+_fits_compression = ['.gz', '.zip', '.bz2', '.xz', '.Z']
 _fits_extensions_with_compress = _fits_extensions.copy()
 
 for k in _fits_compression:
