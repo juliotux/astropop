@@ -10,6 +10,7 @@ from astropop.image.register import AsterismRegister, \
                                     register_framedata_list, \
                                     compute_shift_list
 from astropop.framedata import FrameData, PixelMaskFlags
+from astropop.photometry import segfind
 from astropop.testing import *
 
 from .test_detection import gen_position_flux, gen_image
@@ -40,7 +41,9 @@ def gen_positions_transformed(x, y, flux, dx, dy, limits,
 
 class Test_AsterismRegister:
     @pytest.mark.parametrize('shift', [(25, 32), (-12, 5), (23.42, 12.43)])
-    def test_compute_transform_translation(self, shift):
+    @pytest.mark.parametrize('detection_function', ['segfind', segfind],
+                             ids=['named', 'callable'])
+    def test_compute_transform_translation(self, shift, detection_function):
         size = (1024, 1024)
         sky = 800
         n = 100
@@ -58,7 +61,7 @@ class Test_AsterismRegister:
         im2 = gen_image(size, x2, y2, flux2,
                         sky, rdnoise, sigma=2)
 
-        ar = AsterismRegister()
+        ar = AsterismRegister(detection_function=detection_function)
         tform = ar._compute_transform(im1, im2)
 
         assert_almost_equal(tform.translation, shift, decimal=1)

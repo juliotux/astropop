@@ -44,7 +44,7 @@ def _check_compatible_list(frame_list: _t.Sequence[FrameData]) -> None:
                              'Only frames with same shape allowed.')
 
 
-def _get_clip_slices(shifts: _npt.ArrayLike, imshape: tuple[int, int]) -> tuple[slice, slice]:
+def _get_clip_slices(shifts: _npt.NDArray, imshape: tuple[int, int]) -> tuple[slice, slice]:
     """Get the slices of the clip."""
     # Shifts map output coordinates to input coordinates. Negative extrema
     # exclude leading output pixels; positive extrema exclude trailing pixels.
@@ -99,12 +99,13 @@ class _BaseRegister(abc.ABC):
                 raise ValueError('window slices must have unit steps.')
         self.window = window
 
-    def _window_slices(self, image1: _ImageLike, image2: _ImageLike) -> tuple[slice, slice]:
+    def _window_slices(self, image1: _npt.NDArray, image2: _npt.NDArray,
+                       window: tuple[slice, slice]) -> tuple[slice, slice]:
         """Validate and normalize the window against both image shapes."""
         if image1.ndim != 2 or image1.shape != image2.shape:
             raise ValueError('Window registration requires matching 2D shapes.')
         slices = []
-        for section, size in zip(self.window, image1.shape):
+        for section, size in zip(window, image1.shape):
             start, stop, _ = section.indices(size)
             if start >= stop:
                 raise ValueError('window must select a non-empty image region.')
@@ -157,7 +158,7 @@ class _BaseRegister(abc.ABC):
             return self._compute_transform(image1, image2, mask1, mask2)
 
         image1, image2 = np.asarray(image1), np.asarray(image2)
-        window = self._window_slices(image1, image2)
+        window = self._window_slices(image1, image2, self.window)
         mask1 = None if mask1 is None else np.asarray(mask1)[window]
         mask2 = None if mask2 is None else np.asarray(mask2)[window]
         tform = self._compute_transform(image1[window], image2[window],
@@ -199,7 +200,12 @@ class _BaseRegister(abc.ABC):
             Sampling transform from reference to moving image coordinates.
         """
         if self.window is not None:
-            self._window_slices(np.asarray(image1), np.asarray(image2))
+            self._window_slices(np.asarray(image1), np.asarray(image2), self.window)
+
+        # ImageLike describes array-like inputs; this legacy path uses ndarray
+        # operations. Narrow their types without copying or changing identity.
+        image1 = _t.cast(_npt.NDArray, image1)
+        image2 = _t.cast(_npt.NDArray, image2)
 
         # Identical arrays need no interpolation; return an identity transform.
         if np.all(image1 == image2):
@@ -210,15 +216,18 @@ class _BaseRegister(abc.ABC):
         tform = self.compute_transform(image1, image2, mask1, mask2)
         if mask2 is None:
             mask2 = np.zeros_like(image2)
+        mask2 = _t.cast(_npt.NDArray, mask2)
 
         # TODO: consider the mask here
         if cval == 'median':
-            cval = np.nanmedian(image2)
-        if cval == 'mean':
-            cval = np.nanmean(image2)
+            fill_value = np.nanmedian(image2)
+        elif cval == 'mean':
+            fill_value = np.nanmean(image2)
+        else:
+            fill_value = cval
 
-        reg_image = self._apply_transform_image(image2, tform, cval=cval)
-        logger.info('Filling registered image with cval=%.2f', cval)
+        reg_image = self._apply_transform_image(image2, tform, cval=fill_value)
+        logger.info('Filling registered image with cval=%.2f', fill_value)
         logger.info('Registering image with: '
                     'translation=%s, rotation=%.2f°',
                     tform.translation, np.rad2deg(tform.rotation))
@@ -377,9 +386,11 @@ class CrossCorrelationRegister(_BaseRegister):
             raise ValueError('window requires real-space image data.')
         import skimage
         from skimage.registration import phase_cross_correlation
-        if skimage.__version__ >= '0.19':
+        # Some scikit-image stubs omit the dynamically exported version.
+        skimage_version: str = getattr(skimage, '__version__')
+        if skimage_version >= '0.19':
             kwargs['normalization'] = None
-        if skimage.__version__ <= '0.21':
+        if skimage_version <= '0.21':
             kwargs['return_error'] = 'always'
         self._pcc = partial(phase_cross_correlation, **kwargs)
 
@@ -471,7 +482,8 @@ class AsterismRegister(_BaseRegister):
 
         funcs = {'segfind': segfind, 'starfind': starfind, 'daofind': daofind}
         self._aa = astroalign
-        self._sf = partial(funcs[detection_function], **detection_kwargs)
+        detector = detection_function if callable(detection_function) else funcs[detection_function]
+        self._sf = partial(detector, **detection_kwargs)
         self._bkg = background
         self._max_cntl_pts = max_control_points
         self._threshold = detection_threshold
@@ -593,7 +605,8 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
     if not 0 <= ref_idx < n:
         raise IndexError(f'ref_image {ref_image} out of range for {n} frames.')
 
-    shift_list = [None] * n
+    # Each slot is a valid shift value even before its frame is processed.
+    shift_list: list[list[float]] = [[np.nan, np.nan] for _ in range(n)]
 
     if progressive:
         if algorithm == 'cross-correlation':
@@ -754,32 +767,34 @@ def register_framedata_list(frame_list: list[FrameData],
     _check_compatible_list(frame_list)
 
     n = len(frame_list)
-    reg_list = [None] * n
+    reg_list: list[FrameData] = []
     for i in range(n):
         logger.info('Registering image %i from %i', i + 1, n)
         try:
-            reg_list[i] = reg.register_framedata(frame_list[ref_image],
-                                                 frame_list[i],
-                                                 cval=cval, inplace=inplace)
+            reg_frame = reg.register_framedata(frame_list[ref_image],
+                                               frame_list[i],
+                                               cval=cval, inplace=inplace)
         except Exception as e:
             if not skip_failure:
                 raise e
             logger.warning('Failed to register image %i: %s', i + 1, e)
-            reg_list[i] = check_framedata(frame_list[i], copy=not inplace)
+            reg_frame = check_framedata(frame_list[i], copy=not inplace)
             if cval == 'median':
-                icval = np.median(reg_list[i].data)
+                icval = np.median(reg_frame.data)
             elif cval == 'mean':
-                icval = np.mean(reg_list[i].data)
+                icval = np.mean(reg_frame.data)
             else:
                 icval = cval
-            reg_list[i].data[:] = icval
-            reg_list[i].add_flags(PixelMaskFlags.MASKED |
-                                  PixelMaskFlags.OUT_OF_BOUNDS,
-                                  np.ones_like(reg_list[i].data, dtype=bool))
-            reg_list[i].meta[_keywords['method']] = 'failed'
-            reg_list[i].meta[_keywords['shift_x']] = None
-            reg_list[i].meta[_keywords['shift_y']] = None
-            reg_list[i].meta[_keywords['rotation']] = None
+            reg_frame.data[:] = icval
+            reg_frame.add_flags(PixelMaskFlags.MASKED |
+                                PixelMaskFlags.OUT_OF_BOUNDS,
+                                np.ones_like(reg_frame.data, dtype=bool))
+            reg_frame.meta[_keywords['method']] = 'failed'
+            reg_frame.meta[_keywords['shift_x']] = None
+            reg_frame.meta[_keywords['shift_y']] = None
+            reg_frame.meta[_keywords['rotation']] = None
+
+        reg_list.append(reg_frame)
 
     if clip_output:
         shifts = [(i.meta[_keywords['shift_x']], i.meta[_keywords['shift_y']])
