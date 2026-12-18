@@ -3884,13 +3884,13 @@ class Test_AlternativeBackends:
 
         ucac4_xml = self._make_votable_bytes(
             ['ucacid', 'raj2000', 'dej2000', 'pmra', 'pmde', 'cepra',
-             'magB', 'sigmagB', 'magK_s', 'sigmagK_s', 'objt'],
+             'magB', 'sigmagB', 'magV', 'sigmagV', 'magK_s', 'sigmagK_s', 'objt'],
             ['char', 'double', 'double', 'double', 'double', 'double',
-             'float', 'float', 'float', 'float', 'short'],
+             'float', 'float', 'float', 'float', 'float', 'float', 'short'],
             ['', 'deg', 'deg', 'deg / yr', 'deg / yr', 'yr',
-             'mag', 'mag', 'mag', 'mag', ''],
+             'mag', 'mag', 'mag', 'mag', 'mag', 'mag', ''],
             [['UCAC4-179-000175', 2.7167, -54.2906, 1.0e-6, -2.0e-6, 2000.5,
-              11.2, 0.03, 9.8, 0.02, 0]],
+              11.2, 0.03, 10.7, 0.04, 9.8, 0.02, 0]],
         )
         ucac5_xml = self._make_votable_bytes(
             ['source_id', 'ra', 'dec', 'pmra', 'pmde', 'gmag', 'umag', 'nu1'],
@@ -3914,11 +3914,12 @@ class Test_AlternativeBackends:
             monkeypatch, lambda url, params: SimpleNamespace(content=tap_resps.pop(0))
         )
         u4 = catalogs.ucac4((2.7167, -54.2906), '1 arcmin',
-                            band=['B', 'K'], extra_columns=['objt'],
+                            band=['B', 'V', 'K'], extra_columns=['objt'],
                             backend='gavo')
         assert_equal(u4.used_backend, 'gavo')
         assert_equal(u4.sources_id(), ['UCAC4 UCAC4-179-000175'])
         assert_almost_equal(u4.mag_list('B')[0], [11.2, 0.03], decimal=3)
+        assert_almost_equal(u4.mag_list('V')[0], [10.7, 0.04], decimal=3)
         assert_almost_equal(u4.mag_list('K')[0], [9.8, 0.02], decimal=3)
         assert_almost_equal(u4.skycoord().pm_ra_cosdec.value[0], 3.6, decimal=3)
         assert_in('objt', u4.query_table.colnames)
