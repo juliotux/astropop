@@ -1,26 +1,21 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 """
-Small module for simple matrix works. Possible deprecated in future.
-"""
+Small module for simple matrix works. Possible deprecated in future."""
 
 from __future__ import annotations
 
-import numpy.typing as _npt
-
+from math import floor
 
 import numpy as np
+import numpy.typing as _npt
 
+from .._typing import ImageLike as _ImageLike
 
 __all__ = ['xy2r', 'iraf_indices', 'trim_array', 'all_equal']
 
 
-def xy2r(
-    x: _npt.ArrayLike,
-    y: _npt.ArrayLike,
-    data: _npt.ArrayLike,
-    xc: float,
-    yc: float,
-) -> tuple[_npt.NDArray, _npt.NDArray]:
+def xy2r(x: _npt.ArrayLike, y: _npt.ArrayLike, data: _npt.ArrayLike, xc: float,
+         yc: float) -> tuple[_npt.NDArray, _npt.NDArray]:
     """Convert ``(x, y)`` coordinates to radial distances from ``(xc, yc)``.
 
     Parameters
@@ -49,17 +44,13 @@ def xy2r(
     >>> print(radius.tolist(), values.tolist())
     [0.0, 5.0] [10, 20]
     """
-    r = np.hypot((x-xc), (y-yc))
+    r = np.hypot(np.asarray(x) - xc, np.asarray(y) - yc)
     return np.ravel(r), np.ravel(data)
 
 
-def trim_array(
-    data: _npt.NDArray,
-    box_size: int | float,
-    position: tuple[float, float],
-    indices: tuple[_npt.NDArray, _npt.NDArray] | _npt.NDArray | None=None,
-    origin: int=0,
-) -> tuple[_npt.NDArray, float, float] | tuple[_npt.NDArray, _npt.NDArray, _npt.NDArray]:
+def trim_array(data: _ImageLike, box_size: int | float, position: tuple[float, float],
+               indices: tuple[_npt.NDArray, _npt.NDArray] | _npt.NDArray | None = None,
+               origin: int = 0) -> tuple[_npt.NDArray, float, float] | tuple[_npt.NDArray, _npt.NDArray, _npt.NDArray]:
     """Trim a 2D NumPy array around a ``(x, y)`` position.
 
     Parameters
@@ -95,26 +86,27 @@ def trim_array(
     >>> image = np.arange(25).reshape(5, 5)
     >>> cutout, cx, cy = trim_array(image, box_size=2, position=(2, 2))
 
-    >>> # The returned center is relative to the cutout; upper bounds are inclusive.
+    >>> # The center is relative to the cutout; upper bounds are inclusive.
     >>> print(cutout.shape, (cx, cy), int(cutout[cy, cx]))
     (3, 3) (1, 1) 12
     """
+    data = np.asarray(data)
     x, y = position
     # Correct for 1-based indexing
     x += origin
     y += origin
 
-    dx = dy = float(box_size)/2
+    dx = dy = float(box_size) / 2
 
-    x_min = max(int(x-dx), 0)
-    x_max = min(int(x+dx)+1, data.shape[1])
-    y_min = max(int(y-dy), 0)
-    y_max = min(int(y+dy)+1, data.shape[0])
+    x_min = min(max(floor(x - dx), 0), data.shape[1])
+    x_max = max(0, min(floor(x + dx) + 1, data.shape[1]))
+    y_min = min(max(floor(y - dy), 0), data.shape[0])
+    y_max = max(0, min(floor(y + dy) + 1, data.shape[0]))
 
     d = data[y_min:y_max, x_min:x_max]
 
     if indices is None:
-        return d, x-x_min, y-y_min
+        return d, x - x_min, y - y_min
 
     xi = indices[1][y_min:y_max, x_min:x_max]
     yi = indices[0][y_min:y_max, x_min:x_max]
@@ -122,7 +114,8 @@ def trim_array(
 
 
 def all_equal(data: _npt.NDArray) -> np.bool_:
-    """Check if all elements of a non-empty array are equal to its first element.
+    """Check if all elements of a non-empty array are equal to its first
+    element.
 
     Parameters
     ----------
@@ -143,12 +136,10 @@ def all_equal(data: _npt.NDArray) -> np.bool_:
     >>> print(bool(all_equal(np.array([2, 3]))))
     False
     """
-    return np.all(data == data.ravel()[0])
+    return np.all(data == data.flat[0])
 
 
-def iraf_indices(
-    data: _npt.NDArray,
-) -> tuple[_npt.NDArray[np.int_], _npt.NDArray[np.int_]]:
+def iraf_indices(data: _ImageLike) -> tuple[_npt.NDArray[np.int_], _npt.NDArray[np.int_]]:
     """Create zero-based ``(x, y)`` pixel-center index arrays for ``data``.
 
     Parameters
@@ -174,6 +165,6 @@ def iraf_indices(
     >>> print(x.tolist(), y.tolist())
     [[0, 1, 2], [0, 1, 2]] [[0, 0, 0], [1, 1, 1]]
     """
-    y, x = np.indices(data.shape)
+    y, x = np.indices(np.shape(data))
     # Integer NumPy indices already locate pixel centers; no half-pixel shift.
-    return x, y
+    return np.asarray(x), np.asarray(y)

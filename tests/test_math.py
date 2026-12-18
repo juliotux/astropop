@@ -210,3 +210,39 @@ class Test_Deriv():
         res2 = _deriv.propagate_2('_bad2', np.ones((2, 3)), np.ones((2, 3)), np.ones((2, 3)), 0.1, 0.1)
         assert_equal(res2.shape, (2, 3))
         assert_true(np.all(np.isnan(res2)))
+
+
+class Test_MathRegressions:
+
+    @pytest.mark.parametrize('position', [(-20, 3), (3, -20), (20, 3), (3, 20)])
+    def test_trim_outside_image_is_empty(self, position):
+        data = np.arange(36).reshape(6, 6)
+        result, _, _ = trim_array(data, 2, position)
+        assert_equal(result.size, 0)
+
+    def test_trim_fractional_negative_edge(self):
+        data = np.arange(36).reshape(6, 6)
+        result, x, y = trim_array(data, 2, (-1.2, 2))
+        assert_equal(result.shape, (3, 0))
+        assert_equal((x, y), (-1.2, 1))
+
+    def test_xy2r_accepts_lists(self):
+        radius, values = xy2r([0, 3], [0, 4], [10, 20], 0, 0)
+        assert_equal(radius, [0, 5])
+        assert_equal(values, [10, 20])
+
+    def test_hasher_large_arrays_include_middle_values(self):
+        first = np.zeros(10000)
+        second = first.copy()
+        second[5000] = 1
+        assert hasher(first) != hasher(second)
+
+    @pytest.mark.parametrize('size', [0, -1, 65])
+    def test_hasher_invalid_size(self, size):
+        with pytest.raises(ValueError):
+            hasher('abc', size)
+
+    @pytest.mark.parametrize('size', [True, 1.5, '8'])
+    def test_hasher_noninteger_size(self, size):
+        with pytest.raises(TypeError):
+            hasher('abc', size)
