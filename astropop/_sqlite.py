@@ -155,14 +155,14 @@ class _SQLiteDatabase:
 
     def __init__(self, database: _PathLike = ':memory:') -> None:
         self._db_name = ':memory:' if database == ':memory:' else os.fspath(database)
-        self._con = sql.connect(self._db_name)
+        self._con: sql.Connection = sql.connect(self._db_name)
 
     def close(self) -> None:
         """Close the underlying SQLite connection if open."""
         con = getattr(self, '_con', None)
         if con is not None:
+            # SQLite keeps a closed Connection object and allows repeat closes.
             con.close()
-            self._con = None
 
     def __del__(self) -> None:
         """Ensure SQLite file descriptors are released on garbage collection.

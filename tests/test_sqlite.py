@@ -1,6 +1,7 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 
 import base64
+import sqlite3
 
 import numpy as np
 import pytest
@@ -63,6 +64,8 @@ class TestSQLiteDatabase:
         # Idempotent close
         db.close()
         db.close()
+        with pytest.raises(sqlite3.ProgrammingError, match='closed database'):
+            _ = db.table_names
 
         # Persisted schema survives close/reopen
         reopened = _SQLiteDatabase(db_file)
