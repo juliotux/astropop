@@ -21,9 +21,12 @@ and version tags track the [GitHub releases](https://github.com/sparc4-dev/astro
 
 ### Changed
 
+- Replaced the `FitsFileGroup` SQLite backend with plain Astropy tables and
+  optional ECSV persistence through `cache_table`. This replaces `database`;
+  existing SQLite indexes must be rebuilt from the FITS headers. Removed the
+  `dbastable` dependency.
 - Raised minimum supported versions to Python >= 3.11, `astropy>=7.0`,
-  `numpy>=2.0`, `scipy>=1.13`, `astroquery>=0.4.12`, `photutils>=3.0`, and
-  `dbastable>=0.6`.
+  `numpy>=2.0`, `scipy>=1.13`, `astroquery>=0.4.12`, and `photutils>=3.0`.
 - Migrated `photometry` source measurements to `photutils>=3.0` APIs and
   `catalogs` Gaia DR3 queries from ESA TAP to VizieR (`I/355/gaiadr3`).
 - Separated offline mocked catalog tests (`tests/test_catalogs_online.py`) from

@@ -10,8 +10,8 @@ Create image extensions and index their headers
 -----------------------------------------------
 
 The primary HDU is empty; the image and ``FILTER`` header live in extension 1.
-The file group stores a header database without modifying the FITS files.
-Resolve the temporary directory so input files and the database use the same
+The file group stores a header table without modifying the FITS files.
+Resolve the temporary directory so input files and the cache use the same
 canonical path, including when the temporary directory is reached by a symlink::
 
     >>> import numpy as np
@@ -27,8 +27,8 @@ canonical path, including when the temporary directory is reached by a symlink::
     ...     hdu.header['FILTER'] = band
     ...     fits.HDUList([fits.PrimaryHDU(), hdu]).writeto(folder / f'image_{index}.fits')
 
-    >>> database = str(folder / 'headers.db')
-    >>> group = FitsFileGroup(location=str(folder), ext=1, database=database)
+    >>> cache_table = folder / 'headers.ecsv'
+    >>> group = FitsFileGroup(location=str(folder), ext=1, cache_table=cache_table)
 
     >>> print('len(group):', len(group))
     len(group): 3
@@ -74,24 +74,26 @@ Use the same pattern in ``FitsFileGroup(location=folder, ext=1,
 glob_include=pattern)`` to index the selection. See :doc:`../../modules/files/index`
 for explicit basename selection across nested directories.
 
-Reuse the header database
--------------------------
+Reuse the cached header table
+-----------------------------
 
-The persistent database stores paths relative to its own directory; public
-``files`` returns resolved paths. Reopen the database to reuse its stored index,
-then call ``update`` explicitly after files or headers change::
+The cached ECSV table stores paths relative to its own directory; public
+``files`` returns resolved paths. Reopen the cache to reuse its stored headers,
+then call ``update`` explicitly after files or headers change. Mutations save
+back to the cache. Selections such as ``red`` own independent in-memory tables
+and never overwrite the parent cache::
 
     >>> print("group.relative_path(str(folder / 'image_0.fits')):", group.relative_path(str(folder / 'image_0.fits')))
     group.relative_path(str(folder / 'image_0.fits')): image_0.fits
     >>> print('Path(group.full_path(0)).is_absolute():', Path(group.full_path(0)).is_absolute())
     Path(group.full_path(0)).is_absolute(): True
 
-    >>> reopened = FitsFileGroup(database=database)
+    >>> reopened = FitsFileGroup(cache_table=cache_table)
 
     >>> print('len(reopened):', len(reopened))
     len(reopened): 3
 
-    >>> # Refresh explicitly; reopening a database reuses its saved header index.
+    >>> # Refresh explicitly; reopening a cache reuses its saved header table.
     >>> reopened.update(location=str(folder))
 
     >>> print('len(reopened):', len(reopened))
@@ -101,7 +103,7 @@ then call ``update`` explicitly after files or headers change::
 
 Update rebuilds the index and logs unreadable files. It is not a transaction
 that guarantees every discovered file was accepted. Inspect the resulting file
-count and logs. Custom database columns do not edit headers on disk and must be
+count and logs. Custom table columns do not edit headers on disk and must be
 reconsidered when rebuilding the header table.
 
 Iterate without retaining all frames
@@ -122,19 +124,19 @@ measurements or output paths needed downstream, not every FrameData::
     >>> print('sorted(means):', sorted(means))
     sorted(means): [0.0, 1.0, 2.0]
 
-Release the groups before deleting the temporary directory so their SQLite
-connections no longer hold the database files open on Windows::
+The cache is closed after each read or write, so cleanup needs no connection
+shutdown::
 
     >>> del frame, group, reopened, red
     >>> temporary.cleanup()
 
 Do not wrap the iterator in ``list`` when the purpose is to bound live image
-storage. Database ownership and FITS file ownership are distinct: filtering,
+storage. Cache ownership and FITS file ownership are distinct: filtering,
 indexing and adding custom columns do not calibrate or rewrite the files.
 
 .. tip:: **Keeping large archive scans fast**
 
-    Persist the SQLite index to disk (``database='headers.db'``) when working
+    Persist the ECSV table (``cache_table='headers.ecsv'``) when working
     with hundreds or thousands of exposures so repeated scripts do not re-read
     FITS headers. Use ``summary`` or ``values()`` for metadata already in the
     index. ``headers()`` opens the files again when their full current headers

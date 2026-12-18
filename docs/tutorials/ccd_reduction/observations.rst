@@ -128,8 +128,8 @@ apply to each selected group::
     Indexed exposures: 20 ; science exposures: 6
 
 The observing log records what was inspected; the group supplies the input
-paths for image loading. Explicit file lists use string paths for the header
-index's database backend. Neither interface modifies the raw observations.
+paths for image loading. Header values are stored in an Astropy table;
+neither interface modifies the raw observations.
 
 Inspect the field and create file lists
 ---------------------------------------
@@ -163,7 +163,7 @@ errors. The science reduction stage estimates those errors explicitly::
 The edge event is not a star. A display stretch helps reveal the field but does
 not modify pixels or fix defects. Inspect the rest of the sequence for changes
 in illumination, geometry, filter, temperature and exposure before grouping it.
-For a persistent searchable header database see :doc:`../diagnostics/fits_collections`.
+For a persistent searchable header table see :doc:`../diagnostics/fits_collections`.
 Continue with :doc:`master_bias`.
 
 .. doctest::

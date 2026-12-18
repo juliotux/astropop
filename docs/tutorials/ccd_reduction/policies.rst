@@ -88,7 +88,7 @@ When memory or runtime becomes a bottleneck, apply these workarounds:
   needed, restrict shift estimation with a compact ``window``, or use
   ``compute_shift_list`` / ``compute_transform`` when only coordinate offsets
   are required (such as differential light-curve photometry).
-* **Reuse persistent header indexes:** Pass a file path as ``database`` to
+* **Reuse persistent header indexes:** Pass an ECSV file path as ``cache_table`` to
   ``FitsFileGroup`` so large directories are not re-scanned on every run.
 * **Account for disk cache cleanup:** Memory-mapped frames and ``imcombine``
   disk caches trade RAM for disk I/O and filesystem space; use a dedicated
