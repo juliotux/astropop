@@ -35,9 +35,7 @@ try:
 except ImportError:
     Urllib3HTTPError = ()
 
-from astropop.catalogs import vizier
-from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
-from astropop.catalogs.simbad import SimbadSourcesCatalog
+from astropop.catalogs import CATALOGS, GaiaDR3Catalog, SimbadCatalog, SurveyCatalog
 
 
 pytestmark = pytest.mark.remote_data
@@ -148,10 +146,10 @@ class _SchemaChecks:
 class Test_SimbadConformance(_SchemaChecks):
     def test_region_schema(self, monkeypatch):
         # Keep adapter field configuration; query once and inspect the raw response.
-        monkeypatch.setattr(SimbadSourcesCatalog, '_do_query', lambda self: None)
+        monkeypatch.setattr(SimbadCatalog, '_do_query', lambda self: None)
         center = SkyCoord(101.287155, -16.7161158, unit='deg')
         with self._skip_on_connection_error('SIMBAD'):
-            cat = SimbadSourcesCatalog(center, '30 arcsec', band=['B', 'V'])
+            cat = SimbadCatalog(center, '30 arcsec', band=['B', 'V'])
             table = self.query(cat, cat._s)
 
         self.column(table, 'main_id', 'USO')
@@ -168,15 +166,15 @@ class Test_SimbadConformance(_SchemaChecks):
 class Test_GaiaDR3Conformance(_SchemaChecks):
     @pytest.mark.gaia_query
     def test_schema(self, monkeypatch):
-        monkeypatch.setattr(GaiaDR3SourcesCatalog, '_do_query', lambda self: None)
+        monkeypatch.setattr(GaiaDR3Catalog, '_do_query', lambda self: None)
         with self._skip_on_connection_error('Gaia DR3'):
-            cat = GaiaDR3SourcesCatalog((2.716748, -54.290647), '30 arcsec', band='all')
-            cat._v.ROW_LIMIT = 5
-            cat._v.TIMEOUT = 15
-            table = cat._query_backend_table()
+            cat = GaiaDR3Catalog((2.716748, -54.290647), '30 arcsec', band='all')
+            table, backend = cat._query_with_fallback()
+            if backend.name == 'esa':
+                table = cat._normalize_esa_table(table)
         assert len(table) > 0, 'Empty server response'
 
-        for key in GaiaDR3SourcesCatalog._columns:
+        for key in GaiaDR3Catalog._vizier_columns:
             assert key.lstrip('+') in table.colnames
         self.column(table, 'Source', 'iu')
         assert table['Source'].dtype.itemsize == 8
@@ -205,7 +203,7 @@ class Test_VizierConformance(_SchemaChecks):
 
     @pytest.mark.parametrize('name', catalogs)
     def test_catalog_schema(self, name, monkeypatch):
-        monkeypatch.setattr(vizier.VizierSourcesCatalog, '_do_query', lambda self: None)
+        monkeypatch.setattr(SurveyCatalog, '_do_query', lambda self: None)
         if name == 'vsx':
             center = (16.82589675, -72.46768171)
         elif name == 'denis':
@@ -217,44 +215,38 @@ class Test_VizierConformance(_SchemaChecks):
         else:
             center = (2.716748, -54.290647)
         radius = '1 deg' if name == 'hip' else '1 arcmin'
-        with self._skip_on_connection_error(f'VizieR ({name})'):
-            cat = getattr(vizier, name)(center, radius, band='all')
-            cat._v.ROW_LIMIT = 5
-            cat._v.TIMEOUT = 15
-            table = cat._query_backend_table()
+        with self._skip_on_connection_error(f'Catalog ({name})'):
+            cat = CATALOGS[name](center, radius, band='all')
+            table, backend = cat._query_with_fallback()
+            table = cat._normalize_backend_table(table, backend)
         assert len(table) > 0, 'Choose a populated field for schema checks'
-        conf = cat._conf
-        aliases = conf.get('column_aliases', {})
+        aliases = cat.column_aliases
 
         def server_name(key):
             # Astroquery versions may retain punctuation or expose a parsed alias.
             original = next((old for old, alias in aliases.items() if alias == key), key)
             return original if original in table.colnames else key
 
-        for key in ('ra_column', 'dec_column'):
-            self.column(table, server_name(conf['coordinates'][key]), 'f', u.deg)
-        for key in ('pm_ra_column', 'pm_dec_column'):
-            if key in conf['coordinates']:
-                self.column(table, server_name(conf['coordinates'][key]), 'fiu', u.mas / u.yr)
-        ids = (conf.get('ids') or {}).get('column')
-        if ids is not None:
-            for key in np.atleast_1d(ids):
-                kinds = ('iu' if name in {
-                    'ucac5', 'vsx', 'tycho2', 'skymapper',
-                    'ps1', 'gaia_syntphot', 'sdss16', 'hip'
-                } else 'USO')
-                self.column(table, server_name(key), kinds)
-        epoch = conf.get('epoch') or {}
+        for col_name in (cat.ra_column, cat.dec_column):
+            self.column(table, server_name(col_name), 'f', u.deg)
+        if cat.pm_ra_column and cat.pm_dec_column:
+            for col_name in (cat.pm_ra_column, cat.pm_dec_column):
+                self.column(table, server_name(col_name), 'fiu', u.mas / u.yr)
+        for key in cat.id_columns:
+            kinds = ('iu' if name in {
+                'ucac5', 'vsx', 'tycho2', 'skymapper',
+                'ps1', 'gaia_syntphot', 'sdss16', 'hip'
+            } else 'USO')
+            self.column(table, server_name(key), kinds)
         # Some catalogs omit optional epoch columns; adapters accept that absence.
-        for key in np.atleast_1d(epoch.get('column', [])):
+        for key in cat.epoch_columns:
             if server_name(key) in table.colnames:
                 self.column(table, server_name(key), 'fiu')
         for band in cat.filters:
-            mag = conf['magnitudes']['mag_column'].format(band=band)
+            mag = cat.mag_column.format(band=band)
             self.column(table, server_name(mag), 'fiu', u.mag)
-            error = conf['magnitudes'].get('err_mag_column')
-            if error is not None:
-                key = server_name(error.format(band=band))
+            if cat.err_mag_column is not None:
+                key = server_name(cat.err_mag_column.format(band=band))
                 # Missing error columns are supported (e.g. UCAC5).
                 if key in table.colnames:
                     self.column(table, key, 'fiu', u.mag)

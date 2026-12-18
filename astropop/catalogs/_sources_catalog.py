@@ -18,8 +18,10 @@ from astropy.coordinates import SkyCoord, Angle
 
 from ..math.physical import QFloat
 from ..logger import logger
-from ._online_tools import astroquery_radius, \
-                           astroquery_skycoord
+from ._online_tools import (_ClassOrInstanceMethod, _normalize_extra_columns,
+                            astroquery_radius, astroquery_skycoord)
+from .backends import CatalogBackend
+from .backends._base import _BACKEND_FALLBACK_ERRORS
 
 
 def _mask_skycoord(skycoord: SkyCoord, nulls: _t.Sequence[int]) -> SkyCoord:
@@ -470,7 +472,7 @@ class EmptyCatalogError(RuntimeError):
 
 
 class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
-    """Base class for source catalogs populated from online queries.
+    """Base class for source catalogs populated from one or more online backends.
 
     Parameters
     ----------
@@ -487,32 +489,62 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
         Filters to query photometric information. If `None`, photometric
         information is disabled. If ``'all'`` (default), all available
         filters are queried. If a sequence, all listed filters are queried.
+    backend
+        Backend selection: ``'auto'`` (default, tries ``backends`` in order
+        with automatic failover), ``'alternative'`` (first non-VizieR backend),
+        or an explicit backend name from ``available_backends()`` (for example
+        ``'vizier'``, ``'esa'``, ``'gavo'``, ``'irsa'``, ``'mast'``,
+        ``'skymapper'``, ``'stsci'``, ``'skyserver'``, or ``'simbad'``).
     find_mirror
         If `True`, ask Astroquery to select the fastest available mirror for
         services that support mirror discovery (for example SIMBAD and
         VizieR). Default is `False`.
+    extra_columns
+        Optional extra remote column or field names to request alongside the
+        minimal columns needed by this catalog.
 
     Raises
     ------
     ValueError
-        If a ``band`` not available in the catalog filters is passed.
+        If an unknown ``band`` or ``backend`` is requested.
+    EmptyCatalogError
+        If the query succeeds with zero matching sources in the region.
 
     Notes
     -----
-    Subclasses must set ``_available_filters`` (when photometry is supported)
-    and implement ``_setup_catalog`` and ``_do_query``.
+    Subclasses declare ``name``, ``description``, ``bibcode``,
+    ``available_filters_doc`` (when photometry is supported), and ``backends``,
+    then implement ``_query_backend`` and ``_parse_table`` to decide what
+    columns to fetch and how to interpret the returned table.
     """
 
-    _query = None
-    _available_filters = None
+    name: str = ''
+    description: str = ''
+    bibcode: str = ''
+    available_filters_doc: _t.Mapping[str, str] = {}
+    backends: tuple[CatalogBackend, ...] = ()
+
+    _query: Table | None = None
+    _available_filters: list[str] | None = None
     _find_mirror: bool = False
+    _backend: str = 'auto'
+    _used_backend: str | None = None
+    _extra_columns: list[str] = []
 
     def __init__(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
                  radius: float | str | bytes | Angle | _u.Quantity,
                  band: str | _t.Sequence[str] | None='all', *,
-                 find_mirror: bool=False) -> None:
-        """Resolve search parameters, configure service, and query."""
+                 backend: str='auto', find_mirror: bool=False,
+                 extra_columns: _t.Sequence[str] | str | None=None) -> None:
+        """Resolve search parameters, validate backend, and query."""
+        if self._available_filters is None and self.available_filters_doc:
+            self._available_filters = list(self.available_filters_doc.keys())
         self._find_mirror = bool(find_mirror)
+        self._backend = backend
+        self._used_backend = None
+        self._extra_columns = _normalize_extra_columns(extra_columns)
+        if self.backends:
+            self._resolve_backends(backend)
         self._center = self._resolve_center(center)
         self._radius = astroquery_radius(radius)
         self._filters = self._setup_filters(band)
@@ -524,6 +556,83 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
         logger.info('Quering region centered at %s with radius %s',
                     self._center, self._radius)
         self._do_query()
+
+    @classmethod
+    def available_backends(cls) -> tuple[str, ...]:
+        """Return the ordered backend names supported by this catalog."""
+        return tuple(b.name for b in cls.backends)
+
+    @classmethod
+    def _resolve_backends(cls, backend: str) -> tuple[CatalogBackend, ...]:
+        """Resolve a backend selector into an ordered tuple of backends."""
+        label = cls.name or cls.__name__
+        if not cls.backends:
+            raise ValueError(f'No backends configured for catalog {label!r}.')
+        if backend == 'auto':
+            return cls.backends
+        if backend == 'alternative':
+            alts = tuple(b for b in cls.backends if b.name != 'vizier')
+            if not alts:
+                raise ValueError(f'No alternative backend available for catalog {label!r}.')
+            return (alts[0],)
+        for candidate in cls.backends:
+            if candidate.name == backend:
+                return (candidate,)
+        raise ValueError(
+            f'Unknown backend {backend!r} for catalog {label!r}. '
+            f'Expected "auto", "alternative", or one of {cls.available_backends()}.'
+        )
+
+    @classmethod
+    def help(cls) -> str:
+        """Format catalog metadata, configured backends, and available bands."""
+        lines = [f'{cls.name or cls.__name__}: {cls.description}'.rstrip()]
+        if cls.bibcode:
+            lines.append(f'bibcode: {cls.bibcode}')
+        if cls.backends:
+            lines.append(f"backends: {', '.join(cls.available_backends())}")
+        lines.append('')
+        if cls.available_filters_doc:
+            lines.append('Available filters are:')
+            for band, desc in cls.available_filters_doc.items():
+                lines.append(f'  - {band}: {desc}')
+        else:
+            lines.append('This catalog has no photometric information.')
+        return '\n'.join(lines) + '\n'
+
+    @_ClassOrInstanceMethod
+    def available_columns(cls, *, backend: str | None=None,
+                          find_mirror: bool=False) -> list[str]:
+        """Return remote column names from the catalog's configured backend(s)."""
+        if isinstance(cls, _OnlineSourcesCatalog):
+            resolved_backend = backend or cls._backend
+            resolved_mirror = find_mirror or cls._find_mirror
+            target_cls: type[_OnlineSourcesCatalog] = type(cls)
+        else:
+            resolved_backend = backend or 'auto'
+            resolved_mirror = find_mirror
+            target_cls = cls
+
+        candidates = target_cls._resolve_backends(resolved_backend)
+        label = target_cls.name or target_cls.__name__
+        for idx, candidate in enumerate(candidates):
+            has_next = idx + 1 < len(candidates)
+            try:
+                cols = candidate.available_columns(find_mirror=resolved_mirror)
+            except _BACKEND_FALLBACK_ERRORS as exc:
+                if not has_next:
+                    raise
+                logger.warning('Schema lookup on backend %r failed for %r (%s); '
+                               'falling back to %r.',
+                               candidate.name, label, exc, candidates[idx + 1].name)
+                continue
+            if cols:
+                return cols
+            if has_next:
+                logger.warning('Backend %r returned no schema columns for %r; '
+                               'falling back to %r.',
+                               candidate.name, label, candidates[idx + 1].name)
+        raise RuntimeError(f'Could not retrieve available columns for {label!r}.')
 
     def _resolve_center(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray) -> SkyCoord:
         """Resolve search coordinates, reusing mirror preferences."""
@@ -544,13 +653,72 @@ class _OnlineSourcesCatalog(SourcesCatalog, abc.ABC):
                 raise ValueError(f'Filter {i} not available for this catalog')
         return list(bands)
 
-    @abc.abstractmethod
     def _setup_catalog(self) -> None:
-        """If a catalog setup is needed."""
+        """Optional per-catalog setup hook executed before querying."""
+        return
 
-    @abc.abstractmethod
+    def _query_backend(self, backend: CatalogBackend) -> Table:
+        """Execute a cone search against a single backend.
+
+        Subclasses override this to supply backend-specific column lists or
+        query filters.
+        """
+        return backend.query_region(self._center, self._radius,
+                                    find_mirror=self._find_mirror)
+
+    def _query_with_fallback(self) -> tuple[Table, CatalogBackend]:
+        """Query candidate backends in order with automatic failover."""
+        candidates = self._resolve_backends(self._backend)
+        label = self.name or type(self).__name__
+        for idx, candidate in enumerate(candidates):
+            has_next = idx + 1 < len(candidates)
+            try:
+                table = self._query_backend(candidate)
+            except _BACKEND_FALLBACK_ERRORS as exc:
+                if not has_next:
+                    raise
+                logger.warning('Backend %r query failed for %r (%s); '
+                               'falling back to %r.',
+                               candidate.name, label, exc, candidates[idx + 1].name)
+                continue
+            if table is None:
+                raise RuntimeError('An error occured during online query.')
+            if len(table) == 0:
+                if has_next:
+                    logger.warning('Backend %r returned no rows for %r; '
+                                   'falling back to %r.',
+                                   candidate.name, label, candidates[idx + 1].name)
+                    continue
+                break
+            self._used_backend = candidate.name
+            return table, candidate
+        raise EmptyCatalogError(
+            f'No sources found in {label!r} for the requested region.'
+        )
+
+    def _parse_table(self, table: Table, backend: CatalogBackend) -> None:
+        """Interpret the raw backend table and initialize ``SourcesCatalog``."""
+        raise NotImplementedError('Subclasses must implement _parse_table().')
+
     def _do_query(self) -> None:
-        """Query the catalog. Must end with the catalog initialization."""
+        """Query configured backends and pass the result table to ``_parse_table``."""
+        table, backend = self._query_with_fallback()
+        self._parse_table(table, backend)
+
+    @property
+    def backend(self) -> str:
+        """Return the requested backend selector."""
+        return self._backend
+
+    @property
+    def used_backend(self) -> str | None:
+        """Return the backend name that fulfilled the query."""
+        return self._used_backend
+
+    @property
+    def extra_columns(self) -> list[str]:
+        """Return requested extra remote column names."""
+        return list(self._extra_columns)
 
     @property
     def available_filters(self) -> list[str] | None:

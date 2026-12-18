@@ -1,31 +1,69 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-"""Query and match objects in Simbad database."""
+"""Query and match objects in the CDS SIMBAD database."""
 
 from __future__ import annotations
 
 import typing as _t
+import warnings
+
+import numpy as np
 import numpy.typing as _npt
 from astropy import units as _u
 from astropy.coordinates import Angle, SkyCoord
 from astropy.table import Table as _Table
+from astroquery.simbad import Simbad
 from astroquery.simbad.core import SimbadClass as _SimbadClass
 
-import numpy as np
-import warnings
-from astroquery.simbad import Simbad
-
-from ._sources_catalog import EmptyCatalogError, _OnlineSourcesCatalog, SourcesCatalog
-from ._online_tools import (_ClassOrInstanceMethod, _column_quantity, _create_astroquery_client,
-                            _normalize_extra_columns, _timeout_retry, astroquery_query,
-                            astroquery_skycoord)
 from ..py_utils import string_fix
+from ._online_tools import (_ClassOrInstanceMethod, _column_quantity, _create_astroquery_client,
+                            _timeout_retry, astroquery_query, astroquery_skycoord)
+from ._sources_catalog import _OnlineSourcesCatalog, SourcesCatalog
+from .backends import CatalogBackend
 
-
-__all__ = ['simbad_query_id', 'SimbadSourcesCatalog', 'simbad']
+__all__ = ['SimbadBackend', 'SimbadCatalog', 'simbad', 'simbad_query_id']
 
 _DEFAULT_NAME_ORDER: tuple[str, ...] = (
     'MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO'
 )
+
+
+class SimbadBackend(CatalogBackend):
+    """Query backend for the CDS SIMBAD TAP service via Astroquery."""
+
+    def __init__(self, *, name: str='simbad', label: str='SIMBAD') -> None:
+        """Initialize the SIMBAD backend metadata."""
+        self.name = name
+        self.label = label
+
+    def create_client(self, fields: _t.Sequence[str] | None=None, *,
+                      find_mirror: bool=False, row_limit: int=-1) -> _t.Any:
+        """Create and configure an Astroquery SIMBAD client."""
+        client = _create_astroquery_client(Simbad, find_mirror=find_mirror)
+        client.ROW_LIMIT = row_limit
+        if fields:
+            client.add_votable_fields(*fields)
+        return client
+
+    def query_region(self, center: SkyCoord, radius: Angle,
+                     columns: _t.Sequence[str] | None=None, **kwargs: _t.Any) -> _Table:
+        """Query SIMBAD for objects inside ``radius`` around ``center``."""
+        find_mirror = bool(kwargs.get('find_mirror', False))
+        client = kwargs.get('client')
+        if client is None:
+            client = self.create_client(fields=columns, find_mirror=find_mirror)
+        raw_query = astroquery_query(client.query_region, center, radius=radius)
+        if raw_query is None:
+            raise RuntimeError('No online catalog result found.')
+        return raw_query  # type: ignore[return-value]
+
+    def available_columns(self, **kwargs: _t.Any) -> list[str]:
+        """List available SIMBAD VOTable field names from Astroquery."""
+        find_mirror = bool(kwargs.get('find_mirror', False))
+        client = kwargs.get('client')
+        if client is None:
+            client = _create_astroquery_client(Simbad, find_mirror=find_mirror)
+        fields = _timeout_retry(client.list_votable_fields)
+        return [str(name) for name in fields['name']]
 
 
 def _normalize_tap_result(query: _Table, filters: _t.Sequence[str]) -> _Table:
@@ -86,35 +124,7 @@ def _strip_spaces(name: str | bytes) -> str:
 def _simbad_query_id(ra: float, dec: float, limit_angle: float | str | bytes | Angle | _u.Quantity,
                      name_order: _t.Sequence[str] | None=None, *, find_mirror: bool=False,
                      simbad: _SimbadClass | None=None) -> str:
-    """Query name ids for a star in Simbad. See simbad_query_id.
-
-    Parameters
-    ----------
-    ra, dec
-        RA and DEC decimal degrees coordinates to query.
-    limit_angle
-        Maximum radius for search. If a string value is passed, it must be
-        readable by astropy.coordinates.Angle. If a float value is passed,
-        it will be interpreted as a decimal degree radius.
-    name_order
-        Order of priority of name prefixes to query. None will use the default
-        order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO'].
-        Default: None
-    find_mirror
-        If `True`, ask Astroquery to select the fastest available SIMBAD mirror
-        when creating a client. Ignored when ``simbad`` is provided. Default is
-        `False`.
-    simbad
-        Pre-configured Astroquery SIMBAD client to reuse across queries. If
-        `None`, a new client is created.
-
-    Returns
-    -------
-    result
-        The ID of each object queried. If a single object is queried,
-        a string is returned. If a list of objects is queried, a list
-        of strings is returned.
-    """
+    """Query name ids for a star in Simbad. See simbad_query_id."""
     resolved_order = (list(_DEFAULT_NAME_ORDER) if name_order is None
                       else [str(x) for x in np.atleast_1d(name_order)])
 
@@ -141,35 +151,33 @@ def _simbad_query_id(ra: float, dec: float, limit_angle: float | str | bytes | A
                 if identifiers is None or len(identifiers) == 0:
                     ids = []
                 else:
-                    ids = [string_fix(val) for val in identifiers['id']]
-            for k in ids:
-                if k.startswith(i + ' '):
-                    return _strip_spaces(k)
-    # If nothing is found, return empty string
+                    ids = [string_fix(x) for x in identifiers['id']]
+            for obj_id in ids:
+                if obj_id.startswith(i + ' '):
+                    return _strip_spaces(obj_id)
     return ''
 
 
-def simbad_query_id(ra: _npt.ArrayLike, dec: _npt.ArrayLike,
+def simbad_query_id(ra: float | _npt.ArrayLike, dec: float | _npt.ArrayLike,
                     limit_angle: float | str | bytes | Angle | _u.Quantity,
                     name_order: _t.Sequence[str] | None=None, *,
                     find_mirror: bool=False) -> str | list[str]:
-    """Query name ids for a star in Simbad.
+    """Query name ids for a star or list of stars in Simbad.
 
     Parameters
     ----------
     ra, dec
-        RA and DEC decimal degrees coordinates to query. If more than one
-        object is queried, ra and dec must be lists of the same length.
+        RA and DEC decimal degrees coordinates to query.
     limit_angle
-        Maximum radius for search.
+        Angle limit for Simbad query. Numeric values are passed through to
+        Astroquery, whereas strings or angular quantities set explicit units
+        (for example ``'5 arcsec'``).
     name_order
-        Order of priority of name prefixes to query. None will use the default
-        order of ['MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO'].
-        Default: None
+        Order of priority of names to select.
+        Default: ``['MAIN_ID', 'NAME', 'HD', 'HR', 'HIP', 'TYC', 'AAVSO']``
     find_mirror
-        If `True`, ask Astroquery to select the fastest available SIMBAD mirror
-        before querying identifiers. Requires ``astroquery>=0.4.12``; older
-        versions emit a warning and use the default server. Default is `False`.
+        If `True`, ask Astroquery to select the fastest available SIMBAD
+        mirror when supported (``astroquery>=0.4.12``). Default is `False`.
 
     Returns
     -------
@@ -199,8 +207,8 @@ def simbad_query_id(ra: _npt.ArrayLike, dec: _npt.ArrayLike,
     ]
 
 
-class SimbadSourcesCatalog(_OnlineSourcesCatalog):
-    """Sources catalog from the SIMBAD astronomical database [1]_.
+class SimbadCatalog(_OnlineSourcesCatalog):
+    """Sources catalog from the CDS SIMBAD database [1]_.
 
     Parameters
     ----------
@@ -214,24 +222,15 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         are degrees. Strings must include angular units understood by
         `~astropy.coordinates.Angle`; angular Quantities are also accepted.
     band
-        Filters to query photometric information. If `None` (default),
-        photometric information is disabled. If ``'all'``, all available
-        filters are queried. If a list, all listed filters are queried.
+        Filters to query photometric information. Default is `None`.
+    backend
+        Backend selector (``'auto'`` or ``'simbad'``).
     find_mirror
         If `True`, ask Astroquery to select the fastest available SIMBAD
-        mirror. Requires ``astroquery>=0.4.12``; older versions emit a warning
-        and use the default server. Default is `False`.
+        mirror when supported (``astroquery>=0.4.12``). Default is `False`.
     extra_columns
-        Optional VOTable field name or sequence of field names to request via
-        ``Simbad.add_votable_fields`` beyond the default coordinate,
-        proper-motion and bibcode columns. Fields are retained on
-        ``query_table``.
-
-    Raises
-    ------
-    ValueError
-        If a ``band`` not available in the filters is passed or
-        ``extra_columns`` contains non-string/empty entries.
+        Optional extra SIMBAD VOTable field names to include in the query
+        table (for example ``'otype'`` or ``['otype', 'sp_type']``).
 
     References
     ----------
@@ -241,38 +240,48 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
        :doi:`10.1051/aas:2000332`, :bibcode:`2000A&AS..143....9W`.
     """
 
-    _available_filters = ['B', 'V', 'R', 'I', 'J', 'H', 'K',
-                          'u', 'g', 'r', 'i', 'z']
+    name = 'simbad'
+    description = 'SIMBAD Astronomical Database (Wenger+, 2000)'
+    bibcode = '2000A&AS..143....9W'
+    available_filters_doc = {
+        'B': 'Johnson B magnitude', 'V': 'Johnson V magnitude',
+        'R': 'Cousins R magnitude', 'I': 'Cousins I magnitude',
+        'J': '2MASS J magnitude', 'H': '2MASS H magnitude',
+        'K': '2MASS K magnitude', 'u': 'SDSS u magnitude',
+        'g': 'SDSS g magnitude', 'r': 'SDSS r magnitude',
+        'i': 'SDSS i magnitude', 'z': 'SDSS z magnitude'
+    }
+    backends = (SimbadBackend(),)
+
     _s: _SimbadClass | None = None
 
     def __init__(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray,
                  radius: float | str | bytes | Angle | _u.Quantity,
-                 band: str | _t.Sequence[str] | None=None, *, find_mirror: bool=False,
+                 band: str | _t.Sequence[str] | None=None, *,
+                 backend: str='auto', find_mirror: bool=False,
                  extra_columns: _t.Sequence[str] | str | None=None) -> None:
         """Query the requested field with photometry disabled by default."""
-        self._extra_columns = _normalize_extra_columns(extra_columns)
-        # Just change the default behavior of band to None
-        super(SimbadSourcesCatalog, self).__init__(center, radius, band, find_mirror=find_mirror)
-
-    @property
-    def extra_columns(self) -> list[str]:
-        """Return requested extra SIMBAD VOTable field names."""
-        return list(self._extra_columns)
+        super().__init__(
+            center, radius, band=band, backend=backend,
+            find_mirror=find_mirror, extra_columns=extra_columns
+        )
 
     @_ClassOrInstanceMethod
-    def available_columns(cls, *, find_mirror: bool=False) -> list[str]:
+    def available_columns(cls, *, backend: str | None=None,
+                          find_mirror: bool=False) -> list[str]:
         """List available SIMBAD VOTable field names from Astroquery."""
-        if isinstance(cls, SimbadSourcesCatalog):
+        if isinstance(cls, SimbadCatalog):
+            resolved_backend = backend or cls._backend
             resolved_mirror = find_mirror or cls._find_mirror
+            candidates = type(cls)._resolve_backends(resolved_backend)
             client = (
-                cls._s
-                if cls._s is not None and not find_mirror
-                else _create_astroquery_client(Simbad, find_mirror=resolved_mirror)
+                cls._s if cls._s is not None and not find_mirror else None
             )
-        else:
-            client = _create_astroquery_client(Simbad, find_mirror=find_mirror)
-        fields = _timeout_retry(client.list_votable_fields)
-        return [str(name) for name in fields['name']]
+            return candidates[0].available_columns(
+                find_mirror=resolved_mirror, client=client
+            )
+        candidates = cls._resolve_backends(backend or 'auto')
+        return candidates[0].available_columns(find_mirror=find_mirror)
 
     def _resolve_center(self, center: SkyCoord | str | bytes | _t.Sequence[float | str] | _npt.NDArray) -> SkyCoord:
         """Resolve search coordinates, reusing this catalog's SIMBAD client."""
@@ -314,22 +323,16 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         if self._extra_columns:
             self._s.add_votable_fields(*self._extra_columns)
 
-    def _do_query(self) -> None:
-        """Query SIMBAD and populate identifiers, coordinates and photometry.
+    def _query_backend(self, backend: CatalogBackend) -> _Table:
+        """Query the SIMBAD backend using the configured client."""
+        return backend.query_region(
+            self._center, self._radius, find_mirror=self._find_mirror,
+            client=self._s
+        )
 
-        Normalize TAP columns to the shared catalog schema and sort results
-        by angular distance. Coordinates use ICRS at J2000 with proper motions.
-        """
-        raw_query = astroquery_query(self._s.query_region,  # type: ignore[union-attr]
-                                     self._center,
-                                     radius=self._radius)
-        if raw_query is None:
-            raise RuntimeError('No online catalog result found.')
-        if len(raw_query) == 0:
-            raise EmptyCatalogError(
-                "No sources found in 'simbad' for the requested region."
-            )
-        query = _normalize_tap_result(raw_query, self.filters)  # type: ignore[arg-type]
+    def _parse_table(self, table: _Table, backend: CatalogBackend) -> None:
+        """Normalize SIMBAD TAP rows and initialize ``SourcesCatalog``."""
+        query = _normalize_tap_result(table, self.filters)
         coords = SkyCoord(query['RA'], query['DEC'], unit='deg')
         order = np.argsort(coords.separation(self._center))
         query = query[order]  # type: ignore[assignment]
@@ -354,4 +357,4 @@ class SimbadSourcesCatalog(_OnlineSourcesCatalog):
         SourcesCatalog.__init__(self, sk, ids=ids)
 
 
-simbad = SimbadSourcesCatalog
+simbad = SimbadCatalog

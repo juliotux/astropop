@@ -43,12 +43,13 @@ class CatalogResponses:
     @staticmethod
     def save_cassette(cassette_path, cassette_dict, serializer):
         from vcr.serialize import serialize
-        from astropop.catalogs.gaia import GaiaDR3SourcesCatalog
+        from astropop.catalogs import CATALOGS, VizierBackend
 
-        configs = Path(__file__).parents[1] / 'astropop/catalogs/vizier_catalogs'
-        tables = {yaml.safe_load(path.read_text(encoding='utf-8'))['table']:
-                  path.stem for path in configs.glob('*.yml')}
-        tables[GaiaDR3SourcesCatalog._table] = 'gaia'
+        tables = {}
+        for name, cat_cls in CATALOGS.items():
+            for backend in cat_cls.backends:
+                if isinstance(backend, VizierBackend):
+                    tables[backend.table] = 'gaia' if name == 'gaiadr3' else name
         catalogs = {}
         for request, response in zip(cassette_dict['requests'],
                                      cassette_dict['responses']):
@@ -184,17 +185,14 @@ def catalog_conformance_mirrors(request):
 
     from astroquery.simbad import Simbad
     from astroquery.vizier import Vizier
-    from astropop.catalogs import gaia as gaia_mod
     from astropop.catalogs import simbad as simbad_mod
-    from astropop.catalogs import vizier as vizier_mod
+    from astropop.catalogs.backends import vizier as vizier_backend_mod
 
     simbad = CatalogConformance.client_factory(Simbad, 'server')
     vizier = CatalogConformance.client_factory(Vizier, 'VIZIER_SERVER')
-    # Share the VizieR choice between Gaia and the generic catalog adapters.
-    # patch restores factories even if discovery, metadata or schema checks fail.
+    # Share the VizieR choice across all VizierBackend catalog queries.
     with (patch.object(simbad_mod, 'Simbad', simbad),
-          patch.object(gaia_mod, 'Vizier', vizier),
-          patch.object(vizier_mod, 'Vizier', vizier)):
+          patch.object(vizier_backend_mod, 'Vizier', vizier)):
         yield
 
 

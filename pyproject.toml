@@ -89,7 +89,6 @@ namespaces = false
 
 [tool.setuptools.package-data]
 "astropop" = ["py.typed", "data/*", "data/*/*", "data/*/*/*", "data/*/*/*/*"]
-"astropop.catalogs" = ["vizier_catalogs/*.yml"]
 
 [build-system]
 requires = ["setuptools",
