@@ -371,7 +371,7 @@ class FitsFileGroup():
         """
         if files is None and location is None:
             if self._location is None:
-                files = self.files
+                files = self.files or None
             else:
                 location = self._location
         if compression is None:
@@ -572,31 +572,33 @@ class FitsFileGroup():
         self._table[name] = value
         self._write_cache()
 
-    @_t.overload
-    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['header'],
-                       **kwargs: _t.Any) -> _t.Iterator[fits.Header]:
-        ...
+    if _t.TYPE_CHECKING:
+        # Return-type overloads are static contracts for the iterator modes.
+        @_t.overload
+        def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['header'],
+                           **kwargs: _t.Any) -> _t.Iterator[fits.Header]:
+            ...
 
-    @_t.overload
-    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['data'],
-                       **kwargs: _t.Any) -> _t.Iterator[_npt.NDArray | None]:
-        ...
+        @_t.overload
+        def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['data'],
+                           **kwargs: _t.Any) -> _t.Iterator[_npt.NDArray | None]:
+            ...
 
-    @_t.overload
-    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['hdu'],
-                       **kwargs: _t.Any) -> _t.Iterator[_ImageHDU]:
-        ...
+        @_t.overload
+        def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['hdu'],
+                           **kwargs: _t.Any) -> _t.Iterator[_ImageHDU]:
+            ...
 
-    @_t.overload
-    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['framedata'],
-                       **kwargs: _t.Any) -> _t.Iterator[FrameData]:
-        ...
+        @_t.overload
+        def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['framedata'],
+                           **kwargs: _t.Any) -> _t.Iterator[FrameData]:
+            ...
 
-    @_t.overload
-    def _intern_yelder(self, ext: _Extension | None = None,
-                       ret_type: _t.Literal['header', 'data', 'hdu', 'framedata'] | None = None,
-                       **kwargs: _t.Any) -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]:
-        ...
+        @_t.overload
+        def _intern_yelder(self, ext: _Extension | None = None,
+                           ret_type: _t.Literal['header', 'data', 'hdu', 'framedata'] | None = None,
+                           **kwargs: _t.Any) -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]:
+            ...
 
     def _intern_yelder(self, ext: _Extension | None = None,
                        ret_type: _t.Literal['header', 'data', 'hdu', 'framedata'] | None = None,
@@ -625,7 +627,8 @@ class FitsFileGroup():
                         if hdu.data is not None:
                             hdu.data = np.array(hdu.data, copy=True)
                     yield hdu
-                elif ret_type == 'framedata':
+                else:
+                    # Validation above leaves only the framedata mode.
                     yield check_framedata(i, hdu=target_ext, **kwargs)
 
         return _iterator()

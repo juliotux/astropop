@@ -138,6 +138,16 @@ class Test_FitsFileGroup():
                            'location.'):
             _fg = FitsFileGroup(location=tmpdir / 'fits', files=flist['fits'])
 
+    def test_update_rejects_files_and_location_without_changing_collection(self, tmp_path):
+        filename = tmp_path / 'a.fits'
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(filename)
+        group = FitsFileGroup(files=[filename])
+
+        with pytest.raises(ValueError, match='either files or location'):
+            group.update(files=[filename], location=tmp_path)
+        assert_equal(group.files, [str(filename)])
+        assert_equal(group['naxis1'], [2])
+
     def test_fg_creation_no_std_extension(self, tmpdir):
         tmpdir, flist = tmpdir
         fg = FitsFileGroup(location=tmpdir / 'fts')
@@ -757,6 +767,8 @@ class Test_FitsFileGroup_Cache:
         cache = tmp_path / 'empty.ecsv'
         group = FitsFileGroup(cache_table=cache)
         assert_equal(group.files, [])
+        group.update()
+        assert_equal(FitsFileGroup(cache_table=cache).files, [])
         assert_equal(FitsFileGroup(cache_table=cache).keys, ['__file'])
         filename = tmp_path / 'image.fits'
         fits.PrimaryHDU(np.ones((2, 2))).writeto(filename)
