@@ -23,6 +23,8 @@ and version tags track the [GitHub releases](https://github.com/sparc4-dev/astro
 
 ### Changed
 
+- Stream primary FITS headers during `FitsFileGroup` scans without seeking
+  through compressed image data; recognize `.xz` files in directory scans.
 - Replaced the `FitsFileGroup` SQLite backend with plain Astropy tables and
   optional ECSV persistence through `cache_table`. This replaces `database`;
   existing SQLite indexes must be rebuilt from the FITS headers. Removed the

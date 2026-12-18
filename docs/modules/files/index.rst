@@ -100,6 +100,31 @@ To select basenames across subdirectories, build the list explicitly:
 
     >>> print('Selected bias files:', len(biases))  # doctest: +SKIP
 
+Compressed primary headers
+--------------------------
+
+For ``ext=0`` (the default), collection scans read the primary header directly
+from a decompressed stream and stop after its FITS header blocks. This avoids
+seeking through the compressed pixel payload just to index metadata. Codec
+buffers may still decompress some bytes beyond the header.
+
+The reader detects compression from file contents and supports gzip, bzip2,
+xz/lzma and single-member ZIP archives. Unix ``.Z`` compression is supported
+when the installed Astropy provides its optional ``uncompresspy`` decoder.
+Directory discovery with ``compression=True`` includes ``.gz``, ``.bz2``,
+``.xz``, ``.zip`` and ``.Z`` suffixes; use ``files`` or ``fits_ext`` for other
+filename conventions.
+
+Other HDU selectors, including named extensions and tile-compressed image
+extensions, use Astropy's FITS reader. Reading later headers can still require
+decompressing preceding data in an externally compressed file. The optimization
+applies to construction and ``update()``; ``headers()``, ``data()`` and
+``hdus()`` retain their on-demand FITS iteration behavior.
+
+The direct reader uses :meth:`astropy.io.fits.Header.fromfile` with binary
+streams. See Astropy's :func:`astropy.utils.data.get_readable_fileobj` for
+compression detection and its optional decoder requirements.
+
 Parallel header scanning
 ------------------------
 
