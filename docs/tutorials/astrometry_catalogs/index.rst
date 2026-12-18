@@ -15,4 +15,5 @@ steps after the local fit. See :doc:`../../getting_started/examples` for data se
     astrometric_calibration
     astrometry_net
     online_catalogs
+    catalog_playground
     name_resolution
