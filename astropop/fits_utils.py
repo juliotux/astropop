@@ -2,24 +2,19 @@
 """Utils to handle FITS files."""
 
 import re
-from astropy.io import fits
 
+from astropy.io import fits
 
 __all__ = ['imhdus', 'string_to_header_key']
 
-
 _FITS_KEYWORD_RE = re.compile(r'^[A-Z0-9_-]{0,8}$')
-
 
 _fits_extensions = ['.fits', '.fts', '.fit', '.fz']
 _fits_compression = ['.gz', '.zip', '.bz2', '.Z']
 _fits_extensions_with_compress = _fits_extensions.copy()
 
 for k in _fits_compression:
-    _fits_extensions_with_compress.extend(
-        [i+k for i in _fits_extensions]
-    )
-
+    _fits_extensions_with_compress.extend([i + k for i in _fits_extensions])
 
 imhdus = (fits.ImageHDU, fits.PrimaryHDU, fits.CompImageHDU)
 

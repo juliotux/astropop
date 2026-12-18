@@ -1,16 +1,14 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-# flake8: noqa: F403, F405
 
 import pytest
 from astropy.io import fits
-from astropop.fits_utils import _fits_extensions, \
-                                _fits_extensions_with_compress, \
-                                imhdus, \
-                                string_to_header_key
+
+from astropop.fits_utils import _fits_extensions, _fits_extensions_with_compress, imhdus, string_to_header_key
 from astropop.testing import assert_equal
 
 
 class Test_Fits_Utils():
+
     def test_all_exports_string_to_header_key(self):
         import astropop.fits_utils as fits_utils
 
@@ -30,20 +28,24 @@ class Test_Fits_Utils():
         assert '.fits.gz' in _fits_extensions_with_compress
         assert '.fits.gz.zip' not in _fits_extensions_with_compress
 
-    @pytest.mark.parametrize('string, expect', [('aaa', 'AAA'),
-                                                ('AAA', 'AAA'),
-                                                ('AaA', 'AAA'),
-                                                ('AaAaAaAa', 'AAAAAAAA'),
-                                                ('A1', 'A1'),
-                                                ('A1a1A1a1', 'A1A1A1A1'),
-                                                ('A1a1A1a1A1', 'A1a1A1a1A1'),
-                                                ('with spa', 'with spa'),
-                                                ('with space', 'with space'),
-                                                ('With Space', 'With Space'),
-                                                ('With-', 'WITH-'),  # dash allowed
-                                                ('With_', 'WITH_'),  # underscore allowed
-                                                ('With.', 'With.'),  # dot not allowed
-                                                ('HIERARCH Remove', 'Remove')])
+    @pytest.mark.parametrize(
+        'string, expect',
+        [
+            ('aaa', 'AAA'),
+            ('AAA', 'AAA'),
+            ('AaA', 'AAA'),
+            ('AaAaAaAa', 'AAAAAAAA'),
+            ('A1', 'A1'),
+            ('A1a1A1a1', 'A1A1A1A1'),
+            ('A1a1A1a1A1', 'A1a1A1a1A1'),
+            ('with spa', 'with spa'),
+            ('with space', 'with space'),
+            ('With Space', 'With Space'),
+            ('With-', 'WITH-'),  # dash allowed
+            ('With_', 'WITH_'),  # underscore allowed
+            ('With.', 'With.'),  # dot not allowed
+            ('HIERARCH Remove', 'Remove')
+        ])
     def test_string_to_header_key(self, string, expect):
         res = string_to_header_key(string)
         assert_equal(res, expect)
