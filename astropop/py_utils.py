@@ -3,16 +3,14 @@
 
 from __future__ import annotations
 
-import typing as _t
-import logging as _logging
-
-
-from os import linesep
-import re
-import subprocess
 import asyncio
+import logging as _logging
+import re
 import shlex
+import subprocess
+import typing as _t
 from numbers import Number
+from os import linesep
 
 import numpy as np
 
@@ -20,11 +18,10 @@ from .logger import logger, resolve_level_string
 
 _T = _t.TypeVar('_T')
 
-__all__ = ['string_fix', 'batch_key_replace', 'check_number',
-           'broadcast', 'run_command']
+__all__ = ['string_fix', 'batch_key_replace', 'check_number', 'broadcast', 'run_command']
 
 
-def string_fix(string: object, encode: str='utf-8') -> str:
+def string_fix(string: object, encode: str = 'utf-8') -> str:
     """Convert bytes or arbitrary objects into a Python `str`.
 
     Decodes `bytes` using ``encode`` and converts other non-`str` objects with
@@ -92,6 +89,7 @@ def check_number(value: object) -> bool:
 
 class _scalar_iterator(_t.Generic[_T]):
     """Iterator for scalar values."""
+
     def __init__(self, value: _T, length: int) -> None:
         """Retain a scalar and the number of times it should be exposed."""
         self.value = value
@@ -103,7 +101,9 @@ class _scalar_iterator(_t.Generic[_T]):
             yield self.value
 
     def __getitem__(self, index: int) -> _T:
-        """Return the scalar for a valid nonnegative index, otherwise raise IndexError."""
+        """Return the scalar for a valid nonnegative index, otherwise raise
+        IndexError.
+        """
         if index >= self.length or index < 0:
             raise IndexError
         return self.value
@@ -140,7 +140,7 @@ class broadcast:
     def __init__(self, *args: object) -> None:
         """Initialize the broadcast object."""
         if len(args) == 0:
-            raise ValueError("Empty broadcast")
+            raise ValueError('Empty broadcast')
 
         lengths = [self._get_length(a) for a in args]
         seq_lengths = [i for i in lengths if i >= 0]
@@ -148,11 +148,10 @@ class broadcast:
             self.length = 1
         else:
             if len(set(seq_lengths)) > 1:
-                raise ValueError("All array arguments must have the same "
-                                 "length.")
+                raise ValueError('All array arguments must have the same '
+                                 'length.')
             self.length = int(seq_lengths[0])
-        self.args = [a if lengths[i] >= 0 else _scalar_iterator(a, self.length)
-                     for i, a in enumerate(args)]
+        self.args = [a if lengths[i] >= 0 else _scalar_iterator(a, self.length) for i, a in enumerate(args)]
 
     def __iter__(self) -> _t.Iterator[tuple[object, ...]]:
         """Return the iterator."""
@@ -178,10 +177,7 @@ class broadcast:
         return self.length
 
 
-def batch_key_replace(
-    dictionary: _t.MutableMapping[str, _t.Any],
-    key: str | None=None,
-) -> None:
+def batch_key_replace(dictionary: _t.MutableMapping[str, _t.Any], key: str | None = None) -> None:
     """Replace ``{key}`` placeholders in dictionary string values recursively.
 
     Notes
@@ -212,23 +208,20 @@ def batch_key_replace(
     >>> print(settings['file'])
     /data/image.fits
     """
+
     def _resolve_string(text: str, owner_key: str, visiting: set[str]) -> str:
         referenced = [i for i in dictionary.keys() if f'{{{i}}}' in text]
         if not referenced:
             return text
         for i in referenced:
-            logger.debug("replacing key %s in key %s", i, owner_key)
+            logger.debug('replacing key %s in key %s', i, owner_key)
             _resolve(i, visiting)
         ordered = sorted(referenced, key=lambda x: len(str(x)), reverse=True)
         pattern = re.compile('|'.join(re.escape(f'{{{i}}}') for i in ordered))
         replacements = {f'{{{i}}}': str(dictionary[i]) for i in ordered}
         return pattern.sub(lambda m: replacements[m.group(0)], text)
 
-    def _resolve_list(
-        items: list[_t.Any],
-        owner_key: str,
-        visiting: set[str],
-    ) -> None:
+    def _resolve_list(items: list[_t.Any], owner_key: str, visiting: set[str]) -> None:
         for idx, elem in enumerate(items):
             if isinstance(elem, str):
                 items[idx] = _resolve_string(elem, owner_key, visiting)
@@ -257,28 +250,22 @@ def batch_key_replace(
         _resolve(key, set())
 
 
-async def _read_stream(
-    stream: asyncio.StreamReader,
-    callback: _t.Callable[[bytes], object],
-) -> None:
+async def _read_stream(stream: asyncio.StreamReader, callback: _t.Callable[[bytes], object]) -> None:
     """Read stream buffers."""
     while (line := await stream.readline()):
         callback(line)
 
 
-async def _subprocess(
-    args: _t.Sequence[str],
-    stdout: list[str],
-    stderr: list[str],
-    stdout_loglevel: int,
-    stderr_loglevel: int,
-    logger: _logging.Logger,
-    **kwargs: _t.Any,
-) -> subprocess.CompletedProcess[str]:
+async def _subprocess(args: _t.Sequence[str], stdout: list[str], stderr: list[str], stdout_loglevel: int,
+                      stderr_loglevel: int, logger: _logging.Logger,
+                      **kwargs: _t.Any) -> subprocess.CompletedProcess[str]:
     """Execute subprocesses."""
+
     def proccess_out(line: bytes, std_l: list[str], loglevel: int) -> None:
-        """Decode a UTF-8 output line, remove its line ending, store it and log it."""
-        decoded = line.decode("utf-8", errors="replace").rstrip('\r\n')
+        """Decode a UTF-8 output line, remove its line ending, store it and log
+        it.
+        """
+        decoded = line.decode('utf-8', errors='replace').rstrip('\r\n')
         std_l.append(decoded)
         logger.log(loglevel, decoded)
 
@@ -295,16 +282,10 @@ async def _subprocess(
     tasks = []
     loop = asyncio.get_running_loop()
     if proc.stdout:
-        t = loop.create_task(_read_stream(proc.stdout,
-                                          lambda x:
-                                          proccess_out(x, stdout,
-                                                       stdout_loglevel)))
+        t = loop.create_task(_read_stream(proc.stdout, lambda x: proccess_out(x, stdout, stdout_loglevel)))
         tasks.append(t)
     if proc.stderr:
-        t = loop.create_task(_read_stream(proc.stderr,
-                                          lambda x:
-                                          proccess_out(x, stderr,
-                                                       stderr_loglevel)))
+        t = loop.create_task(_read_stream(proc.stderr, lambda x: proccess_out(x, stderr, stderr_loglevel)))
         tasks.append(t)
     try:
         if tasks:
@@ -318,10 +299,7 @@ async def _subprocess(
     returncode = await proc.wait()
     out_str = (linesep.join(stdout) + linesep) if stdout else ''
     err_str = (linesep.join(stderr) + linesep) if stderr else ''
-    return subprocess.CompletedProcess(args=args,
-                                       returncode=returncode,
-                                       stdout=out_str,
-                                       stderr=err_str)
+    return subprocess.CompletedProcess(args=args, returncode=returncode, stdout=out_str, stderr=err_str)
 
 
 def _run_async_task(task: _t.Coroutine[object, object, _T]) -> _T:
@@ -346,15 +324,10 @@ def _run_async_task(task: _t.Coroutine[object, object, _T]) -> _T:
     return loop.run_until_complete(fut)
 
 
-def run_command(
-    args: str | bytes | _t.Sequence[str | bytes],
-    stdout: list[str] | None=None,
-    stderr: list[str] | None=None,
-    stdout_loglevel: str | int='DEBUG',
-    stderr_loglevel: str | int='ERROR',
-    logger: _logging.Logger=logger,
-    **kwargs: _t.Any,
-) -> tuple[subprocess.CompletedProcess[str], list[str], list[str]]:
+def run_command(args: str | bytes | _t.Sequence[str | bytes], stdout: list[str] | None = None,
+                stderr: list[str] | None = None, stdout_loglevel: str | int = 'DEBUG',
+                stderr_loglevel: str | int = 'ERROR', logger: _logging.Logger = logger,
+                **kwargs: _t.Any) -> tuple[subprocess.CompletedProcess[str], list[str], list[str]]:
     """Run a command in command line with logging.
 
     Parameters
@@ -395,8 +368,9 @@ def run_command(
     >>> import sys
     >>> from astropop.py_utils import run_command
 
-    >>> # Use this interpreter and an argument list instead of platform shell syntax.
-    >>> completed, stdout, stderr = run_command([sys.executable, '-c', 'print(42)'])
+    >>> # Run Python using this interpreter and an argument list.
+    >>> completed, stdout, stderr = run_command(
+    ...     [sys.executable, '-c', 'print(42)'])
     >>> print(completed.returncode, stdout, stderr)
     0 ['42'] []
     """
@@ -414,19 +388,16 @@ def run_command(
     if stderr is None:
         stderr = []
 
-    logger.info('Runing: %s', " ".join(cmd_args))
+    logger.info('Runing: %s', ' '.join(cmd_args))
     # Run the command
     loc_logger = logger
-    proc = _subprocess(cmd_args, stdout, stderr, stdout_loglevel,
-                       stderr_loglevel, logger=loc_logger, **kwargs)
+    proc = _subprocess(cmd_args, stdout, stderr, stdout_loglevel, stderr_loglevel, logger=loc_logger, **kwargs)
 
     result = _run_async_task(proc)
     # restore original args to mimic subproces.run()
     result.args = cmd_args
     if result.returncode != 0:
-        raise subprocess.CalledProcessError(result.returncode, cmd_args,
-                                            output=result.stdout,
-                                            stderr=result.stderr)
-    logger.info("Done with process: %s", " ".join(cmd_args))
+        raise subprocess.CalledProcessError(result.returncode, cmd_args, output=result.stdout, stderr=result.stderr)
+    logger.info('Done with process: %s', ' '.join(cmd_args))
 
     return result, stdout, stderr
