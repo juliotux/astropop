@@ -11,10 +11,10 @@ Strings and scalar numbers
 
 ``string_fix`` decodes bytes using ``encode='utf-8'`` by default, preserves
 strings, and applies ``str`` to other objects. ``check_number`` accepts
-``numbers.Number`` instances except Python ``bool`` and ``complex`` instances.
-Arrays are rejected, but some NumPy complex scalar types, such as
-``np.complex64``, pass this type check. It is not a general test that a value
-is real or finite::
+``numbers.Number`` instances except ``bool`` and complex scalar types
+(including NumPy complex scalars such as ``np.complex64``). Arrays are
+rejected; it checks numeric scalar type only and does not test whether a value
+is finite::
 
     >>> from astropop.py_utils import string_fix, check_number
 
@@ -78,8 +78,8 @@ Supplied ``stdout`` and ``stderr`` lists are appended to. The corresponding
 code raises :class:`subprocess.CalledProcessError` with captured output.
 
 The command is synchronous to the caller, including inside Jupyter. Additional
-keyword arguments are forwarded to asyncio's process launcher: execution uses
-an argument list on Windows and a quoted command on other platforms. Shell
+keyword arguments are forwarded to :func:`asyncio.create_subprocess_exec`,
+which executes the argument list directly without spawning a shell. Shell
 pipes and redirections are not interpreted as a user-supplied shell script.
 
 

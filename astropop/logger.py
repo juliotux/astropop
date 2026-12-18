@@ -1,20 +1,16 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-
-
 """Configure Astropop logging and capture messages in caller-owned lists."""
 from __future__ import annotations
 
-import typing as _t
 import logging
-
+import typing as _t
 
 __all__ = ['logger', 'ListHandler', 'log_to_list', 'resolve_level_string']
 
-
-logging.basicConfig(format='%(asctime)-15s %(name)s - %(levelname)s -'
-                           ' %(message)s  [%(module)s]')
 logger = logging.getLogger('astropop')
 logger.setLevel('INFO')
+if not logger.handlers:
+    logger.addHandler(logging.NullHandler())
 
 
 class ListHandler(logging.Handler):
@@ -39,12 +35,11 @@ class ListHandler(logging.Handler):
     >>> print(handler.log_list)
     ['Processed 3 frames']
     """
-    def __init__(
-        self,
-        log_list: list[_t.Any] | None=None,
-        full_record: bool=False,
-    ) -> None:
-        """Retain a destination list or create one, choosing messages or full records."""
+
+    def __init__(self, log_list: list[_t.Any] | None = None, full_record: bool = False) -> None:
+        """Retain a destination list or create one, choosing messages or full
+        records.
+        """
         logging.Handler.__init__(self)
         if log_list is None:
             log_list = []
@@ -70,11 +65,7 @@ class ListHandler(logging.Handler):
             self.log_list.append(record.getMessage())
 
 
-def log_to_list(
-    logger: logging.Logger,
-    log_list: list[_t.Any] | None=None,
-    full_record: bool=False,
-) -> ListHandler:
+def log_to_list(logger: logging.Logger, log_list: list[_t.Any] | None = None, full_record: bool = False) -> ListHandler:
     """Add a ListHandler and a log_list to a Logger.
 
     Parameters
@@ -127,8 +118,10 @@ def resolve_level_string(value: str | int) -> int:
     Raises
     ------
     AttributeError
-        If ``value`` is a string that is not a valid attribute of `logging`
+        If ``value`` is a string that is not a valid logging level name
         (for example, lowercase level names).
+    TypeError
+        If ``value`` is a boolean or not convertible to an integer level.
 
     Examples
     --------
@@ -136,9 +129,14 @@ def resolve_level_string(value: str | int) -> int:
     >>> print(resolve_level_string('INFO'), resolve_level_string('WARNING'))
     20 30
     """
+    if isinstance(value, bool):
+        raise TypeError('Boolean value is not a valid logging level.')
     try:
-        # Handle already int values
-        value = int(value)
-        return value
+        # Handle integer values and integer strings
+        return int(value)
     except ValueError:
-        return getattr(logging, value)
+        levels = logging.getLevelNamesMapping()
+        try:
+            return levels[value]
+        except KeyError as exc:
+            raise AttributeError(f'Invalid logging level name: {value!r}') from exc

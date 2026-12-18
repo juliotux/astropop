@@ -42,8 +42,7 @@ dependencies = [
     "astroscrappy",
     "astroalign",
     "tqdm",
-    "nest-asyncio",
-    "dbastable>=0.6"
+    "nest-asyncio"
 ]
 
 [project.optional-dependencies]

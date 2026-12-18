@@ -7,30 +7,30 @@ Observing runs often span hundreds of FITS images across multiple nights,
 filters, exposure times, and calibration types. Loading every pixel array just
 to group biases, flats, and science exposures wastes memory and disk I/O.
 |FitsFileGroup| solves this by scanning only the selected FITS header
-extension of each file and indexing its metadata in a SQLite database (either
-in memory or saved to disk for reuse).
+extension of each file and storing its metadata in an Astropy ``Table``.
+An optional ECSV cache saves the table and scan settings for reuse.
 
 From that lightweight index, |FitsFileGroup| lets you inspect headers as a
 table via ``summary`` and column indexing (``group['FILTER']``), select subsets
-with SQL-backed ``filtered()`` queries, split nights or configurations with
+with ``filtered()`` comparisons, split nights or configurations with
 ``group_by()``, add custom classification columns without modifying
 the source FITS files, and lazily stream only the observations you need through
 ``headers()``, ``data()``, ``hdus()``, or ``framedata()`` iterators. For a
-complete extension-selection and database-reuse workflow, see
+complete extension-selection and cache-reuse workflow, see
 :doc:`../../tutorials/diagnostics/fits_collections`.
 
 .. container:: fixed-width-diagram compact-flowchart
 
     .. mermaid::
         :align: center
-        :alt: FITS paths lead to a selected-header scan, a SQLite index, metadata selection, and on-demand pixel reads. Scanning and selecting operate on metadata; iteration opens only the selected observations.
+        :alt: FITS paths lead to a selected-header scan, an Astropy Table, metadata selection, and on-demand pixel reads. Scanning and selecting operate on metadata; iteration opens only the selected observations.
         :caption: Index metadata first, select observations second, then read pixels on demand. Editing the index does not rewrite source FITS files.
 
         flowchart TB
             accTitle: FITS selection before pixel loading
-            accDescr: Paths feed a header scan and SQLite index. Metadata queries select rows before an iterator opens the selected observations. Source FITS files remain unchanged.
+            accDescr: Paths feed a header scan and header table. Metadata queries select rows before an iterator opens the selected observations. Source FITS files remain unchanged.
             paths["FITS paths"] --> scan["Read selected HDU headers"]
-            scan --> db[("SQLite header index")]
+            scan --> db["Astropy header table"]
             db --> select["Select or group rows"]
             select --> read["Read selected observations<br/>only when iterated"]
 
@@ -45,7 +45,7 @@ The diagram separates two kinds of access:
       - Data accessed
     * - Inspect metadata
       - ``summary``, ``values``
-      - Header values already held in SQLite; no image array is loaded.
+      - Header values already held in the table; no image array is loaded.
     * - Select observations
       - ``filtered()``, ``group_by()``
       - Index rows identifying existing FITS files.
@@ -53,7 +53,7 @@ The diagram separates two kinds of access:
       - ``headers()``, ``data()``, ``hdus()``, ``framedata()``
       - The requested content of each selected file, opened on demand.
 
-Editing a group updates only its SQLite index, never the FITS files on disk.
+Editing a group updates only its header table, never the FITS files on disk.
 
 Initializing a |FitsFileGroup|
 ------------------------------
@@ -70,12 +70,20 @@ an empty primary HDU can require ``ext=1`` or an extension name.
     >>> folder = Path('/path/to/data').resolve()  # doctest: +SKIP
 
     >>> # Index the science extension rather than the empty primary HDU.
-    >>> group = FitsFileGroup(location=folder, ext=1, database='headers.db')  # doctest: +SKIP
+    >>> group = FitsFileGroup(location=folder, ext=1, cache_table='headers.ecsv')  # doctest: +SKIP
 
-``database`` defaults to an in-memory index. A path creates a persistent database
-or reopens an existing one; reopening does not automatically refresh headers.
-Call ``group.update(location=folder)`` to rebuild after changes. Rebuilding can
-remove custom index columns, so keep their provenance separately.
+``cache_table=None`` keeps the collection only in memory. A file path enables
+an ECSV cache, written after construction and subsequent mutations. An existing
+cache is loaded without rereading FITS headers. Call
+``group.update(location=folder)`` or construct with ``update=True`` to rebuild
+after headers change. Rebuilding removes custom columns, so keep their
+provenance separately. Filtered, sliced, grouped and copied collections have
+independent tables and do not overwrite the original cache.
+
+This replaces the former ``database`` argument and SQLite format. Existing
+SQLite indexes must be rebuilt from the FITS files. ECSV stores column dtypes,
+masks and scan settings in a readable text table; see the
+`Astropy ECSV format documentation <https://docs.astropy.org/en/stable/io/ascii/ecsv.html>`_.
 
 ``compression=True`` includes recognized compressed FITS suffixes in directory
 scans. ``fits_ext`` overrides the searched suffixes. ``glob_include`` and
@@ -92,14 +100,76 @@ To select basenames across subdirectories, build the list explicitly:
 
     >>> print('Selected bias files:', len(biases))  # doctest: +SKIP
 
+Compressed primary headers
+--------------------------
+
+For ``ext=0`` (the default), collection scans read the primary header directly
+from a decompressed stream and stop after its FITS header blocks. This avoids
+seeking through the compressed pixel payload just to index metadata. Codec
+buffers may still decompress some bytes beyond the header.
+
+The reader detects compression from file contents and supports gzip, bzip2,
+xz/lzma and single-member ZIP archives. Unix ``.Z`` compression is supported
+when the installed Astropy provides its optional ``uncompresspy`` decoder.
+Directory discovery with ``compression=True`` includes ``.gz``, ``.bz2``,
+``.xz``, ``.zip`` and ``.Z`` suffixes; use ``files`` or ``fits_ext`` for other
+filename conventions.
+
+Other HDU selectors, including named extensions and tile-compressed image
+extensions, use Astropy's FITS reader. Selecting an extension in an xz file
+requires Astropy 7.1 or newer; primary-header scans also support xz on 7.0.
+Reading later headers can still require decompressing preceding data in an
+externally compressed file. The optimization applies to construction and
+``update()``; ``headers()``, ``data()`` and ``hdus()`` retain their on-demand
+FITS iteration behavior.
+
+The direct reader uses :meth:`astropy.io.fits.Header.fromfile` with binary
+streams. See Astropy's :func:`astropy.utils.data.get_readable_fileobj` for
+compression detection and its optional decoder requirements.
+
+Parallel header scanning
+------------------------
+
+``workers=1`` reads headers sequentially and is the default. Set ``workers``
+to a larger positive integer to read different files concurrently in threads.
+This can help with compressed FITS files, where decompression adds CPU work to
+each read. Start with a small count, such as four; the useful count depends on
+CPU capacity, storage throughput and network latency. The setting applies to
+construction and ``update()``; iterators such as ``headers()`` continue to
+open their yielded files on demand.
+
+Each worker opens and closes its own FITS file. Successful rows retain input
+order even when reads finish in a different order. Unreadable files are logged
+and skipped, as in sequential scans. The table is assembled and the cache is
+written once after the scan completes.
+
+.. code-block:: pycon
+
+    >>> # Parallelize the first scan and cache headers for later sessions.
+    >>> group = FitsFileGroup(location=folder, fits_ext='.fts.bz2', workers=4,
+    ...                       cache_table='headers.ecsv')  # doctest: +SKIP
+
+    >>> # Override the worker count for this and subsequent updates.
+    >>> group.update(workers=2)  # doctest: +SKIP
+
+Copies and selections retain the parent's worker count. Worker counts are
+execution settings and are not saved in ECSV: pass ``workers=4`` again when
+reopening a cache if later updates should use four threads. Reopening an
+unchanged cache reads the saved table without scanning the FITS files.
+
 Files Summary and Header Keyword Values
 ---------------------------------------
 
 ``group.summary`` returns a Table copy, so modifying that copy does not update
-the index. ``group.files`` resolves stored relative paths for persistent
-databases and returns paths as supplied for in-memory databases. Persistent
-databases store paths relative to the database directory, so moving a database
-file without its observations breaks those paths.
+the collection. Missing header keys are masked table entries and appear as
+``None`` in ``values()`` and column indexing. ``filtered({'KEY': None})``
+selects those missing measurements. Empty strings remain distinct from missing
+values when saving and reopening a cache.
+
+``group.files`` resolves stored paths relative to the cache file's directory.
+Collections without a cache retain paths as supplied. A cache and its
+observations can move together as long as their relative layout is preserved;
+moving only the cache breaks those references.
 
 .. code-block:: pycon
 
@@ -140,7 +210,8 @@ modify the input list before constructing its group:
     >>> from astropop.file_collection import FitsFileGroup, list_fits_files
 
     >>> paths = list_fits_files(example_folder)
-    >>> small = FitsFileGroup(files=paths, ext='SCI', database=str(example_folder / 'example.db'))
+    >>> small = FitsFileGroup(files=paths, ext='SCI', workers=2,
+    ...                       cache_table=example_folder / 'example.ecsv')
 
     >>> print('Files:', [Path(name).name for name in small.files])
     Files: ['image_0.fits', 'image_1.fits', 'image_2.fits']
@@ -158,14 +229,23 @@ modify the input list before constructing its group:
     >>> print('Resolved file:', Path(small.full_path(stored)).name)
     Resolved file: image_0.fits
 
+Changes to a cached group are saved automatically. Reopening the cache
+restores custom columns without reading the FITS headers again::
+
+    >>> small.add_column('reviewed', [False] * len(small))
+    >>> restored = FitsFileGroup(cache_table=example_folder / 'example.ecsv')
+
+    >>> print('Saved review state:', restored.values('reviewed'))
+    Saved review state: [False, False, False]
+
 ``keys`` lists indexed column names. String indexing selects a column using
 its actual name (and ``group[col] = values`` adds or updates a column); integer
 indexing returns a one-file group, and a slice returns a group with the
 selected rows. These groups refer to the original observations; they do not
 write new image files. ``relative_path`` and ``full_path`` translate between
-database-relative filenames and filesystem paths (``full_path`` also accepts an
-integer row index). In-memory databases have no database directory, so there is
-no relative-path conversion in that case.
+cache-relative filenames and filesystem paths (``full_path`` also accepts an
+integer row index). Collections without a cache have no cache directory, so there
+is no relative-path conversion in that case.
 
 Use :func:`~astropop.file_collection.list_fits_files` when only paths are
 needed, without creating a metadata index. It searches recursively and returns
@@ -199,8 +279,7 @@ processing, ``hdus`` for both header and data, and ``framedata`` when reduction
 functions need units and optional arrays. These are read interfaces; changing
 a yielded object does not automatically write the source FITS file.
 
-Release the group before removing its database file so its SQLite connection
-is closed, including on Windows::
+The cache holds no open file handle between operations::
 
     >>> del small
 

@@ -1,19 +1,14 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
-# flake8: noqa: F403, F405
 
 import tempfile
-from astropop.testing import (assert_equal, assert_not_equal,
-                              assert_almost_equal,
-                              assert_true, assert_false,
-                              assert_is, assert_is_not,
-                              assert_in, assert_not_in,
-                              assert_is_none, assert_is_not_none,
-                              assert_greater, assert_greater_equal,
-                              assert_less, assert_less_equal,
-                              assert_is_instance, assert_is_not_instance,
-                              assert_path_exists, assert_path_not_exists)
+
 import numpy as np
 import pytest
+
+from astropop.testing import (assert_almost_equal, assert_equal, assert_false, assert_greater, assert_greater_equal,
+                              assert_in, assert_is, assert_is_instance, assert_is_none, assert_is_not,
+                              assert_is_not_instance, assert_is_not_none, assert_less, assert_less_equal,
+                              assert_not_equal, assert_not_in, assert_path_exists, assert_path_not_exists, assert_true)
 
 
 class TestTestingHelpers():
@@ -34,9 +29,15 @@ class TestTestingHelpers():
         assert_equal(1, 1)
         assert_equal(np.arange(4), [0, 1, 2, 3])
         assert_equal([np.nan, np.inf, 0, 1], [np.nan, np.inf, 0, 1])
+        assert_equal(np.nan, np.nan)
+        assert_equal(np.inf, np.inf)
+        assert_equal(-np.inf, -np.inf)
+        assert_equal([[1, 2], [3]], [[1, 2], [3]])
 
         with pytest.raises(AssertionError):
             assert_equal(1, 2)
+        with pytest.raises(AssertionError):
+            assert_equal(np.inf, -np.inf)
         with pytest.raises(AssertionError):
             assert_equal(np.arange(5), [0, 1, 2, 3])
         with pytest.raises(AssertionError):
@@ -56,8 +57,15 @@ class TestTestingHelpers():
 
     def test_assert_almost_equal(self):
         assert_almost_equal(1.0578602, 1.0578603)
+        assert_almost_equal(np.nan, np.nan)
+        assert_almost_equal(np.inf, np.inf)
+        assert_almost_equal(-np.inf, -np.inf)
         with pytest.raises(AssertionError):
             assert_almost_equal(1, 2)
+        with pytest.raises(AssertionError):
+            assert_almost_equal(np.inf, -np.inf)
+        with pytest.raises(AssertionError):
+            assert_almost_equal(np.nan, 1.0)
 
     def test_assert_true(self):
         assert_true(True)

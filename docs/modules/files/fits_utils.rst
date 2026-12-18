@@ -12,7 +12,7 @@ Identifying image HDUs
 ----------------------
 
 ``imhdus`` is a tuple of the Astropy image-HDU classes accepted by Astropop,
-including primary, image-extension, compressed-image, and streaming HDUs. Use
+including primary, image-extension, and compressed-image HDUs. Use
 it with ``isinstance``; it does not inspect whether the HDU contains data::
 
     >>> from astropy.io import fits
@@ -49,8 +49,6 @@ Reference/API
 
 .. automodapi:: astropop.fits_utils
     :no-inheritance-diagram:
-
-.. autofunction:: astropop.fits_utils.string_to_header_key
 
 .. currentmodule:: None
 

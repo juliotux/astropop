@@ -58,6 +58,11 @@ jobs:
           EOF
 
       - name: Add artifact link to pull request checks
+        # Fork and Dependabot PRs use read-only tokens; the summary links above
+        # remain available when publishing a custom check is not permitted.
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         uses: actions/github-script@v8
         env:
           ARTIFACT_URL: ${{ steps.artifacts.outputs.artifact-url }}
