@@ -3,22 +3,21 @@
 
 from __future__ import annotations
 
+import abc
 import typing as _t
+import warnings
+from functools import partial
+
+import numpy as np
 import numpy.typing as _npt
-from .._typing import ImageLike as _ImageLike
-from .._typing import Window as _Window
+from skimage import transform
 from skimage.transform import AffineTransform as _AffineTransform
 
-import abc
-from functools import partial
-import warnings
-from skimage import transform
-import numpy as np
-
-from .processing import trim_image
+from .._typing import ImageLike as _ImageLike
+from .._typing import Window as _Window
+from ..framedata import FrameData, PixelMaskFlags, check_framedata
 from ..logger import logger
-from ..framedata import check_framedata, FrameData, PixelMaskFlags
-
+from .processing import trim_image
 
 __all__ = ['CrossCorrelationRegister', 'AsterismRegister',
            'register_framedata_list', 'compute_shift_list']
@@ -47,9 +46,9 @@ def _check_compatible_list(frame_list: _t.Sequence[FrameData]) -> None:
 
 def _get_clip_slices(shifts: _npt.ArrayLike, imshape: tuple[int, int]) -> tuple[slice, slice]:
     """Get the slices of the clip."""
-    # negative shifts means the image is translated up and right, so they
-    # define the start.
-    # positive shifts translates down and left, so they define the stop.
+    # Shifts map output coordinates to input coordinates. Negative extrema
+    # exclude leading output pixels; positive extrema exclude trailing pixels.
+    # Round inward so the retained region contains only full pixels.
     xmin, xmax = np.nanmin(shifts[:, 0]), np.nanmax(shifts[:, 0])
     ymin, ymax = np.nanmin(shifts[:, 1]), np.nanmax(shifts[:, 1])
 
@@ -89,7 +88,7 @@ class _BaseRegister(abc.ABC):
 
     _name = None
 
-    def __init__(self, window: _Window=None) -> None:
+    def __init__(self, window: _Window = None) -> None:
         """Validate optional row and column slices with unit steps and store the window."""
         if window is not None:
             if (not isinstance(window, tuple) or len(window) != 2
@@ -113,26 +112,25 @@ class _BaseRegister(abc.ABC):
         return tuple(slices)
 
     @staticmethod
-    def _apply_transform_image(image: _npt.NDArray, tform: _AffineTransform,
-                               cval: float=0, order: int=3) -> _npt.NDArray:
+    def _apply_transform_image(image: _ImageLike, tform: _AffineTransform,
+                               cval: float = 0, order: int = 3) -> _npt.NDArray:
         """Apply the transform to an image."""
-        # ensure correct data types
+        # Preserve the input intensity scale instead of normalizing pixel values.
         image = np.array(image)
         cval = float(cval)
 
-        # apply the transform
         return transform.warp(image, tform, mode='constant', cval=cval,
                               preserve_range=True, order=order)
 
     @abc.abstractmethod
     def _compute_transform(self, image1: _ImageLike, image2: _ImageLike,
-                           mask1: _ImageLike | None=None, mask2: _ImageLike | None=None,
-                          ) -> _AffineTransform:
+                           mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
+                           ) -> _AffineTransform:
         """Compute the transform to register image2 to image1."""
 
     def compute_transform(self, image1: _ImageLike, image2: _ImageLike,
-                          mask1: _ImageLike | None=None, mask2: _ImageLike | None=None,
-                         ) -> _AffineTransform:
+                          mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
+                          ) -> _AffineTransform:
         """Compute the transform to register image2 to image1.
 
         Parameters
@@ -172,9 +170,9 @@ class _BaseRegister(abc.ABC):
             matrix=origin @ tform.params @ np.linalg.inv(origin))
 
     def register_image(self, image1: _ImageLike, image2: _ImageLike,
-                       mask1: _ImageLike | None=None, mask2: _ImageLike | None=None,
-                       cval: float | _t.Literal['median', 'mean']='median',
-                      ) -> tuple[_npt.NDArray, _npt.NDArray[np.bool_], _AffineTransform]:
+                       mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
+                       cval: float | _t.Literal['median', 'mean'] = 'median',
+                       ) -> tuple[_npt.NDArray, _npt.NDArray[np.bool_], _AffineTransform]:
         """Align and transform an image2 to match image1.
 
         Parameters
@@ -203,7 +201,7 @@ class _BaseRegister(abc.ABC):
         if self.window is not None:
             self._window_slices(np.asarray(image1), np.asarray(image2))
 
-        # equal images are just returned
+        # Identical arrays need no interpolation; return an identity transform.
         if np.all(image1 == image2):
             logger.info('Images are equal, skipping registering.')
             return (image1, np.zeros_like(image1, dtype=bool),
@@ -225,15 +223,15 @@ class _BaseRegister(abc.ABC):
                     'translation=%s, rotation=%.2f°',
                     tform.translation, np.rad2deg(tform.rotation))
 
-        # use float to get partial covered pixels and mask them
+        # Nearest-neighbor sampling preserves mask values; outside pixels are masked.
         mask = self._apply_transform_image(mask2.astype('f8'), tform, cval=1,
                                            order=0)
         mask = mask > 0
         return reg_image, mask, tform
 
     def register_framedata(self, frame1: FrameData, frame2: FrameData,
-                           cval: float | _t.Literal['median', 'mean']='median',
-                           inplace: bool=False) -> FrameData:
+                           cval: float | _t.Literal['median', 'mean'] = 'median',
+                           inplace: bool = False) -> FrameData:
         """Align and transform a frame2 to match frame1.
 
         Parameters
@@ -269,10 +267,11 @@ class _BaseRegister(abc.ABC):
         if inplace:
             reg_frame = frame2
         else:
-            # Copy the frame to mantain the memmap caching behavior
+            # Keep the frame copy policy responsible for memory-mapped storage.
             reg_frame = frame2.copy()
 
         reg_frame.data = data
+        # Sample flag bits without interpolation between neighboring pixels.
         flags = frame2.flags
         if flags is not None:
             flags = self._apply_transform_image(flags, tform, cval=0, order=0)
@@ -281,6 +280,7 @@ class _BaseRegister(abc.ABC):
                             PixelMaskFlags.MASKED,
                             mask)
 
+        # Resample stored standard deviations separately from the nominal image.
         unct = frame2.get_uncertainty()
         if unct is not None:
             unct = self._apply_transform_image(unct, tform, cval=np.nan,
@@ -296,7 +296,7 @@ class _BaseRegister(abc.ABC):
 
         if reg_frame.wcs is not None:
             logger.warning('WCS in frame2 is not None. Due to the transform it'
-                        ' will be erased.')
+                           ' will be erased.')
             reg_frame.wcs = None
 
         return reg_frame
@@ -370,7 +370,7 @@ class CrossCorrelationRegister(_BaseRegister):
 
     _name = 'cross-correlation'
 
-    def __init__(self, window: _Window=None, **kwargs: _t.Any) -> None:
+    def __init__(self, window: _Window = None, **kwargs: _t.Any) -> None:
         """Configure phase correlation and require real-space data for a window."""
         super().__init__(window=window)
         if window is not None and kwargs.get('space', 'real').lower() != 'real':
@@ -384,8 +384,8 @@ class CrossCorrelationRegister(_BaseRegister):
         self._pcc = partial(phase_cross_correlation, **kwargs)
 
     def _compute_transform(self, image1: _ImageLike, image2: _ImageLike,
-                           mask1: _ImageLike | None=None, mask2: _ImageLike | None=None,
-                          ) -> _AffineTransform:
+                           mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
+                           ) -> _AffineTransform:
         """Estimate the translation from phase correlation, ignoring supplied masks.
 
         Convert the returned row/column displacement into an affine x/y transform
@@ -393,7 +393,8 @@ class CrossCorrelationRegister(_BaseRegister):
         """
         if mask1 is not None or mask2 is not None:
             logger.debug("Masks are ignored in CrossCorrelationRegister.")
-        # Masks are ignored by default
+        # Phase correlation returns (dy, dx) for alignment; invert the sign for
+        # the reference-to-moving sampling transform used by warp.
         dy, dx = self._pcc(image1, image2)[0]
         return transform.AffineTransform(translation=(-dx, -dy))
 
@@ -455,9 +456,10 @@ class AsterismRegister(_BaseRegister):
 
     _name = 'asterism-matching'
 
-    def __init__(self, max_control_points: int=50, detection_threshold: float=5,
-                 detection_function: _t.Literal['segfind', 'daofind', 'starfind'] | _t.Callable[..., _t.Any]='segfind',
-                 window: _Window=None, **detection_kwargs: _t.Any) -> None:
+    def __init__(self, max_control_points: int = 50, detection_threshold: float = 5,
+                 detection_function: (_t.Literal['segfind', 'daofind', 'starfind'] |
+                                      _t.Callable[..., _t.Any]) = 'segfind',
+                 window: _Window = None, **detection_kwargs: _t.Any) -> None:
         """Configure source detection, control-point limits and the registration window."""
         super().__init__(window=window)
         try:
@@ -465,7 +467,7 @@ class AsterismRegister(_BaseRegister):
         except ImportError:
             raise ImportError('AsterismRegister requires astroalign tools.')
 
-        from ..photometry import segfind, starfind, daofind, background
+        from ..photometry import background, daofind, segfind, starfind
 
         funcs = {'segfind': segfind, 'starfind': starfind, 'daofind': daofind}
         self._aa = astroalign
@@ -475,8 +477,8 @@ class AsterismRegister(_BaseRegister):
         self._threshold = detection_threshold
 
     def _compute_transform(self, image1: _ImageLike, image2: _ImageLike,
-                           mask1: _ImageLike | None=None, mask2: _ImageLike | None=None,
-                          ) -> _AffineTransform:
+                           mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
+                           ) -> _AffineTransform:
         """Detect bright sources and match asterisms to estimate a similarity transform.
 
         Estimate background levels independently for the two images and retain the
@@ -485,11 +487,12 @@ class AsterismRegister(_BaseRegister):
         if mask1 is not None or mask2 is not None:
             logger.debug("Masks are ignored in AsterismRegister.")
 
-        # use our starfind to work with only good sources
+        # Estimate each background independently before ranking detected sources.
         bkg, rms = self._bkg(image1, global_bkg=True)
         sources1 = self._sf(image1, self._threshold, bkg, rms)
         bkg, rms = self._bkg(image2, global_bkg=True)
         sources2 = self._sf(image2, self._threshold, bkg, rms)
+        # Brightness ordering selects the control points offered to astroalign.
         sources1.sort('flux', reverse=True)
         sources2.sort('flux', reverse=True)
         logger.debug('Asterism matching: %d sources in image1, %d in image2',
@@ -508,9 +511,9 @@ class AsterismRegister(_BaseRegister):
 
 
 def compute_shift_list(frame_list: _t.Sequence[FrameData],
-                       algorithm: _t.Literal['cross-correlation', 'asterism-matching']='cross-correlation',
-                       ref_image: int=0, skip_failure: bool=False, window: _Window=None,
-                       progressive: bool=False, **kwargs: _t.Any) -> list[tuple[float, float]]:
+                       algorithm: _t.Literal['cross-correlation', 'asterism-matching'] = 'cross-correlation',
+                       ref_image: int = 0, skip_failure: bool = False, window: _Window = None,
+                       progressive: bool = False, **kwargs: _t.Any) -> list[list[float]]:
     """Compute the shift between a list of frames.
 
     Parameters
@@ -590,7 +593,7 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
     if not 0 <= ref_idx < n:
         raise IndexError(f'ref_image {ref_image} out of range for {n} frames.')
 
-    shift_list: list[_t.Any] = [None] * n
+    shift_list = [None] * n
 
     if progressive:
         if algorithm == 'cross-correlation':
@@ -604,6 +607,7 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
             )
 
         def _compute_progressive_pass(indices: _t.Iterable[int], start_idx: int) -> None:
+            """Accumulate shifts while retaining the last successful anchor."""
             prev_idx = start_idx
             prev = frame_list[prev_idx]
             prev_im = np.array(prev.data)
@@ -634,9 +638,9 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
                         raise e
 
         shift_list[ref_idx] = [0, 0]
-        # progressive pass outward from the reference image
+        # Anchor each direction independently at the requested reference frame.
         _compute_progressive_pass(range(ref_idx + 1, n), ref_idx)
-        # regressive pass inward from the reference image
+        # Walk earlier frames in reverse order to use neighboring anchors.
         _compute_progressive_pass(range(ref_idx - 1, -1, -1), ref_idx)
         return shift_list
 
@@ -645,7 +649,7 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
     ref_mk = ref.mask if ref.mask is None else np.array(ref.mask)
 
     for i in range(n):
-        logger.info('Computing shift of image %i from %i', i+1, n)
+        logger.info('Computing shift of image %i from %i', i + 1, n)
         if i == ref_idx:
             shift_list[i] = [0, 0]
             continue
@@ -657,7 +661,7 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
             tform = reg.compute_transform(ref_im, mov_im, ref_mk, mov_mk)
             shift_list[i] = list(tform.translation)
         except Exception as e:
-            logger.warning('Failed to compute shift of image %i: %s', i+1, e)
+            logger.warning('Failed to compute shift of image %i: %s', i + 1, e)
             if skip_failure:
                 shift_list[i] = [np.nan, np.nan]
             else:
@@ -667,11 +671,11 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
 
 
 def register_framedata_list(frame_list: list[FrameData],
-                            algorithm: _t.Literal['cross-correlation', 'asterism-matching']='cross-correlation',
-                            ref_image: int=0, clip_output: bool=False,
-                            cval: float | _t.Literal['median', 'mean']='median',
-                            inplace: bool=False, skip_failure: bool=False,
-                            window: _Window=None, **kwargs: _t.Any) -> list[FrameData]:
+                            algorithm: _t.Literal['cross-correlation', 'asterism-matching'] = 'cross-correlation',
+                            ref_image: int = 0, clip_output: bool = False,
+                            cval: float | _t.Literal['median', 'mean'] = 'median',
+                            inplace: bool = False, skip_failure: bool = False,
+                            window: _Window = None, **kwargs: _t.Any) -> list[FrameData]:
     """Perform registration in a framedata list.
 
     Parameters
@@ -750,9 +754,9 @@ def register_framedata_list(frame_list: list[FrameData],
     _check_compatible_list(frame_list)
 
     n = len(frame_list)
-    reg_list = [None]*n
+    reg_list = [None] * n
     for i in range(n):
-        logger.info('Registering image %i from %i', i+1, n)
+        logger.info('Registering image %i from %i', i + 1, n)
         try:
             reg_list[i] = reg.register_framedata(frame_list[ref_image],
                                                  frame_list[i],
@@ -760,7 +764,7 @@ def register_framedata_list(frame_list: list[FrameData],
         except Exception as e:
             if not skip_failure:
                 raise e
-            logger.warning('Failed to register image %i: %s', i+1, e)
+            logger.warning('Failed to register image %i: %s', i + 1, e)
             reg_list[i] = check_framedata(frame_list[i], copy=not inplace)
             if cval == 'median':
                 icval = np.median(reg_list[i].data)
