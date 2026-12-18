@@ -6,12 +6,16 @@ import fnmatch
 import os
 import typing as _t
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+from io import BufferedIOBase
 from pathlib import Path
+from zipfile import ZipFile
 
 import numpy as np
 import numpy.typing as _npt
 from astropy.io import fits
 from astropy.table import Column, MaskedColumn, Table, vstack
+from astropy.utils.data import get_readable_fileobj
 
 from ._typing import ImageHDU as _ImageHDU
 from ._typing import PathLike as _PathLike
@@ -124,6 +128,50 @@ def _validate_workers(workers: int | np.integer) -> int:
     if workers < 1:
         raise ValueError('workers must be a positive integer.')
     return int(workers)
+
+
+@contextmanager
+def _open_header_stream(file: _PathLike) -> _t.Iterator[_t.IO[bytes] | BufferedIOBase]:
+    """Open decompressed bytes without seeking past an image's pixel data."""
+    with open(file, 'rb') as raw:
+        signature = raw.read(4)
+        raw.seek(0)
+        if signature.startswith(b'BZh'):
+            import bz2
+
+            # The Astropy bzip2 opener copies compressed input to a temporary
+            # file. BZ2File can stream directly from our existing file handle.
+            with bz2.BZ2File(raw, 'rb') as stream:
+                yield stream
+        elif signature.startswith(b'PK'):
+            # Stream the sole ZIP member rather than extracting the image.
+            # Multiple-member archives are also rejected by fits.open.
+            with ZipFile(raw) as archive:
+                names = archive.namelist()
+                if len(names) != 1:
+                    raise OSError('Zip archives must contain exactly one member.')
+                with archive.open(names[0]) as stream:
+                    yield stream
+        else:
+            # Astropy detects plain, gzip, xz/lzma and optional Unix .Z data
+            # from magic bytes, so filenames need not carry a codec suffix.
+            # Explicitly close codec wrappers too: for caller-owned files,
+            # Astropy can leave gzip/xz wrappers to garbage collection.
+            with get_readable_fileobj(raw, encoding='binary') as stream, closing(stream):
+                yield stream
+
+
+def _read_primary_header(file: _PathLike) -> fits.Header | None:
+    """Read only the primary header, deferring unusual inputs to fits.open."""
+    try:
+        with _open_header_stream(file) as stream:
+            header = fits.Header.fromfile(stream)
+        if header and next(iter(header)) == 'SIMPLE':
+            return header
+    except (OSError, ValueError, UnicodeError):
+        # Keep the existing reader's handling of malformed or unusual FITS.
+        pass
+    return None
 
 
 class FitsFileGroup():
@@ -497,9 +545,14 @@ class FitsFileGroup():
 
     def _read_header(self, file: _PathLike) -> dict[str, object]:
         """Read one FITS header, retaining order and case-insensitive keys."""
-        with fits.open(file) as hdul:
-            hdu = _t.cast(_ImageHDU, hdul[self._ext])
-            header = hdu.header.copy()
+        # HDU.readfrom seeks to the end of its data even for header access;
+        # compressed streams must decompress those bytes to satisfy the seek.
+        # Read primary headers directly and retain Astropy's extension lookup.
+        header = _read_primary_header(file) if self._ext == 0 else None
+        if header is None:
+            with fits.open(file) as hdul:
+                hdu = _t.cast(_ImageHDU, hdul[self._ext])
+                header = hdu.header.copy()
         logger.debug('reading file %s', file)
         row: dict[str, object] = {_files_col: self.relative_path(file)}
         row.update((key.casefold(), value) for key, value in header.items() if key not in ('COMMENT', 'HISTORY', ''))

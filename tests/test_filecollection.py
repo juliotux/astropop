@@ -521,7 +521,7 @@ class Test_FitsFileGroup_Yielders:
 
         monkeypatch.setattr(fits, 'open', tracking_open)
 
-        fg = FitsFileGroup(files=[f1])
+        fg = FitsFileGroup(files=[f1], ext='PRIMARY')
         headers = list(fg.headers())
         arrays = list(fg.data())
         hdus = list(fg.hdus())
@@ -745,6 +745,7 @@ class Test_FitsFileGroup_Cache:
                 raise AssertionError('Cached collection reread FITS headers')
 
             patch.setattr(fits, 'open', unexpected_read)
+            patch.setattr(fits.Header, 'fromfile', unexpected_read)
             reopened = FitsFileGroup(cache_table=cache)
         assert_equal(reopened.files, [str(first), str(second)])
         assert_equal(reopened['object'], ['a much longer name', 'longer name'])
@@ -869,7 +870,8 @@ class Test_FitsFileGroup_Parallel:
 
         files = [tmp_path / f'image_{i}.fits' for i in range(3)]
         for i, filename in enumerate(files):
-            fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'SEQ': i})).writeto(filename)
+            fits.HDUList([fits.PrimaryHDU(),
+                          fits.ImageHDU(np.ones((2, 2)), header=fits.Header({'SEQ': i}))]).writeto(filename)
         cache = tmp_path / 'headers.ecsv'
         barrier = threading.Barrier(3)
         last_finished = threading.Event()
@@ -895,7 +897,7 @@ class Test_FitsFileGroup_Parallel:
                     last_finished.set()
 
         monkeypatch.setattr(fits, 'open', overlapping_open)
-        group = FitsFileGroup(files=files, workers=3, cache_table=cache)
+        group = FitsFileGroup(files=files, ext=1, workers=3, cache_table=cache)
         assert_equal(len(threads), 3)
         assert threading.get_ident() not in threads
         assert_equal(group['seq'], [0, 1, 2])
@@ -922,7 +924,7 @@ class Test_FitsFileGroup_Parallel:
         import threading
 
         filename = tmp_path / 'image.fits'
-        fits.PrimaryHDU(np.ones((2, 2))).writeto(filename)
+        fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(np.ones((2, 2)))]).writeto(filename)
         real_open = fits.open
         reader_threads = []
         main_thread = threading.get_ident()
@@ -933,7 +935,7 @@ class Test_FitsFileGroup_Parallel:
 
         monkeypatch.setattr(fits, 'open', tracking_open)
         cache = tmp_path / 'headers.ecsv'
-        group = FitsFileGroup(files=[filename], cache_table=cache)
+        group = FitsFileGroup(files=[filename], ext=1, cache_table=cache)
         assert_equal(reader_threads[-1], main_thread)
         group.update(workers=np.int64(2))
         assert reader_threads[-1] != main_thread
@@ -955,3 +957,180 @@ class Test_FitsFileGroup_Parallel:
         group = FitsFileGroup(workers=3)
         group.update()
         assert_equal(group.files, [])
+
+
+class Test_FitsFileGroup_StreamedHeaders:
+
+    @staticmethod
+    def _write_compressed(filename, data, compression):
+        import bz2
+        import gzip
+        import lzma
+        import zipfile
+
+        encoders = {'plain': bytes, 'gz': gzip.compress, 'bz2': bz2.compress, 'xz': lzma.compress}
+        if compression == 'zip':
+            with zipfile.ZipFile(filename, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('image.fits', data)
+        else:
+            filename.write_bytes(encoders[compression](data))
+
+    @pytest.mark.parametrize('compression', ['plain', 'gz', 'bz2', 'xz', 'zip'])
+    @pytest.mark.parametrize('workers', [1, 3])
+    def test_primary_headers_stream_without_loading_hdus(self, tmp_path, monkeypatch, compression, workers):
+        import io
+
+        header = fits.Header({'OBJECT': 'streamed', 'LONGSTR': 'long value ' * 40})
+        for i in range(100):
+            header[f'KEY{i:03d}'] = i
+        header['HIERARCH detector field'] = 'C1'
+        header['HISTORY'] = 'not a summary column'
+        header['COMMENT'] = 'not a summary column'
+        buffer = io.BytesIO()
+        fits.PrimaryHDU(np.ones((512, 512), dtype=np.int16), header=header).writeto(buffer)
+        payload = buffer.getvalue()
+        expected = fits.getheader(io.BytesIO(payload))
+        files = [tmp_path / f'image_{i}.fits' for i in range(3)]
+        # Compression is detected from content, even without a codec suffix.
+        for filename in files:
+            self._write_compressed(filename, payload, compression)
+        streams = []
+        positions = []
+        real_fromfile = fits.Header.fromfile
+
+        def tracking_fromfile(stream, *args, **kwargs):
+            result = real_fromfile(stream, *args, **kwargs)
+            streams.append(stream)
+            positions.append(stream.tell())
+            return result
+
+        def unexpected_hdu_read(*args, **kwargs):
+            raise AssertionError('Primary-header scan loaded an HDU')
+
+        monkeypatch.setattr(fits.Header, 'fromfile', staticmethod(tracking_fromfile))
+        monkeypatch.setattr(fits, 'open', unexpected_hdu_read)
+        cache = tmp_path / 'headers.ecsv'
+        group = FitsFileGroup(files=files, workers=workers, cache_table=cache)
+        assert_equal(group.files, [str(f) for f in files])
+        assert_equal(group['longstr'], [expected['LONGSTR']] * 3)
+        assert_equal(group['detector field'], ['C1'] * 3)
+        assert_equal(group['key099'], [99] * 3)
+        assert 'history' not in group.keys
+        assert 'comment' not in group.keys
+        assert_equal(positions, [len(expected.tostring())] * 3)
+        assert_equal(len(streams), 3)
+        assert all(stream.closed for stream in streams)
+        assert_equal(FitsFileGroup(cache_table=cache)['object'], ['streamed'] * 3)
+
+    @pytest.mark.parametrize('compression', ['plain', 'gz', 'bz2', 'xz', 'zip'])
+    @pytest.mark.parametrize('ext', [1, 'SCI', ('SCI', 2), -1])
+    def test_other_extensions_keep_astropy_selection(self, tmp_path, compression, ext):
+        import io
+
+        buffer = io.BytesIO()
+        fits.HDUList([fits.PrimaryHDU(),
+                      fits.ImageHDU(np.ones((3, 3)), header=fits.Header({'OBJECT': 'science'}),
+                                    name='SCI', ver=2)]).writeto(buffer)
+        filename = tmp_path / 'multi.fits'
+        self._write_compressed(filename, buffer.getvalue(), compression)
+        group = FitsFileGroup(files=[filename], ext=ext, workers=2)
+        assert_equal(group.files, [str(filename)])
+        assert_equal(group['object'], ['science'])
+        assert_equal(group['naxis1'], [3])
+
+    def test_primary_header_parser_failure_uses_astropy_fallback(self, tmp_path, monkeypatch):
+        filename = tmp_path / 'image.fits'
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'fallback'})).writeto(filename)
+
+        real_fromfile = fits.Header.fromfile
+        first_call = True
+
+        def unavailable_stream_parser(*args, **kwargs):
+            nonlocal first_call
+            if first_call:
+                first_call = False
+                raise OSError('Header needs full Astropy parsing')
+            return real_fromfile(*args, **kwargs)
+
+        monkeypatch.setattr(fits.Header, 'fromfile', staticmethod(unavailable_stream_parser))
+        group = FitsFileGroup(files=[filename])
+        assert_equal(group['object'], ['fallback'])
+        assert_equal(group['naxis1'], [2])
+
+    @pytest.mark.parametrize('header', [fits.Header(), fits.Header({'OBJECT': 'not FITS'})])
+    def test_non_primary_header_is_rejected_by_astropy(self, tmp_path, caplog, header):
+        filename = tmp_path / 'invalid.fits'
+        filename.write_bytes(header.tostring().encode('ascii'))
+        with caplog.at_level('ERROR', logger='astropop'):
+            group = FitsFileGroup(files=[filename])
+        assert_equal(group.files, [])
+        assert_in(str(filename), caplog.text)
+
+    @pytest.mark.parametrize('members', [0, 2])
+    def test_zip_requires_one_member(self, tmp_path, caplog, members):
+        import io
+        import zipfile
+
+        buffer = io.BytesIO()
+        fits.PrimaryHDU(np.ones((2, 2))).writeto(buffer)
+        filename = tmp_path / 'archive.fits.zip'
+        with zipfile.ZipFile(filename, 'w') as archive:
+            for i in range(members):
+                archive.writestr(f'image_{i}.fits', buffer.getvalue())
+        with caplog.at_level('ERROR', logger='astropop'):
+            group = FitsFileGroup(files=[filename])
+        assert_equal(group.files, [])
+        assert_in(str(filename), caplog.text)
+
+    def test_unix_compress_primary_header(self, tmp_path, monkeypatch):
+        from pathlib import Path
+        import shutil
+        from astropy.utils import data
+
+        pytest.importorskip('uncompresspy')
+        if not getattr(data, 'HAS_UNCOMPRESSPY', False):
+            pytest.skip('Installed Astropy does not support Unix compress')
+        filename = tmp_path / 'image.fits.Z'
+        shutil.copyfile(Path(__file__).parent / 'data' / 'compressed_headers' / 'lzw.fits.Z', filename)
+        expected = fits.getheader(filename)
+
+        def unexpected_hdu_read(*args, **kwargs):
+            raise AssertionError('LZW primary-header scan loaded an HDU')
+
+        monkeypatch.setattr(fits, 'open', unexpected_hdu_read)
+        group = FitsFileGroup(files=[filename])
+        assert_equal(group.files, [str(filename)])
+        assert_equal(group['naxis1'], [expected['NAXIS1']])
+        assert_equal(group['bitpix'], [expected['BITPIX']])
+
+    def test_tile_compression_retains_image_extension_header(self, tmp_path):
+        filename = tmp_path / 'image.fits.fz'
+        hdu = fits.CompImageHDU(np.ones((8, 8), dtype=np.int16), header=fits.Header({'OBJECT': 'tiled'}))
+        hdu.writeto(filename)
+        primary = FitsFileGroup(files=[filename])
+        image = FitsFileGroup(files=[filename], ext=1)
+        assert_equal(primary['naxis'], [0])
+        assert_equal(image['naxis1'], [8])
+        assert_equal(image['object'], ['tiled'])
+
+    def test_compressed_scan_discovers_xz_files(self, tmp_path):
+        import io
+
+        buffer = io.BytesIO()
+        fits.PrimaryHDU(np.ones((2, 2)), header=fits.Header({'OBJECT': 'xz scan'})).writeto(buffer)
+        filename = tmp_path / 'image.fts.xz'
+        self._write_compressed(filename, buffer.getvalue(), 'xz')
+        group = FitsFileGroup(location=tmp_path, compression=True)
+        assert_equal(group.files, [str(filename)])
+        assert_equal(group['object'], ['xz scan'])
+
+    def test_zip_member_with_invalid_fits_header(self, tmp_path, caplog):
+        import zipfile
+
+        filename = tmp_path / 'invalid.fits.zip'
+        with zipfile.ZipFile(filename, 'w') as archive:
+            archive.writestr('invalid.fits', b'not a FITS header')
+        with caplog.at_level('ERROR', logger='astropop'):
+            group = FitsFileGroup(files=[filename])
+        assert_equal(group.files, [])
+        assert_in(str(filename), caplog.text)
