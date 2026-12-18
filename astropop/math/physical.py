@@ -519,8 +519,13 @@ class QFloat():
         # annotation describes only its string overload.
         unit_factory = _t.cast(_t.Callable[[_UnitLike], units.UnitBase], units.Unit)
         other = unit_factory(unit)
-        factor = self.unit.to(other)
-        return QFloat(np.multiply(self.nominal, factor), np.multiply(self.uncertainty, abs(factor)), other)
+        # Absolute temperature conversion shifts values, but errors only scale.
+        equivalencies = units.temperature()
+        nominal = self.unit.to(other, self.nominal, equivalencies=equivalencies)
+        factor = (self.unit.to(other, 1., equivalencies=equivalencies)
+                  - self.unit.to(other, 0., equivalencies=equivalencies))
+        uncertainty = np.multiply(self.uncertainty, abs(factor))
+        return QFloat(nominal, uncertainty, other)
 
     @property
     def value(self) -> _FloatArray:

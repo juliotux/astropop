@@ -573,6 +573,19 @@ class Test_QFloat_Operators:
         assert_equal(qf2.uncertainty, [0.0001, 0.0002])
         assert_equal(qf2.unit, units.km)
 
+    def test_qfloat_affine_temperature_conversion(self):
+        celsius = QFloat([0., 25.], [0.2, 0.4], units.deg_C)
+        kelvin = celsius.to(units.K)
+
+        assert_almost_equal(kelvin.nominal, [273.15, 298.15])
+        assert_almost_equal(kelvin.uncertainty, [0.2, 0.4])
+        assert_equal(kelvin.unit, units.K)
+
+        fahrenheit = QFloat(32., 1.8, units.imperial.deg_F).to(units.deg_C)
+        assert_almost_equal(fahrenheit.nominal, 0.)
+        assert_almost_equal(fahrenheit.uncertainty, 1.)
+        assert_equal(fahrenheit.unit, units.deg_C)
+
     def test_qfloat_getitem(self):
         # simple array
         qf = QFloat([1, 2, 3, 4, 5], [0.1, 0.2, 0.3, 0.4, 0.5], 's')
