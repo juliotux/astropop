@@ -63,31 +63,12 @@ def list_fits_files(location: _PathLike, fits_extensions: str | _t.Iterable[str]
     ...     print([Path(name).name for name in list_fits_files(directory)])
     ['bias.fits']
     """
-    if fits_extensions is None:
-        exts = tuple(_fits_extensions)
-    elif isinstance(fits_extensions, str):
-        exts = (fits_extensions, )
-    else:
-        exts = tuple(fits_extensions)
-
+    exts = _as_pattern_tuple(_fits_extensions if fits_extensions is None else fits_extensions)
     if not exts:
         return []
 
-    includes: tuple[str, ...] | None
-    if glob_include is None:
-        includes = None
-    elif isinstance(glob_include, str):
-        includes = (glob_include, )
-    else:
-        includes = tuple(glob_include)
-
-    excludes: tuple[str, ...] | None
-    if glob_exclude is None:
-        excludes = None
-    elif isinstance(glob_exclude, str):
-        excludes = (glob_exclude, )
-    else:
-        excludes = tuple(glob_exclude)
+    includes = None if glob_include is None else _as_pattern_tuple(glob_include)
+    excludes = None if glob_exclude is None else _as_pattern_tuple(glob_exclude)
 
     loc_str = os.fspath(location)
     matched: list[str] = []
@@ -96,13 +77,27 @@ def list_fits_files(location: _PathLike, fits_extensions: str | _t.Iterable[str]
             if not name.endswith(exts):
                 continue
             filepath = os.path.join(root, name)
-            if includes is not None and not any(fnmatch.fnmatch(filepath, pat) for pat in includes):
-                continue
-            if excludes is not None and any(fnmatch.fnmatch(filepath, pat) for pat in excludes):
-                continue
-            matched.append(filepath)
+            if _matches_file_patterns(filepath, includes, excludes):
+                matched.append(filepath)
 
     return sorted(matched)
+
+
+def _as_pattern_tuple(patterns: str | _t.Iterable[str]) -> tuple[str, ...]:
+    """Treat a string as one pattern and consume other iterables once."""
+    if isinstance(patterns, str):
+        return (patterns,)
+    return tuple(patterns)
+
+
+def _matches_file_patterns(filepath: str, includes: tuple[str, ...] | None,
+                           excludes: tuple[str, ...] | None) -> bool:
+    """Apply inclusion and exclusion patterns to a full discovered path."""
+    if includes is not None and not any(fnmatch.fnmatch(filepath, pat) for pat in includes):
+        return False
+    if excludes is not None and any(fnmatch.fnmatch(filepath, pat) for pat in excludes):
+        return False
+    return True
 
 
 _headers = 'headers'
