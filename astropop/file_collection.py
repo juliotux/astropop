@@ -234,7 +234,7 @@ class FitsFileGroup():
         self._read_db(files, location, compression, update)
 
     def _list_files(self, files: _t.Sequence[_PathLike] | None, location: _PathLike | None,
-                    compression: bool) -> list[_PathLike]:
+                    compression: bool) -> _t.Sequence[_PathLike]:
         """Resolve explicit files or scan a directory using the configured
         filters.
 
@@ -461,7 +461,9 @@ class FitsFileGroup():
             stored relative to the database directory.
         """
         with fits.open(file) as hdul:
-            header = hdul[self._ext].header.copy()
+            # Integer/name selectors return one HDU, never an HDUList slice.
+            hdu = _t.cast(_ImageHDU, hdul[self._ext])
+            header = hdu.header.copy()
         logger.debug('reading file %s', file)
         rel_file = self.relative_path(file)
         hdr: dict[str, _t.Any] = {_files_col: rel_file}
@@ -574,6 +576,27 @@ class FitsFileGroup():
         """Set the value of a keyword in the summary."""
         self._table[item] = value
 
+    @_t.overload
+    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['header'],
+                       **kwargs: _t.Any) -> _t.Iterator[fits.Header]: ...
+
+    @_t.overload
+    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['data'],
+                       **kwargs: _t.Any) -> _t.Iterator[_npt.NDArray | None]: ...
+
+    @_t.overload
+    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['hdu'],
+                       **kwargs: _t.Any) -> _t.Iterator[_ImageHDU]: ...
+
+    @_t.overload
+    def _intern_yelder(self, ext: _Extension | None = None, *, ret_type: _t.Literal['framedata'],
+                       **kwargs: _t.Any) -> _t.Iterator[FrameData]: ...
+
+    @_t.overload
+    def _intern_yelder(self, ext: _Extension | None = None,
+                       ret_type: _t.Literal['header', 'data', 'hdu', 'framedata'] | None = None,
+                       **kwargs: _t.Any) -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]: ...
+
     def _intern_yelder(self, ext: _Extension | None = None,
                        ret_type: _t.Literal['header', 'data', 'hdu', 'framedata'] | None = None,
                        **kwargs: _t.Any) -> _t.Iterator[fits.Header | _ImageHDU | _npt.NDArray | FrameData | None]:
@@ -586,16 +609,18 @@ class FitsFileGroup():
             for i in self.files:
                 if ret_type == 'header':
                     with fits.open(i, **kwargs) as hdul:
-                        header = hdul[target_ext].header.copy()
+                        hdu = _t.cast(_ImageHDU, hdul[target_ext])
+                        header = hdu.header.copy()
                     yield header
                 elif ret_type == 'data':
                     with fits.open(i, **kwargs) as hdul:
-                        data = hdul[target_ext].data
+                        hdu = _t.cast(_ImageHDU, hdul[target_ext])
+                        data = hdu.data
                         arr = None if data is None else np.array(data, copy=True)
                     yield arr
                 elif ret_type == 'hdu':
                     with fits.open(i, **kwargs) as hdul:
-                        hdu = hdul[target_ext].copy()
+                        hdu = _t.cast(_ImageHDU, hdul[target_ext]).copy()
                         if hdu.data is not None:
                             hdu.data = np.array(hdu.data, copy=True)
                     yield hdu
