@@ -1,7 +1,7 @@
 # Licensed under a 3-clause BSD style license - see LICENSE.rst
 """Process astrometry calibration using several algorithms."""
 
-from . import core
+from . import core, quadhash
 from .astrometrynet import (AstrometricSolution, AstrometryNetUnsolvedField, AstrometryNetWrapper, create_xyls,
                             solve_astrometry_framedata, solve_astrometry_hdu, solve_astrometry_image,
                             solve_astrometry_xy)
@@ -13,12 +13,19 @@ from .core import (AstrometrySolution, BaseAstrometrySolver, BaseMatcher, Catalo
                    tangent_basis, tpv_to_sip, tweak_wcs, xyz_to_radec)
 from .core.profiling import PerformanceProfile
 from .manual_wcs import wcs_from_coords
+from .quadhash import (HAS_C_EXT, AstrometryNetIndex, BayesianVerifier, CatalogIndex, IndexMetadata, QuadHashSolver,
+                       VerificationResult, build_catalog_quads, build_index, build_index_from_sources,
+                       compute_quad_code, extract_quads, flip_quad_codes, iter_catalog_quad_steps, read_index_metadata)
+from .quadhash.store import IndexStore
 
 __all__ = [
     'guess_coordinates', 'wcs_from_coords', 'AstrometricSolution', 'solve_astrometry_hdu', 'solve_astrometry_xy',
     'solve_astrometry_image', 'solve_astrometry_framedata', 'create_xyls', 'AstrometryNetUnsolvedField',
-    'AstrometryNetWrapper', 'PerformanceProfile', 'AstrometrySolution', 'BaseAstrometrySolver', 'BaseMatcher',
-    'CatalogMatchResult', 'RegistrationResult', 'Transform2D', 'compute_wcs_residuals', 'core', 'fit_affine',
-    'fit_similarity', 'fit_sip_distortion', 'fit_tan_wcs', 'gnomonic_deproject', 'gnomonic_project',
-    'match_catalog_position_magnitude', 'match_sources_catalog', 'project_radec', 'propagate_proper_motion',
-    'query_astropop_catalog', 'radec_to_xyz', 'sip_to_tpv', 'tangent_basis', 'tpv_to_sip', 'tweak_wcs', 'xyz_to_radec']
+    'AstrometryNetWrapper', 'IndexStore', 'PerformanceProfile', 'HAS_C_EXT', 'AstrometryNetIndex', 'QuadHashSolver',
+    'AstrometrySolution', 'BaseAstrometrySolver', 'BaseMatcher', 'BayesianVerifier', 'CatalogIndex',
+    'CatalogMatchResult', 'IndexMetadata', 'RegistrationResult', 'Transform2D', 'VerificationResult', 'quadhash',
+    'build_catalog_quads', 'build_index', 'build_index_from_sources', 'compute_quad_code', 'compute_wcs_residuals',
+    'core', 'extract_quads', 'fit_affine', 'fit_similarity', 'fit_sip_distortion', 'fit_tan_wcs', 'flip_quad_codes',
+    'gnomonic_deproject', 'gnomonic_project', 'iter_catalog_quad_steps', 'match_catalog_position_magnitude',
+    'match_sources_catalog', 'project_radec', 'propagate_proper_motion', 'query_astropop_catalog', 'radec_to_xyz',
+    'read_index_metadata', 'sip_to_tpv', 'tangent_basis', 'tpv_to_sip', 'tweak_wcs', 'xyz_to_radec']

@@ -1,0 +1,184 @@
+"""Resident payload limits, leases, immutable ownership and concurrent reuse."""
+
+import gc
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pytest
+
+from astropop.astrometry import CatalogIndex, IndexStore, QuadHashSolver
+from astropop.astrometry.core.kdtree import RadiusKDTree
+
+from .test_index_astrometrynet import _write_test_fits_index
+
+
+@pytest.fixture
+def paths(tmp_path):
+    rng = np.random.default_rng(33)
+    xyz = rng.normal(size=(40, 3))
+    xyz /= np.linalg.norm(xyz, axis=1)[:, None]
+    index = CatalogIndex(xyz, np.arange(80).reshape(20, 4) % 40, rng.random((20, 4)))
+    return [_write_test_fits_index(index, tmp_path / f'index-{i}.fits') for i in range(3)]
+
+
+def test_repeated_solver_acquisition_does_not_decode_or_build(paths, monkeypatch):
+    with IndexStore(10_000_000) as store:
+        with QuadHashSolver.from_paths(paths, index_store=store) as first:
+            initial = first.indexes[0]
+            codes, stars = initial.code_tree, initial.star_tree
+            expected = codes.query_ball_point(initial.codes[:3], 0.1)
+        assert store.stats()['leases'] == 0
+        with monkeypatch.context() as patch:
+            patch.setattr(CatalogIndex, 'from_fits', lambda *a, **kw: pytest.fail('decoded a resident index'))
+            patch.setattr(RadiusKDTree, '_build', lambda *a: pytest.fail('rebuilt a resident tree'))
+            with QuadHashSolver(paths, index_store=store) as second:
+                assert second.indexes[0] is initial
+                assert second.indexes[0].code_tree is codes
+                assert second.indexes[0].star_tree is stars
+                assert (second.indexes[0].code_tree.query_ball_point(initial.codes[:3], 0.1) == expected)
+        assert store.stats()['loads'] == 3
+        assert store.stats()['hits'] == 3
+        assert store.stats()['tree_builds'] == 2
+        assert store.stats()['payload_bytes'] <= store.max_bytes
+    assert store.stats()['payload_bytes'] == 0
+
+
+def test_pooled_arrays_cannot_be_mutated_or_replaced(paths):
+    with IndexStore(1_000_000) as store, store.acquire(paths[0]) as index:
+        for name in ['codes', 'quads', 'stars_xyz']:
+            array = getattr(index, name)
+            with pytest.raises(ValueError):
+                array.flat[0] = 1
+            with pytest.raises(ValueError):
+                array.setflags(write=True)
+            with pytest.raises(AttributeError, match='immutable'):
+                setattr(index, name, array.copy())
+        with pytest.raises(AttributeError):
+            index.tree_cache_dir = None
+        assert not index.code_tree.data.flags.writeable
+        before = store.stats()['payload_bytes']
+        center, _ = index.bounding_cap
+        with pytest.raises(ValueError):
+            center[0] = 0.0
+        with pytest.raises(ValueError):
+            center.setflags(write=True)
+        assert store.stats()['payload_bytes'] == before
+
+
+def test_lru_evicts_only_unleased_entries(paths):
+    with IndexStore(1_000_000, max_entries=2) as store:
+        first = store.acquire(paths[0])
+        with store.acquire(paths[1]):
+            pass
+        with store.acquire(paths[2]):
+            pass
+        assert store.stats()['evictions'] == 1
+        # The oldest entry was leased and must survive eviction.
+        with store.acquire(paths[0]) as again:
+            assert again is first.index
+        first.close()
+        with store.acquire(paths[1]):
+            pass
+        assert store.stats()['loads'] == 4
+
+
+def test_active_budget_and_oversized_inputs_fail_without_leaking(paths):
+    with IndexStore(1) as tiny:
+        with pytest.raises(MemoryError):
+            tiny.acquire(paths[0])
+        assert tiny.stats()['payload_bytes'] == 0
+    with IndexStore(1_000_000, max_entries=1) as store:
+        lease = store.acquire(paths[0])
+        with pytest.raises(MemoryError):
+            store.acquire(paths[1])
+        assert store.stats()['leases'] == 1
+        lease.close()
+        with store.acquire(paths[1]):
+            pass
+
+
+def test_budget_reserves_lazy_tree_payload_before_build(paths):
+    # Decode fits, but the remaining budget cannot admit the worst-case tree.
+    with IndexStore(3000) as store, store.acquire(paths[0]) as index:
+        before = store.stats()['payload_bytes']
+        with pytest.raises(MemoryError):
+            _ = index.code_tree
+        assert index._code_tree is None
+        assert store.stats()['payload_bytes'] == before
+
+
+def test_gc_release_close_and_invalid_access(paths):
+    store = IndexStore(1_000_000)
+    solver = QuadHashSolver(paths, index_store=store)
+    assert store.stats()['leases'] == 3
+    del solver
+    gc.collect()
+    assert store.stats()['leases'] == 0
+    lease = store.acquire(paths[0])
+    store.close()
+    # Closing a store prevents acquisition but existing leases remain valid.
+    assert lease.index.code_tree.n == 20
+    with pytest.raises(RuntimeError, match='closed'):
+        store.acquire(paths[0])
+    lease.close()
+    lease.close()
+    assert store.stats()['payload_bytes'] == 0
+    with pytest.raises(RuntimeError, match='closed'):
+        _ = lease.index
+
+
+def test_source_version_changes_and_failed_loads(paths, monkeypatch):
+    with IndexStore(1_000_000) as store:
+        with store.acquire(paths[0]) as old:
+            pass
+        # Rewrite a valid source, changing ctime/mtime rather than trusting a path.
+        paths[0].write_bytes(paths[0].read_bytes())
+        with store.acquire(paths[0]) as new:
+            assert new is not old
+        assert store.stats()['loads'] == 2
+        with monkeypatch.context() as patch:
+            patch.setattr(CatalogIndex, 'from_fits', lambda *a, **kw:
+                          (_ for _ in ()).throw(ValueError('decode failed')))
+            with pytest.raises(ValueError, match='decode failed'):
+                store.acquire(paths[1])
+        assert store.stats()['leases'] == 0
+        with store.acquire(paths[1]):
+            pass
+
+
+def test_concurrent_acquire_and_lazy_trees_build_once(paths):
+    with IndexStore(1_000_000) as store:
+        barrier = threading.Barrier(8)
+
+        def worker(_):
+            barrier.wait()
+            with store.acquire(paths[0]) as index:
+                codes, stars = index.code_tree, index.star_tree
+                return (id(index), id(codes), id(stars), codes.query_ball_point(index.codes[0], 0.0))
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            results = list(executor.map(worker, range(8)))
+        assert len({row[:3] for row in results}) == 1
+        assert all(row[3] == [0] for row in results)
+        assert store.stats()['loads'] == 1
+        assert store.stats()['tree_builds'] == 2
+        assert store.stats()['leases'] == 0
+
+
+def test_filtered_directory_releases_discarded_leases(paths):
+    with IndexStore(1_000_000) as store:
+        with QuadHashSolver.from_directory(paths[0].parent, index_store=store) as solver:
+            assert len(solver.indexes) == 3
+        assert store.stats()['leases'] == 0
+        solver.close()
+        with pytest.raises(RuntimeError, match='closed'):
+            solver.solve_field(np.zeros((8, 2)), (100, 100))
+
+
+def test_actual_scipy_storage_fits_conservative_bound():
+    rng = np.random.default_rng(5)
+    for n in [0, 1, 30, 1000]:
+        tree = RadiusKDTree(rng.random((n, 4)))
+        added = (tree.node_bytes + tree._tree.indices.nbytes + tree._tree.mins.nbytes + tree._tree.maxes.nbytes)
+        assert added <= tree.storage_bound(n, 4)
