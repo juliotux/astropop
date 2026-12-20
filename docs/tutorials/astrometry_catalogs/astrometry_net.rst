@@ -24,7 +24,7 @@ assumes a field near RA 132.5 degrees, Dec 11.83 degrees and a scale around
 
     >>> from pathlib import Path  # doctest: +SKIP
     >>> from astropop.framedata import read_framedata  # doctest: +SKIP
-    >>> from astropop.astrometry import AstrometrySolver  # doctest: +SKIP
+    >>> from astropop.astrometry import AstrometryNetWrapper  # doctest: +SKIP
 
     >>> image_path = Path('reduced/science.fits')  # doctest: +SKIP
     >>> index_directory = Path('astrometry-indexes').resolve()  # doctest: +SKIP
@@ -43,7 +43,7 @@ assumes a field near RA 132.5 degrees, Dec 11.83 degrees and a scale around
     ...     'index-dir': str(index_directory),
     ...     'crpix-center': None,
     ... }  # doctest: +SKIP
-    >>> solver = AstrometrySolver()  # doctest: +SKIP
+    >>> solver = AstrometryNetWrapper()  # doctest: +SKIP
 
 ``'ra'`` and ``'dec'`` specify the approximate center in degrees; ``'radius'``
 limits its search in degrees. ``'scale-low'`` and ``'scale-high'`` bound the

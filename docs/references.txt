@@ -1,6 +1,6 @@
 .. |astropop| replace:: :mod:`astropop`
 .. |AstrometricSolution| replace:: `~astropop.astrometry.AstrometricSolution`
-.. |AstrometrySolver| replace:: `~astropop.astrometry.AstrometrySolver`
+.. |AstrometryNetWrapper| replace:: `~astropop.astrometry.AstrometryNetWrapper`
 .. |FrameData| replace:: `~astropop.framedata.FrameData`
 .. |FitsFileGroup| replace:: `~astropop.file_collection.FitsFileGroup`
 .. |imarith| replace:: `~astropop.image.imarith.imarith`

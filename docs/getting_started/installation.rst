@@ -13,12 +13,19 @@ The main dependencies of |astropop| are:
 - Astropy 7.0 or newer
 - SciPy 1.13 or newer
 - Photutils 3.0 or newer
-- DBasTable 0.6 or newer
 
 The complete runtime dependency list and optional extras are declared in
 ``pyproject.toml``; pip installs the required Python packages automatically.
 Released versions can have different requirements, so consult the metadata of
 the version installed.
+
+Binary wheels include the native astrometry kernels. Building from a source
+archive requires a C++17 compiler. The build installs NumPy headers in its
+isolated environment and retries without OpenMP if necessary. For a Python
+build without the extension, set ``ASTROPOP_BUILD_ASTROMETRY=0`` before
+installing the source archive. The :doc:`astrometry guide <../modules/astrometry/index>`
+describes the in-process solvers. Only :doc:`the command wrapper
+<../modules/astrometry/astrometry_net>` needs the external program.
 
 Create an environment and install a release
 -------------------------------------------
