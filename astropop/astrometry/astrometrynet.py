@@ -36,7 +36,7 @@ from ..logger import logger
 from ..py_utils import run_command, check_number
 
 
-__all__ = ['AstrometrySolver', 'solve_astrometry_xy', 'solve_astrometry_image',
+__all__ = ['AstrometryNetWrapper', 'solve_astrometry_xy', 'solve_astrometry_image',
            'solve_astrometry_framedata', 'create_xyls',
            'AstrometryNetUnsolvedField', 'SolveFieldCommand']
 
@@ -490,7 +490,7 @@ class AstrometricSolution():
         return copy.deepcopy(self._corr)
 
 
-class AstrometrySolver():
+class AstrometryNetWrapper():
     """Solve image or source-list astrometry with a local Astrometry.net command [1]_.
 
     Parameters
@@ -830,7 +830,7 @@ def solve_astrometry_xy(
         fname = os.path.join(tmpdir, 'field.xyls')
         create_xyls(fname, x, y, flux, width, height,
                     header=image_header)
-        solver = AstrometrySolver(solve_field=command)
+        solver = AstrometryNetWrapper(solve_field=command)
         options.update({'width': width, 'height': height})
         return solver.solve_field(fname, options=options, **kwargs)
 
@@ -870,7 +870,7 @@ def solve_astrometry_framedata(
         fname = os.path.join(tmpdir, 'field.fits')
         frame.write(fname, no_fits_standard_units=True)
         options = options or {}
-        solver = AstrometrySolver(solve_field=command)
+        solver = AstrometryNetWrapper(solve_field=command)
         return solver.solve_field(fname, options=options, **kwargs)
 
 
@@ -906,7 +906,7 @@ def solve_astrometry_image(
         Astrometric solution of the field.
     """
     options = options or {}
-    solver = AstrometrySolver(solve_field=command)
+    solver = AstrometryNetWrapper(solve_field=command)
     return solver.solve_field(filename, options=options, **kwargs)
 
 
@@ -947,5 +947,5 @@ def solve_astrometry_hdu(
         fname = os.path.join(tmpdir, 'field.fits')
         hdu = fits.PrimaryHDU(hdu.data, header=hdu.header)
         hdu.writeto(fname)
-        solver = AstrometrySolver(solve_field=command)
+        solver = AstrometryNetWrapper(solve_field=command)
         return solver.solve_field(fname, options=options, **kwargs)

@@ -20,7 +20,7 @@ from astropop.astrometry.astrometrynet import solve_astrometry_image, \
                                               solve_astrometry_xy, \
                                               solve_astrometry_hdu, \
                                               solve_astrometry_framedata, \
-                                              AstrometrySolver, \
+                                              AstrometryNetWrapper, \
                                               SolveFieldCommand, _solve_field
 from astropop.astrometry.astrometrynet import _parse_angle, \
                                               _parse_coordinates, \
@@ -65,7 +65,7 @@ class Test_SolveFieldCommand:
 
 
 @pytest.mark.remote_data
-class Test_AstrometrySolver:
+class Test_AstrometryNetWrapper:
     def get_image(self):
         # return image name and index name
         cache_dir = get_cache_dir()
@@ -209,12 +209,12 @@ class Test_AstrometrySolver:
         com = SolveFieldCommand()
         com._version = Version('0.95')
         # 0.95, no error
-        AstrometrySolver(solve_field=com)
+        AstrometryNetWrapper(solve_field=com)
         com._version = Version('0.70')
         # 0.70, error
         with pytest.raises(ValueError,
                            match='Astrometry.net version must be at least 0.95.'):
-            AstrometrySolver(solve_field=com)
+            AstrometryNetWrapper(solve_field=com)
 
     @skip_astrometry
     def test_solve_astrometry_hdu(self):
@@ -637,10 +637,10 @@ Table({{'field_x': [16.0], 'field_y': [16.0],
 
         monkeypatch.setenv('ASTROPOP_FAKE_VER', '0.70')
         with pytest.raises(ValueError, match='at least 0.95'):
-            AstrometrySolver(solve_field=cmd_path)
+            AstrometryNetWrapper(solve_field=cmd_path)
 
         monkeypatch.setenv('ASTROPOP_FAKE_VER', '0.95')
-        solver = AstrometrySolver(solve_field=cmd_path, defaults={'cpulimit': 30})
+        solver = AstrometryNetWrapper(solve_field=cmd_path, defaults={'cpulimit': 30})
         solver.print_options_help()
         assert_in('The supported options are:', capsys.readouterr().out)
 
@@ -662,7 +662,7 @@ Table({{'field_x': [16.0], 'field_y': [16.0],
         img = tmp_path / 'field.fits'
         fits.PrimaryHDU(np.zeros((32, 32))).writeto(img)
 
-        solver = AstrometrySolver(solve_field=cmd_path, keep_files=False)
+        solver = AstrometryNetWrapper(solve_field=cmd_path, keep_files=False)
         out_dir = tmp_path / 'out'
         sol = solver.solve_field(str(img), output_dir=str(out_dir))
         assert_equal(sol.wcs.wcs.ctype[0], 'RA---TAN')
