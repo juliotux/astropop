@@ -1,39 +1,114 @@
 name: Build wheels and publish
 
 on:
-  push
+  push:
+    branches: [main]
+    tags: ['*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: wheels-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '1'
+
 jobs:
-  publish-pypi:
-    name: Build and publish to PyPi
+  sdist:
+    name: Source distribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      filename: ${{ steps.archive.outputs.filename }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install build frontend
+        run: python -m pip install build
+      - name: Build source distribution
+        run: python -m build --sdist --outdir dist
+      - name: Record archive filename
+        id: archive
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          archives = list(Path('dist').glob('*.tar.gz'))
+          assert len(archives) == 1, archives
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'filename={archives[0].name}\n')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: astropop-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  wheels:
+    name: Wheels / ${{ matrix.id }}
+    needs: sdist
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: linux-x86_64, os: ubuntu-24.04, arch: x86_64}
+          - {id: linux-aarch64, os: ubuntu-24.04-arm, arch: aarch64}
+          - {id: macos-x86_64, os: macos-15-intel, arch: x86_64}
+          - {id: macos-arm64, os: macos-15, arch: arm64}
+          - {id: windows-amd64, os: windows-latest, arch: AMD64}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: astropop-sdist
+          path: dist
+      - name: Build, repair and test installed wheels
+        uses: pypa/cibuildwheel@v4.3.5
+        with:
+          package-dir: dist/${{ needs.sdist.outputs.filename }}
+          output-dir: wheelhouse
+        env:
+          CIBW_ARCHS: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: astropop-wheels-${{ matrix.id }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+          retention-days: 30
+
+  distributions:
+    needs: [sdist, wheels]
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v6
-      with:
-        fetch-depth: 0
-    - name: Set up Python 3.13
-      uses: actions/setup-python@v6
-      with:
-        python-version: '3.13'
-    - name: Install pypa/build
-      run: >-
-        python -m
-        pip install
-        build
-        --user
-    - name: Build a binary wheel and a source tarball
-      run: >-
-        python -m
-        build
-        --sdist
-        --wheel
-        --outdir dist/
-    - name: Publish package to PyPi
-      if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags'))
-      uses: pypa/gh-action-pypi-publish@release/v1
-      with:
-        password: ${{ secrets.PYPI_API_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: astropop-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Validate distribution metadata
+        run: |
+          python -m pip install twine
+          python -m twine check --strict dist/*
+      - name: Publish release to PyPI
+        if: github.event_name == 'push' && github.repository == 'sparc4-dev/astropop'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
