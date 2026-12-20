@@ -11,7 +11,7 @@ from astropy.wcs import WCS
 
 from astropop.astrometry.core.geometry import gnomonic_deproject, propagate_proper_motion, radec_to_xyz, xyz_to_radec
 from astropop.astrometry.logpolar import LogPolarFrameInput, LogPolarSolver
-from astropop.astrometry.registration import find_transform
+from astropop.astrometry.matchers import find_transform
 
 
 @pytest.mark.parametrize('rot_deg,scale,reflect', [(137.5, 0.78, False), (264.0, 1.32, False), (48.0, 1.12, True)])

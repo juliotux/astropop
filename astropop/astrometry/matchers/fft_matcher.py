@@ -9,7 +9,7 @@ from ..core.fft import fft_translation, raster_geometry
 from ..core.geometry import validate_transform_type
 from ..core.kdtree import RadiusKDTree
 from ..core.matching import unique_nearest
-from ..core.types import BaseMatcher, RegistrationResult
+from ..core.types import BaseMatcher, PointMatchResult
 from ..core.validation import integer, points, positive_scalar
 
 __all__ = ['PairHistogramMatcher']
@@ -61,7 +61,7 @@ class PairHistogramMatcher(BaseMatcher):
         self.transform_type = validate_transform_type(transform_type)
         self.allow_reflection = bool(allow_reflection)
 
-    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike) -> RegistrationResult:
+    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike) -> PointMatchResult:
         """Estimate shift and refined transform aligning ``src_xy`` onto ``dst_xy``.
 
         Parameters
@@ -71,7 +71,7 @@ class PairHistogramMatcher(BaseMatcher):
 
         Returns
         -------
-        RegistrationResult
+        PointMatchResult
             Fitted 2D transform and mutually unique consensus pair indices.
 
         Raises

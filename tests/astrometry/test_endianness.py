@@ -5,8 +5,11 @@ from __future__ import annotations
 import numpy as np
 from astropy.wcs import WCS
 
-from astropop.astrometry import (BayesianVerifier, LogPolarFrameInput, LogPolarSolver, QuadHashMatcher, QuadHashSolver,
-                                 build_index, extract_quads, match_catalog_position_magnitude, register_image)
+from astropop.astrometry import LogPolarSolver, QuadHashSolver
+from astropop.astrometry.core import match_catalog_position_magnitude
+from astropop.astrometry.logpolar import LogPolarFrameInput
+from astropop.astrometry.matchers import QuadHashMatcher
+from astropop.astrometry.quadhash import BayesianVerifier, build_index, extract_quads
 from astropop.astrometry.core.geometry import gnomonic_deproject, radec_to_xyz, xyz_to_radec
 
 
@@ -48,13 +51,7 @@ def test_big_endian_and_strided_arrays_work_seamlessly():
     assert reg.n_matched == 30
     assert reg.rms_px < 1e-9
 
-    # 4. register_image on big-endian >f4 FITS-style image array
-    img_be = rng.normal(100.0, 5.0, size=(64, 64)).astype('>f4')
-    warped, fp = register_image(img_be, reg, return_footprint=True)
-    assert warped.shape == (64, 64)
-    assert np.any(fp)
-
-    # 5. build_index & QuadHashSolver & LogPolarSolver with big-endian coordinates/fluxes
+    # 4. build_index & QuadHashSolver & LogPolarSolver with big-endian coordinates/fluxes
     ra0, dec0 = 15.0, -40.0
     cat_xyz = gnomonic_deproject(np.radians(rng.uniform(-0.35, 0.35, size=(120, 2))), radec_to_xyz(ra0, dec0))
     ra_cat, dec_cat = xyz_to_radec(cat_xyz)
@@ -82,7 +79,7 @@ def test_big_endian_and_strided_arrays_work_seamlessly():
                         ])
     assert sc.frames[0].n_external >= 20
 
-    # 6. match_catalog_position_magnitude with big-endian arrays
+    # 5. match_catalog_position_magnitude with big-endian arrays
     cm = match_catalog_position_magnitude(ra_cat[:20].astype('>f8'), dec_cat[:20].astype('>f8'), ra_cat.astype('>f8'),
                                           dec_cat.astype('>f8'), obs_mag=mags_be[:20], ref_mag=mags_be)
     assert cm.n_matched == 20

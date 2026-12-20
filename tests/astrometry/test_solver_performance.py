@@ -8,7 +8,9 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter
 
-from astropop.astrometry import CatalogIndex, PerformanceProfile, QuadHashSolver
+from astropop.astrometry import QuadHashSolver
+from astropop.astrometry.core.profiling import PerformanceProfile
+from astropop.astrometry.quadhash import CatalogIndex
 from astropop.astrometry.core import backend
 from astropop.astrometry.core.geometry import radec_to_xyz
 from astropop.astrometry.logpolar.matcher import LogPolarMatcher

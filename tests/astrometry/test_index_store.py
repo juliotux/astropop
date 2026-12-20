@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from astropop.astrometry import CatalogIndex, IndexStore, QuadHashSolver
+from astropop.astrometry import QuadHashSolver
+from astropop.astrometry.quadhash import CatalogIndex, IndexStore
 from astropop.astrometry.core.kdtree import RadiusKDTree
 
 from .test_index_astrometrynet import _write_test_fits_index

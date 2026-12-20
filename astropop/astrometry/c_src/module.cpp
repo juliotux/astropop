@@ -17,7 +17,7 @@ namespace {
 
 PyDoc_STRVAR(
     kModuleDoc,
-    "C++17/OpenMP accelerated geometric hashing, verification, and registration kernels.\n"
+    "C++17/OpenMP accelerated geometric hashing, verification, and matching kernels.\n"
     "\n"
     "All array inputs are automatically normalized to native-endian C-contiguous\n"
     "buffers (`NPY_ARRAY_IN_ARRAY | NPY_ARRAY_NOTSWAPPED`), so big-endian or\n"
@@ -179,7 +179,7 @@ PyDoc_STRVAR(
     "score_quad_hypotheses_c(src, dst, sq, dq, pairs, scale_lo, scale_hi, "
     "pixel_tol, allow_reflection, min_matches)\n"
     "--\n\n"
-    "Batch score 2D quad registration hypotheses using greedy 1-to-1 consensus.\n"
+    "Batch score 2D quad matching hypotheses using greedy 1-to-1 consensus.\n"
     "\n"
     "Parameters\n"
     "----------\n"

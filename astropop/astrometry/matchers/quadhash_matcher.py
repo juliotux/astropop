@@ -1,4 +1,4 @@
-"""Geometric-quad point-source image registration matcher."""
+"""Geometric-quad point-source matcher."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from ..core.backend import score_quad_hypotheses_dispatch
 from ..core.geometry import Transform2D, fit_similarity, validate_transform_type
 from ..core.kdtree import RadiusKDTree
 from ..core.matching import unique_nearest
-from ..core.types import BaseMatcher, RegistrationResult
+from ..core.types import BaseMatcher, PointMatchResult
 from ..core.validation import integer, points, positive_scalar
 from ..core.validation import scale_bounds as validate_scale_bounds
 from ..quadhash.asterisms import extract_quads, flip_quads_with_indices
@@ -18,7 +18,7 @@ __all__ = ['QuadHashMatcher']
 
 
 class QuadHashMatcher(BaseMatcher):
-    """2D-to-2D point-source registration using geometric quad hashing.
+    """2D-to-2D point-source matching using geometric quad hashing.
 
     Parameters
     ----------
@@ -172,7 +172,7 @@ class QuadHashMatcher(BaseMatcher):
 
         return best_inliers, best_rms, best_tf, best_s_idx, best_d_idx
 
-    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike) -> RegistrationResult:
+    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike) -> PointMatchResult:
         """Estimate geometric transform aligning ``src_xy`` onto ``dst_xy``.
 
         Parameters
@@ -182,7 +182,7 @@ class QuadHashMatcher(BaseMatcher):
 
         Returns
         -------
-        RegistrationResult
+        PointMatchResult
             Refined 2D transform and mutually unique consensus pair indices.
 
         Raises

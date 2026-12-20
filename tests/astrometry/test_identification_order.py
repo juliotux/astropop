@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from astropop.astrometry import identify_catalog_sources
+from astropop.astrometry.identification import identify_catalog_sources
 
 
 def test_permuted_catalog_retains_original_row_indices():

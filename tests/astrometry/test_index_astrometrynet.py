@@ -242,7 +242,7 @@ def test_native_capped_outputs_independent_of_thread_count():
     import sys
 
     program = """import hashlib, json, numpy as np
-from astropop.astrometry import build_index, extract_quads
+from astropop.astrometry.quadhash import build_index, extract_quads
 rng = np.random.default_rng(11)
 xy = rng.uniform(0,1000,(40,2))
 idx, codes = extract_quads(xy, max_quads=300)

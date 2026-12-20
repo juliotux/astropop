@@ -46,7 +46,7 @@ def seed_overlaps(frames: Sequence[LogPolarFrameInput], anchor: int, pairs: dict
                                     allow_reflection=allow_reflection, scale_bounds=scale_bounds).match(xy, target)
             src, dst = match.matched_src_idx, match.matched_dst_idx
             if match.rms_px > 1.0:
-                raise ValueError('Unreliable overlap registration')
+                raise ValueError('Unreliable overlap match')
         if np.linalg.matrix_rank(xy[src] - xy[src].mean(axis=0)) < 2:
             raise ValueError('Collinear overlap positions')
         mapping = np.linalg.lstsq(xy[src] - xy[src].mean(axis=0), target[dst] - target[dst].mean(axis=0), rcond=None)[0]

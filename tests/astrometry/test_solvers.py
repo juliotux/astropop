@@ -14,12 +14,12 @@ from astropy.io import fits
 from astropy.time import Time
 from astropy.wcs import WCS
 
+from astropop.astrometry import TemplateWCSSolver
 from astropop.astrometry.core.catalogs import query_astropop_catalog
 from astropop.astrometry.core.geometry import gnomonic_deproject, radec_to_xyz, xyz_to_radec
 from astropop.astrometry.quadhash import (AstrometryNetIndex, CatalogIndex, IndexMetadata, QuadHashSolver,
                                           build_catalog_quads, build_index, build_index_from_sources,
                                           iter_catalog_quad_steps)
-from astropop.astrometry.registration import TemplateWCSSolver
 
 
 def _write_test_fits_index(index: CatalogIndex, path: Path) -> Path:

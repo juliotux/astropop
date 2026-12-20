@@ -1,12 +1,11 @@
-"""Unit tests for astropop.astrometry.registration and point-source matchers."""
+"""Match point sources using their detector coordinates."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from astropop.astrometry.registration import (PairHistogramMatcher, QuadHashMatcher, find_transform, register_image,
-                                              register_sources)
+from astropop.astrometry.matchers import PairHistogramMatcher, QuadHashMatcher, find_transform
 
 
 def _make_point_pair(*, n_true: int = 35, n_outliers: int = 8, rot_deg: float = 32.0, scale: float = 1.08,
@@ -49,7 +48,7 @@ def test_find_transform_sparse_dimquads3_and_numpy_fallback():
 
     # Pure-NumPy fallback for dimquads=4 and dimquads=3
     src, dst = _make_point_pair(rot_deg=24.0, scale=0.92, shift=(-35.0, 60.0))
-    res_q4 = register_sources(src, dst, method='quadhash', use_c=False)
+    res_q4 = find_transform(src, dst, method='quadhash', use_c=False)
     res_q3 = QuadHashMatcher(dimquads=3, use_c=False).match(src, dst)
     assert res_q4.n_matched >= 30
     assert res_q3.n_matched >= 30
@@ -63,15 +62,9 @@ def test_fft_pair_histogram_matcher_shift_and_small_rotation():
     assert res.rms_px < 1.0
 
 
-def test_register_image_subpixel_alignment():
-    ny, nx = 256, 256
+def test_subpixel_centroid_transform():
     stars = np.array([[70.3, 85.7], [165.4, 92.1], [110.8, 178.4], [190.2, 160.6], [82.5, 145.9], [145.1, 65.2],
                       [130.6, 125.3]])
-    fluxes = np.array([5000.0, 4200.0, 3800.0, 3500.0, 3100.0, 2900.0, 2500.0])
-
-    # Render Gaussian PSF stars onto dst and src images
-    yy, xx = np.mgrid[:ny, :nx]
-    sigma = 2.0
 
     theta = np.radians(17.5)
     scale = 1.06
@@ -81,31 +74,8 @@ def test_register_image_subpixel_alignment():
     shift = np.array([14.2, -9.6])
     stars_dst = scale * ((stars - center) @ rot.T) + center + shift
 
-    def _render(pts: np.ndarray) -> np.ndarray:
-        img = np.zeros((ny, nx), dtype=np.float64)
-        for (sx, sy), fl in zip(pts, fluxes, strict=True):
-            img += fl * np.exp(-0.5 * (((xx - sx)**2 + (yy - sy)**2) / sigma**2))
-        return img
-
-    img_src = _render(stars)
-    img_dst = _render(stars_dst)
-
     res = find_transform(stars, stars_dst, method='auto', pixel_tol=2.0)
-    warped, footprint = register_image(img_src, res, return_footprint=True)
-
-    assert footprint.shape == img_dst.shape
-    assert np.any(footprint) and not np.all(footprint)
-
-    # Check warped star centroids match img_dst inside 5x5 boxes to < 0.08 px
-    for tx, ty in stars_dst:
-        ix, iy = round(tx), round(ty)
-        sl_y = slice(iy - 4, iy + 5)
-        sl_x = slice(ix - 4, ix + 5)
-        patch = warped[sl_y, sl_x]
-        py_grid, px_grid = np.mgrid[iy - 4:iy + 5, ix - 4:ix + 5]
-        cx = float(np.sum(px_grid * patch) / np.sum(patch))
-        cy = float(np.sum(py_grid * patch) / np.sum(patch))
-        assert np.hypot(cx - tx, cy - ty) < 0.12
+    np.testing.assert_allclose(res.transform.apply(stars), stars_dst, rtol=0, atol=1e-10)
 
 
 @pytest.mark.parametrize('method', ['quadhash', 'logpolar', 'fft', 'auto'])
@@ -127,7 +97,7 @@ def test_invalid_transform_family_fails_early(method):
         find_transform(np.ones((8, 2)), np.ones((8, 2)), method=method, transform_type='similarty')
 
 
-def test_large_extent_fft_registration():
+def test_large_extent_fft_matching():
     """Review 8: capped grids must increase spacing instead of clipping points."""
     rng = np.random.default_rng(52)
     rng.uniform(50, 974, (60, 2))
@@ -144,8 +114,8 @@ def test_large_extent_fft_registration():
     np.testing.assert_allclose(shift, [80, -45], atol=6)
 
 
-def test_auto_registration_does_not_hide_programming_errors(monkeypatch):
-    from astropop.astrometry.registration.quadhash_matcher import QuadHashMatcher
+def test_auto_matching_does_not_hide_programming_errors(monkeypatch):
+    from astropop.astrometry.matchers.quadhash_matcher import QuadHashMatcher
 
     def broken(*args, **kwargs):
         raise AttributeError('programming error')

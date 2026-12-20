@@ -16,7 +16,7 @@ from ..core.geometry import Transform2D, fit_similarity, validate_transform_type
 from ..core.kdtree import RadiusKDTree
 from ..core.matching import unique_nearest
 from ..core.profiling import counter, measured
-from ..core.types import BaseMatcher, RegistrationResult
+from ..core.types import BaseMatcher, PointMatchResult
 from ..core.validation import integer, points, positive_scalar
 from ..core.validation import scale_bounds as validate_scale_bounds
 from .reference import PreparedCatalog
@@ -279,7 +279,7 @@ class LogPolarMatcher(BaseMatcher):
         return tf_sim, ms, md, rms
 
     @measured('logpolar.match')
-    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike) -> RegistrationResult:
+    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike) -> PointMatchResult:
         """Align ``src_xy`` onto ``dst_xy`` via 2-stage log-polar + shift FFT.
 
         Parameters
@@ -289,7 +289,7 @@ class LogPolarMatcher(BaseMatcher):
 
         Returns
         -------
-        RegistrationResult
+        PointMatchResult
             Refined 2D transform and mutually unique consensus pair indices.
 
         Raises

@@ -2,7 +2,7 @@
  * 2D affine/similarity quad consensus scoring kernel (`astropop.astrometry._core`).
  *
  * Implements OpenMP-parallel batch scoring of matched planar asterism pairs for
- * 2D point-set registration: fits an initial quad similarity transform, rejects
+ * 2D point-set matching: fits an initial quad similarity transform, rejects
  * high-residual quads, gathers greedy 1-to-1 nearest-neighbor inliers, and
  * selects the transform maximizing inlier count (tie-broken by lower RMS and
  * lower pair index).
@@ -17,7 +17,7 @@
 namespace astrometry_core {
 namespace {
 
-/// Immutable problem specification for batch 2D quad registration scoring.
+/// Immutable problem specification for batch 2D quad matching scoring.
 struct QuadScoreConfig {
     // Source/destination point clouds (SoA) and borrowed quad/pair tables.
     std::vector<double> sx, sy, dx, dy;          // Source `(sx, sy)` and destination `(dx, dy)` pixels.
@@ -45,7 +45,7 @@ struct BestReg {
 };
 
 struct MatchEdge {
-    double d2;       // Squared pixel residual between warped source and destination star.
+    double d2;       // Squared pixel residual between transformed source and destination star.
     int32_t si, di;  // Source (`si`) and destination (`di`) star indices.
 };
 
@@ -72,7 +72,7 @@ inline bool reg_better(
 /// greedy 1-to-1 consensus inliers within `pixel_tol`, and updates `local_best`.
 void evaluate_reg_pair(
     int64_t k,                    // Hypothesis index into `cfg.pairs`.
-    const QuadScoreConfig& cfg,   // Immutable registration problem config and coordinates.
+    const QuadScoreConfig& cfg,   // Immutable matching problem config and coordinates.
     RegScratch& scratch,          // Thread-local reusable buffers for edge matching.
     BestReg& local_best           // Thread-local accumulator updated on improvement.
 ) {
@@ -181,7 +181,7 @@ void evaluate_reg_pair(
 }
 
 /// Packs `(pair_idx, n_inliers, rms, matrix_3x3, src_idx, dst_idx)` for Python.
-PyObject* pack_registration_result(
+PyObject* pack_matching_result(
     const BestReg& best  // Winning hypothesis state to materialize as Python/NumPy objects.
 ) {
     const double hom[9] = {
@@ -311,7 +311,7 @@ PyObject* py_score_quad_hypotheses_c(
     if (global_best.pair_idx < 0 || global_best.n_inliers < cfg.min_matches) {
         Py_RETURN_NONE;
     }
-    return pack_registration_result(global_best);
+    return pack_matching_result(global_best);
 }
 
 }  // namespace astrometry_core

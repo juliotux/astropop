@@ -110,7 +110,7 @@ def _get_extensions() -> list[Extension]:
         link_args = ['-fopenmp', '-pthread']
 
     source_dir = 'astropop/astrometry/c_src'
-    modules = ('module', 'quads', 'verify', 'registration', 'packing')
+    modules = ('module', 'quads', 'verify', 'matching', 'packing')
     sources = [f'{source_dir}/{name}.cpp' for name in modules]
     return [Extension('astropop.astrometry._core', sources=sources, include_dirs=[source_dir],
                       depends=[f'{source_dir}/core_math.hpp'], extra_compile_args=compile_args,

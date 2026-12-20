@@ -4,8 +4,10 @@ import numpy as np
 import pytest
 from astropy.wcs import WCS, Sip
 
-from astropop.astrometry import (LogPolarFrameInput, LogPolarSolver, QuadHashSolver, TemplateWCSSolver, build_index,
-                                 radec_to_xyz)
+from astropop.astrometry import LogPolarSolver, QuadHashSolver, TemplateWCSSolver
+from astropop.astrometry.core import radec_to_xyz
+from astropop.astrometry.logpolar import LogPolarFrameInput
+from astropop.astrometry.quadhash import build_index
 from astropop.astrometry.core.wcs import compute_wcs_residuals
 from astropop.astrometry.core.wcs.verification import score_wcs
 from astropop.astrometry.logpolar.photometry import solve_relative_photometry

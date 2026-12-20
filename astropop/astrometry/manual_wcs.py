@@ -75,7 +75,7 @@ def wcs_from_coords(
 
     Examples
     --------
-    >>> from astropop.astrometry import wcs_from_coords
+    >>> from astropop.astrometry.manual_wcs import wcs_from_coords
     >>> wcs = wcs_from_coords(16, 16, 120., -30., 0.34, north='top')
 
     >>> # FITS reference pixel (16, 16) is (15, 15) in the high-level WCS API.

@@ -12,7 +12,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from .geometry import Transform2D, fit_transform
 
-__all__ = ['AstrometrySolution', 'BaseAstrometrySolver', 'BaseMatcher', 'RegistrationResult']
+__all__ = ['AstrometrySolution', 'BaseAstrometrySolver', 'BaseMatcher', 'PointMatchResult']
 
 
 @dataclass
@@ -74,8 +74,8 @@ class AstrometrySolution:
 
 
 @dataclass
-class RegistrationResult:
-    """Result container returned by a 2D point-source image registration matcher.
+class PointMatchResult:
+    """Result container returned by a 2D point-source matcher.
 
     Attributes
     ----------
@@ -92,7 +92,7 @@ class RegistrationResult:
     n_matched : int
         Number of accepted 1-to-1 matched pairs.
     method : str
-        Registration engine identifier (e.g., ``"quadhash"``, ``"logpolar"``, ``"fft"``).
+        Matching engine identifier (e.g., ``"quadhash"``, ``"logpolar"``, ``"fft"``).
     """
 
     transform: Transform2D
@@ -151,10 +151,10 @@ class BaseAstrometrySolver(ABC):
 
 
 class BaseMatcher(ABC):
-    """Abstract base interface for 2D-to-2D point-source image registration."""
+    """Abstract base interface for 2D-to-2D point-source matching."""
 
     @abstractmethod
-    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike, **kwargs: Any) -> RegistrationResult:
+    def match(self, src_xy: ArrayLike, dst_xy: ArrayLike, **kwargs: Any) -> PointMatchResult:
         """Estimate the 2D transformation aligning ``src_xy`` onto ``dst_xy``.
 
         Parameters
@@ -168,14 +168,14 @@ class BaseMatcher(ABC):
 
         Returns
         -------
-        RegistrationResult
+        PointMatchResult
             Fitted 2D transform and matched inlier statistics.
         """
 
     @staticmethod
     def _build_result(src: NDArray[np.float64], dst: NDArray[np.float64], src_idx: NDArray[np.int32],
                       dst_idx: NDArray[np.int32], *, transform_type: str, allow_reflection: bool,
-                      method: str) -> RegistrationResult:
+                      method: str) -> PointMatchResult:
         """Fit final transform on matched inliers and compute residual statistics.
 
         Parameters
@@ -193,11 +193,11 @@ class BaseMatcher(ABC):
 
         Returns
         -------
-        RegistrationResult
+        PointMatchResult
             Refined transform and Euclidean residual summary.
         """
         final_tf = fit_transform(src[src_idx], dst[dst_idx], transform_type, allow_reflection)
         res_vec = np.linalg.norm(final_tf.apply(src[src_idx]) - dst[dst_idx], axis=1)
-        return RegistrationResult(transform=final_tf, matched_src_idx=src_idx, matched_dst_idx=dst_idx,
+        return PointMatchResult(transform=final_tf, matched_src_idx=src_idx, matched_dst_idx=dst_idx,
                                   residuals_px=res_vec, rms_px=float(np.sqrt(np.mean(res_vec**2))),
                                   n_matched=len(src_idx), method=method)

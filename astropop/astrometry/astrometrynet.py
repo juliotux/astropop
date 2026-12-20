@@ -36,8 +36,8 @@ from ..logger import logger
 from ..py_utils import run_command, check_number
 
 
-__all__ = ['AstrometryNetWrapper', 'solve_astrometry_xy', 'solve_astrometry_image',
-           'solve_astrometry_framedata', 'create_xyls',
+__all__ = ['AstrometryNetWrapper', 'AstrometricSolution', 'solve_astrometry_xy', 'solve_astrometry_image',
+           'solve_astrometry_framedata', 'solve_astrometry_hdu', 'create_xyls',
            'AstrometryNetUnsolvedField', 'SolveFieldCommand']
 
 
@@ -432,7 +432,8 @@ class AstrometricSolution():
 
     Examples
     --------
-    >>> from astropop.astrometry import AstrometricSolution, wcs_from_coords
+    >>> from astropop.astrometry.astrometrynet import AstrometricSolution
+    >>> from astropop.astrometry.manual_wcs import wcs_from_coords
     >>> known = wcs_from_coords(16, 16, 120., -30., 0.34, north='top')
 
     >>> # Wrap a known WCS locally; this does not call Astrometry.net.
@@ -750,7 +751,7 @@ def create_xyls(
     >>> from pathlib import Path
     >>> from tempfile import TemporaryDirectory
     >>> from astropy.io import fits
-    >>> from astropop.astrometry import create_xyls
+    >>> from astropop.astrometry.astrometrynet import create_xyls
     >>> with TemporaryDirectory() as directory:
     ...     filename = Path(directory) / 'sources.xyls'
     ...     # Positions are already one-based FITS pixels; rows sort by flux.

@@ -47,7 +47,7 @@ def guess_coordinates(
 
     Examples
     --------
-    >>> from astropop.astrometry import guess_coordinates
+    >>> from astropop.astrometry.coords_utils import guess_coordinates
     >>> position = guess_coordinates('08:00:00', '-30:00:00')
     >>> print(f'{position.ra.deg:.1f} {position.dec.deg:.1f}')
     120.0 -30.0

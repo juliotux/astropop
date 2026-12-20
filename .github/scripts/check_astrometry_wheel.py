@@ -2,7 +2,9 @@
 
 import numpy as np
 
-from astropop.astrometry import HAS_C_EXT, QuadHashMatcher, _core
+from astropop.astrometry import _core
+from astropop.astrometry.matchers import QuadHashMatcher
+from astropop.astrometry.quadhash import HAS_C_EXT
 
 if not HAS_C_EXT:
     raise RuntimeError('Native astrometry backend unavailable')

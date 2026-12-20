@@ -1,7 +1,7 @@
 """Centralized C++17/OpenMP vs. pure-Python backend routing and normalization.
 
 All ``use_c`` checks and native-endian array conversions live here so domain
-modules remain focused on astrometric and registration logic while supporting
+modules remain focused on astrometric and matching logic while supporting
 the optional ``astropop.astrometry._core`` extension. ``use_c=False`` selects Python
 numerical kernels while spatial indexes always use tuned SciPy.
 """
@@ -328,7 +328,7 @@ def score_quad_hypotheses_dispatch(*, src: NDArray[np.float64], dst: NDArray[np.
                                    hits: Sequence[Sequence[int]] | None = None, scale_bounds: tuple[float, float],
                                    pixel_tol: float, allow_reflection: bool, min_matches: int, use_c: bool,
                                    py_fallback: Callable[[], Any]) -> tuple[bool, Any]:
-    """Run batch 2D quad registration scoring in C++ or Python fallback.
+    """Run batch 2D quad matching scoring in C++ or Python fallback.
 
     Parameters
     ----------

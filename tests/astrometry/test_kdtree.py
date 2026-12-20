@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from astropop.astrometry import CatalogIndex, QuadHashSolver
+from astropop.astrometry import QuadHashSolver
+from astropop.astrometry.quadhash import CatalogIndex
 from astropop.astrometry.core import backend
 from astropop.astrometry.core.kdtree import RadiusKDTree, load_radius_tree
 

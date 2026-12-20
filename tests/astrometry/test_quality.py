@@ -3,8 +3,10 @@
 import numpy as np
 import pytest
 
-from astropop.astrometry import (LogPolarFrameInput, LogPolarMatcher, LogPolarSolver, MatchCalibration, PreparedCatalog,
-                                 TemplateWCSSolver, identify_catalog_sources, local_magnitude_pdf, validate_wcs)
+from astropop.astrometry import LogPolarSolver, TemplateWCSSolver
+from astropop.astrometry.association import MatchCalibration, local_magnitude_pdf
+from astropop.astrometry.identification import identify_catalog_sources
+from astropop.astrometry.logpolar import LogPolarFrameInput, LogPolarMatcher, PreparedCatalog, validate_wcs
 
 SHAPE = (1024, 1024)
 

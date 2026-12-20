@@ -2,7 +2,7 @@
 
 import pytest
 
-from astropop.astrometry import PerformanceProfile
+from astropop.astrometry.core.profiling import PerformanceProfile
 from astropop.astrometry.core.profiling import counter, measured, profiling_enabled
 
 

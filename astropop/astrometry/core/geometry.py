@@ -547,7 +547,7 @@ def fit_affine(src_xy: ArrayLike, dst_xy: ArrayLike) -> Transform2D:
 
 
 def validate_transform_type(kind: str) -> str:
-    """Validate a transform family name shared by registration matchers.
+    """Validate a transform family name shared by centroid matchers.
 
     Parameters
     ----------

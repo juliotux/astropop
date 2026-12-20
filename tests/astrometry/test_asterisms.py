@@ -131,7 +131,7 @@ def test_native_cap_bounds_peak_rss():
     # belongs to the new Linux address space and measures this worker alone.
     program = """import json,numpy as np
 from pathlib import Path
-from astropop.astrometry import extract_quads
+from astropop.astrometry.quadhash import extract_quads
 points=np.random.default_rng(71).uniform(0,1000,(70,2))
 idx,codes=extract_quads(points,max_quads={cap})
 peak_kib=int(next(line for line in Path('/proc/self/status').read_text().splitlines() if line.startswith('VmHWM:')).split()[1])

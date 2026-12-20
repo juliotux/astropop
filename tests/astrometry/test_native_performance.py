@@ -3,7 +3,9 @@
 import numpy as np
 import pytest
 
-from astropop.astrometry import PerformanceProfile, QuadHashSolver, build_index
+from astropop.astrometry import QuadHashSolver
+from astropop.astrometry.core.profiling import PerformanceProfile
+from astropop.astrometry.quadhash import build_index
 from astropop.astrometry.core import backend
 from astropop.astrometry.core.geometry import gnomonic_deproject, radec_to_xyz, xyz_to_radec
 

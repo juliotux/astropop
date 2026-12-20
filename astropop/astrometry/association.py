@@ -10,6 +10,8 @@ from .core.geometry import arcsec_to_chord, radec_to_xyz
 from .core.kdtree import RadiusKDTree
 from .core.validation import float_array, integer, positive_scalar
 
+__all__ = ['MatchCalibration', 'local_magnitude_pdf']
+
 
 def local_magnitude_pdf(ra: ArrayLike, dec: ArrayLike, mag: ArrayLike, *, control_ra: ArrayLike, control_dec: ArrayLike,
                         control_mag: ArrayLike, edges: ArrayLike, radius_arcsec: float = 120.0, smoothing: float = 0.5) -> np.ndarray:

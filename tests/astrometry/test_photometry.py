@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astropop.astrometry import fit_photometry, fit_zero_point, instrumental_magnitude
+from astropop.astrometry.photometry import fit_photometry, fit_zero_point, instrumental_magnitude
 
 
 def field(seed=31, n=100, scatter=0.02):

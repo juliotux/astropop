@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astropop.astrometry import calibrate_catalog_field, identify_catalog_sources, identify_sources_catalog
+from astropop.astrometry.identification import (calibrate_catalog_field, identify_catalog_sources,
+                                                identify_sources_catalog)
 
 
 def field(n=25):

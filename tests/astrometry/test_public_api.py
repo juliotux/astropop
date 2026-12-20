@@ -1,31 +1,25 @@
 """Public imports and metadata for the method-oriented solver names."""
 
-import importlib
 import pickle
+from types import ModuleType
 
 import numpy as np
 import pytest
 
-import astropop.astrometry
-from astropop.astrometry import (LogPolarFrameInput, LogPolarFrameSolution, LogPolarMatcher, LogPolarSolution,
-                                 LogPolarSolver, QuadHashMatcher, QuadHashSolver)
+from astropop import astrometry
+from astropop.astrometry import QuadHashSolver
+from astropop.astrometry.logpolar import LogPolarFrameInput
 
 
-@pytest.mark.parametrize('public_type,package', [(QuadHashSolver, 'astropop.astrometry.quadhash'),
-                                                 (QuadHashMatcher, 'astropop.astrometry.registration'),
-                                                 (LogPolarSolver, 'astropop.astrometry.logpolar'),
-                                                 (LogPolarMatcher, 'astropop.astrometry.logpolar'),
-                                                 (LogPolarFrameInput, 'astropop.astrometry.logpolar'),
-                                                 (LogPolarFrameSolution, 'astropop.astrometry.logpolar'),
-                                                 (LogPolarSolution, 'astropop.astrometry.logpolar')])
-def test_method_named_api_exports(public_type, package):
-    """Top-level and subpackage imports expose the same canonical class."""
-    module = importlib.import_module(package)
-    name = public_type.__name__
-    assert name in astropop.astrometry.__all__
-    assert name in module.__all__
-    assert getattr(astropop.astrometry, name) is getattr(module, name) is public_type
-    assert public_type.__module__.startswith(package + '.')
+def test_solver_exports():
+    """Only solver classes are available directly alongside the submodules."""
+    solvers = {'AstrometryNetWrapper': astrometry.astrometrynet.AstrometryNetWrapper,
+               'LogPolarSolver': astrometry.logpolar.LogPolarSolver,
+               'QuadHashSolver': astrometry.quadhash.QuadHashSolver,
+               'TemplateWCSSolver': astrometry.matchers.TemplateWCSSolver}
+    assert set(astrometry.__all__) == set(solvers)
+    assert {name: obj for name, obj in vars(astrometry).items()
+            if not name.startswith('_') and not isinstance(obj, ModuleType)} == solvers
 
 
 def test_logpolar_frame_pickle_uses_new_package():
@@ -40,7 +34,8 @@ def test_logpolar_frame_pickle_uses_new_package():
 
 def test_quad_solver_reports_method_name():
     """Both solve and WCS-check results use the canonical solver identifier."""
-    from astropop.astrometry import TemplateWCSSolver, build_index
+    from astropop.astrometry import TemplateWCSSolver
+    from astropop.astrometry.quadhash import build_index
 
     xy = np.random.default_rng(52).uniform(50, 974, (35, 2))
     wcs = TemplateWCSSolver.wcs_from_hint((120.0, -30.0), (1024, 1024), 1.0)
