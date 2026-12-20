@@ -11,3 +11,6 @@ prune docs/_build
 prune docs/api
 
 global-exclude *.pyc *.o
+
+recursive-include astropop/astrometry/c_src *.cpp *.hpp
+include .github/scripts/check_astrometry_wheel.py

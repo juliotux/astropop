@@ -13,7 +13,7 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: C",
-    "Programming Language :: Cython",
+    "Programming Language :: C++",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Scientific/Engineering :: Astronomy",
@@ -78,7 +78,8 @@ documentation = "https://astropop.readthedocs.io/en/latest/"
 repository = "https://github.com/sparc4-dev/astropop"
 
 [tool.setuptools]
-include-package-data = true
+# Keep build inputs from MANIFEST.in in the sdist. The wheel data is listed below.
+include-package-data = false
 
 [tool.setuptools.packages.find]
 include = ["astropop*"]
@@ -89,7 +90,7 @@ namespaces = false
 "astropop" = ["py.typed", "data/*", "data/*/*", "data/*/*/*", "data/*/*/*/*"]
 
 [build-system]
-requires = ["setuptools",
+requires = ["setuptools>=77.0.3", "numpy>=2.0",
             "setuptools_scm",
             "wheel"]
 build-backend = 'setuptools.build_meta'
@@ -182,3 +183,13 @@ ignore_patterns = [
     "build/**",
     "dist/**",
 ]
+
+[tool.cibuildwheel]
+build = "cp3{11,12,13,14,15}-*"
+skip = "*-musllinux*"
+test-command = "python -I {project}/.github/scripts/check_astrometry_wheel.py"
+test-environment = { OMP_NUM_THREADS = "2", OPENBLAS_NUM_THREADS = "1" }
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
