@@ -13,6 +13,7 @@ steps after the local fit. See :doc:`../../getting_started/examples` for data se
 
     local_catalog_matching
     astrometric_calibration
+    solve_and_identify
     astrometry_net
     online_catalogs
     catalog_playground
