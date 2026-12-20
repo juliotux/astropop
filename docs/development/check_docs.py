@@ -74,7 +74,7 @@ def check_parameter_types(html: Path) -> None:
         'astropop.framedata.FrameData': {'data', 'dtype', 'uncertainty'},
         'astropop.image.imcombine.imcombine': {'frames', 'method', 'dtype'},
         'astropop.image.imarith.imarith': {'operand1', 'operand2', 'merge_flags'},
-        'astropop.astrometry.guess_coordinates': {'ra', 'dec', 'skycoord'},
+        'astropop.astrometry.coords_utils.guess_coordinates': {'ra', 'dec', 'skycoord'},
         'astropop.catalogs.SourcesCatalog': {'ids', 'mag'},
     }
     failures = []

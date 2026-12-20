@@ -1,5 +1,5 @@
 .. |astropop| replace:: :mod:`astropop`
-.. |AstrometricSolution| replace:: `~astropop.astrometry.AstrometricSolution`
+.. |AstrometricSolution| replace:: `~astropop.astrometry.astrometrynet.AstrometricSolution`
 .. |AstrometryNetWrapper| replace:: `~astropop.astrometry.AstrometryNetWrapper`
 .. |FrameData| replace:: `~astropop.framedata.FrameData`
 .. |FitsFileGroup| replace:: `~astropop.file_collection.FitsFileGroup`

@@ -89,14 +89,14 @@ def _project_fast_tan(sky_xyz: NDArray[np.float64], crval_xyz: NDArray[np.float6
 class QuadHashSolver(BaseAstrometrySolver):
     """Plate solver using geometric hashes of three- or four-star patterns.
 
-    Consumes :class:`CatalogIndex` instances built from ``index-*.fits`` files,
-    directories, or local star catalogs without reading all-sky tiling headers
-    during calibration.
+    Uses :class:`~astropop.astrometry.quadhash.CatalogIndex` tables built
+    from FITS files, directories or local star catalogs without reading
+    all-sky tiling headers during calibration.
 
     Parameters
     ----------
     indexes
-        Pre-built :class:`CatalogIndex` tables, FITS index file path(s), or an
+        Pre-built ``CatalogIndex`` tables, FITS index file paths or an
         index directory. Path inputs can share a caller-owned ``index_store``.
     catalog
         Catalog provider name, pre-fetched ``SourcesCatalog``, or query callable
@@ -124,7 +124,7 @@ class QuadHashSolver(BaseAstrometrySolver):
         Euclidean search radius in normalized 2D/4D geometric hash code space.
     pixel_error
         Expected 1-sigma astrometric uncertainty in pixels passed to
-        :class:`BayesianVerifier`.
+        :class:`~astropop.astrometry.quadhash.BayesianVerifier`.
     distractor_frac
         Prior probability that a detected field source is uncatalogued.
     log_odds_threshold
@@ -150,7 +150,7 @@ class QuadHashSolver(BaseAstrometrySolver):
     Attributes
     ----------
     indexes : list of CatalogIndex
-        Loaded FITS or in-memory :class:`CatalogIndex` tables searched by
+        Loaded FITS or in-memory ``CatalogIndex`` tables searched by
         :meth:`solve_field`.
     catalog : str, SourcesCatalog, callable, or None
         Configured catalog source for on-the-fly regional solving and
@@ -243,7 +243,7 @@ class QuadHashSolver(BaseAstrometrySolver):
                                          log_odds_threshold=self.log_odds_threshold, use_c=self.use_c)
 
     def add_index(self, ref: CatalogIndex | str | Path) -> None:
-        """Append a :class:`CatalogIndex` instance or load one from a FITS path.
+        """Append a ``CatalogIndex`` instance or load one from a FITS path.
 
         Parameters
         ----------
@@ -289,16 +289,18 @@ class QuadHashSolver(BaseAstrometrySolver):
         Parameters
         ----------
         paths
-            FITS index file paths loaded via :meth:`CatalogIndex.from_fits`.
+            FITS index file paths loaded with
+            :meth:`~astropop.astrometry.quadhash.CatalogIndex.from_fits`.
         cache
-            Persist code/star trees as in :meth:`CatalogIndex.from_fits`.
+            Persist the code and star trees as described in
+            :meth:`~astropop.astrometry.quadhash.CatalogIndex.from_fits`.
         **solver_kwargs
             Keyword arguments forwarded to :class:`QuadHashSolver`.
 
         Returns
         -------
         QuadHashSolver
-            Solver populated with loaded :class:`CatalogIndex` tables.
+            Solver populated with loaded ``CatalogIndex`` tables.
         """
         return cls(indexes=paths, cache=cache, **solver_kwargs)
 
@@ -322,14 +324,15 @@ class QuadHashSolver(BaseAstrometrySolver):
         radius_deg
             Search radius around ``center_hint_deg`` (defaults to ``15.0`` deg).
         cache
-            Persist code/star trees as in :meth:`CatalogIndex.from_fits`.
+            Persist the code and star trees as described in
+            :meth:`~astropop.astrometry.quadhash.CatalogIndex.from_fits`.
         **solver_kwargs
             Additional options forwarded to :class:`QuadHashSolver`.
 
         Returns
         -------
         QuadHashSolver
-            Solver populated with compatible :class:`CatalogIndex` tables.
+            Solver populated with compatible ``CatalogIndex`` tables.
         """
         paths = sorted(Path(directory).glob(pattern))
         if not paths:
@@ -413,7 +416,7 @@ class QuadHashSolver(BaseAstrometrySolver):
         Returns
         -------
         QuadHashSolver
-            Solver loaded with a local catalog-backed :class:`CatalogIndex`.
+            Solver loaded with a local catalog-backed ``CatalogIndex``.
         """
         idx = CatalogIndex.from_catalog(center=center, radius_deg=radius_deg, catalog=catalog, band=band,
                                         max_mag=max_mag, max_stars=max_stars, brightness_steps=brightness_steps,

@@ -110,8 +110,9 @@ def identify_catalog_sources(
     one-sigma errors *per coordinate* in arcseconds. Magnitude errors are required
     one-sigma values. Missing measurements are left unmatched. Automatic zero-point
     fitting requires ``min_standards`` mutually isolated spatial pairs, robustly
-    retained by :func:`fit_zero_point`; otherwise supply a measured ``zero_point``
-    and its ``zero_point_error`` explicitly. Isolated inlier seeds are scored using
+    retained by :func:`~astropop.astrometry.photometry.fit_zero_point`.
+    Otherwise supply a measured ``zero_point`` and its ``zero_point_error``
+    explicitly. Isolated inlier seeds are scored using
     leave-one-out mean offsets to avoid fitting their own magnitude residual away.
 
     ``counterpart_prior`` is the probability of a usable counterpart within the
@@ -359,8 +360,9 @@ def calibrate_catalog_field(obs_ra_deg: ArrayLike, obs_dec_deg: ArrayLike, ref_r
                             calibration_options: dict[str, Any] | None = None) -> FieldCalibration:
     """Identify standards, then fit their photometric calibration.
 
-    ``calibration_options`` accepts :func:`fit_photometry` arguments, with predictors
-    and quality masks in *observed-row order*. Unmatched rows are always excluded.
+    ``calibration_options`` accepts arguments for
+    :func:`~astropop.astrometry.photometry.fit_photometry`. Supply predictors
+    and quality masks in *observed-row order*. Unmatched rows are excluded.
     Returned residuals/masks also have observed-row order. Use held-out targets to
     validate errors: catalog identification itself selects on magnitude agreement.
     """

@@ -20,7 +20,7 @@ the detector has no optical distortion and the count exposure is one second.
 
     >>> import numpy as np
     >>> from astropy.table import Table
-    >>> from astropop import astrometry as ast
+    >>> from astropop.astrometry import QuadHashSolver, TemplateWCSSolver
     >>> from astropop.catalogs import SourcesCatalog
     >>> from astropop.math import QFloat
 
@@ -29,7 +29,7 @@ the detector has no optical distortion and the count exposure is one second.
     >>> xy = rng.uniform(50, 974, (45, 2))
 
     >>> # This plate is used only to generate the local sky catalog.
-    >>> truth = ast.TemplateWCSSolver.wcs_from_hint((120., -30.), shape, 1.)
+    >>> truth = TemplateWCSSolver.wcs_from_hint((120., -30.), shape, 1.)
     >>> ra, dec = truth.all_pix2world(xy, 0).T
     >>> mag = np.linspace(11, 16, len(xy))
     >>> catalog = SourcesCatalog(
@@ -50,10 +50,12 @@ stars and keep their detections out of all fitting and tuning.
 
 .. code-block:: pycon
 
+    >>> from astropop.astrometry.quadhash import build_index
+
     >>> train, check = slice(None, 35), slice(35, None)
     >>> # Index limits are angular separations in arcminutes.
-    >>> index = ast.build_index(ra[train], dec[train], 1., 15.)
-    >>> solver = ast.QuadHashSolver([index])
+    >>> index = build_index(ra[train], dec[train], 1., 15.)
+    >>> solver = QuadHashSolver([index])
     >>> fit = solver.solve_field(measured[train], shape, sip_order=None)
     >>> print(f'{fit.n_matched} ties, {fit.rms_px:.3f} px RMS')
     35 ties, 0.108 px RMS
@@ -64,15 +66,17 @@ ten sky positions before using it for identification.
 
 .. code-block:: pycon
 
-    >>> reference = ast.PreparedCatalog(ra[check], dec[check])
-    >>> quality = ast.validate_wcs(fit.wcs, measured[check], shape, reference)
+    >>> from astropop.astrometry.logpolar import PreparedCatalog, validate_wcs
+
+    >>> reference = PreparedCatalog(ra[check], dec[check])
+    >>> quality = validate_wcs(fit.wcs, measured[check], shape, reference)
     >>> print(quality.passed, quality.n_matches, f'{quality.rms_arcsec:.3f} arcsec')
     True 10 0.096 arcsec
 
 If this check fails on your data, inspect ``quality.reason``. Look for a
 wrong plate scale, reversed axes or poor coverage before increasing the
 polynomial order. A coherent pattern near the corners can motivate a
-:doc:`distortion fit <../../modules/astrometry/sip>`.
+:ref:`distortion fit <astrometry-sip>`.
 
 .. plot::
     :include-source: false
@@ -81,16 +85,17 @@ polynomial order. A coherent pattern near the corners can motivate a
 
     import numpy as np
     import matplotlib.pyplot as plt
-    from astropop import astrometry as ast
+    from astropop.astrometry import QuadHashSolver, TemplateWCSSolver
+    from astropop.astrometry.quadhash import build_index
 
     rng = np.random.default_rng(52)
     xy = rng.uniform(50, 974, (45, 2))
     shape = (1024, 1024)
-    truth = ast.TemplateWCSSolver.wcs_from_hint((120., -30.), shape, 1.)
+    truth = TemplateWCSSolver.wcs_from_hint((120., -30.), shape, 1.)
     ra, dec = truth.all_pix2world(xy, 0).T
     measured = xy + rng.normal(0, .08, xy.shape)
-    index = ast.build_index(ra[:35], dec[:35], 1., 15.)
-    fit = ast.QuadHashSolver([index]).solve_field(measured[:35], shape, sip_order=None)
+    index = build_index(ra[:35], dec[:35], 1., 15.)
+    fit = QuadHashSolver([index]).solve_field(measured[:35], shape, sip_order=None)
     residual = fit.wcs.pixel_to_world(*measured.T).separation(truth.pixel_to_world(*xy.T))
     radius = np.linalg.norm(measured - 511.5, axis=1)
     fig, (a, b) = plt.subplots(1, 2, figsize=(8, 3.7), layout='constrained')
@@ -111,9 +116,12 @@ and compares candidates within one arcsecond.
 
 .. code-block:: pycon
 
+    >>> from astropop.astrometry.core import match_sources_catalog
+    >>> from astropop.astrometry.photometry import fit_zero_point, instrumental_magnitude
+
     >>> lon, lat = fit.wcs.all_pix2world(measured, 0).T
-    >>> inst, err, usable = ast.instrumental_magnitude(flux, np.sqrt(flux))
-    >>> matched, details = ast.match_sources_catalog(
+    >>> inst, err, usable = instrumental_magnitude(flux, np.sqrt(flux))
+    >>> matched, details = match_sources_catalog(
     ...     catalog, lon, lat, '1 arcsec', mag=inst, mag_err=err,
     ...     band='G', return_details=True)
     >>> print(details.n_matched, round(float(details.zp_offset), 2))
@@ -129,8 +137,8 @@ would also need independently identified standards.
     >>> standards = usable & details.matched_mask
     >>> standards[check] = False
     >>> g = matched.magnitude('G')
-    >>> zp = ast.fit_zero_point(inst[standards], g.nominal[standards],
-    ...                         err[standards], g.std_dev[standards])
+    >>> zp = fit_zero_point(inst[standards], g.nominal[standards],
+    ...                     err[standards], g.std_dev[standards])
     >>> calibrated = zp.apply(inst[check], err[check])
 
     >>> # Keep sky coordinates, identifiers and errors together in one table.

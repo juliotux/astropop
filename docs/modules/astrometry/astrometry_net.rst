@@ -88,8 +88,8 @@ A scale hint restricts the candidate patterns. For example, a pair 500
 pixels apart at 0.4 arcsec per pixel spans about 200 arcsec. An index
 whose minimum separation is five arcminutes cannot supply that pair.
 The wrapper delegates the search and acceptance decision to ``solve-field``.
-For control over the individual steps in Python, see :doc:`quadhash_solver`
-and :doc:`verification`.
+For control over the individual steps in Python, see :ref:`astrometry-quadhash-solver`
+and :ref:`astrometry-verification`.
 
 Installing astrometry.net
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -143,7 +143,7 @@ A solution can also hold an already known WCS. This example constructs a TAN
 mapping, without invoking a solver or claiming to fit observations::
 
     >>> from astropy.wcs import WCS
-    >>> from astropop.astrometry import AstrometricSolution
+    >>> from astropop.astrometry.astrometrynet import AstrometricSolution
 
     >>> known = WCS(naxis=2)
     >>> known.wcs.crpix = [32.5, 24.5]
@@ -250,10 +250,10 @@ Type-specific helper functions
 
 The convenience functions prepare temporary input files and run the same solver:
 
-* `~astropop.astrometry.solve_astrometry_image`: an image filename.
-* `~astropop.astrometry.solve_astrometry_framedata`: a |FrameData| object.
-* `~astropop.astrometry.solve_astrometry_hdu`: a FITS image HDU.
-* `~astropop.astrometry.solve_astrometry_xy`: source ``x``, ``y`` and ``flux``
+* `~astropop.astrometry.astrometrynet.solve_astrometry_image`: an image filename.
+* `~astropop.astrometry.astrometrynet.solve_astrometry_framedata`: a |FrameData| object.
+* `~astropop.astrometry.astrometrynet.solve_astrometry_hdu`: a FITS image HDU.
+* `~astropop.astrometry.astrometrynet.solve_astrometry_xy`: source ``x``, ``y`` and ``flux``
   arrays plus image ``width`` and ``height``.
 
 Each accepts ``options``, an optional executable ``command``, and keyword
@@ -270,9 +270,9 @@ so changing the input container does not change the intended sky search:
 
 .. code-block:: pycon
 
-    >>> from astropop.astrometry import (solve_astrometry_image,
-    ...                                 solve_astrometry_framedata,
-    ...                                 solve_astrometry_hdu, solve_astrometry_xy)  # doctest: +SKIP
+    >>> from astropop.astrometry.astrometrynet import (
+    ...     solve_astrometry_framedata, solve_astrometry_hdu,
+    ...     solve_astrometry_image, solve_astrometry_xy)
     >>> from astropop.framedata import read_framedata  # doctest: +SKIP
     >>> from astropy.io import fits  # doctest: +SKIP
     >>> from astropy.table import Table  # doctest: +SKIP
@@ -327,7 +327,7 @@ external solver workflow::
     >>> from tempfile import TemporaryDirectory
     >>> from pathlib import Path
     >>> from astropy.io import fits
-    >>> from astropop.astrometry import create_xyls
+    >>> from astropop.astrometry.astrometrynet import create_xyls
 
     >>> with TemporaryDirectory() as directory:
     ...     path = Path(directory) / 'sources.xyls'
@@ -357,7 +357,8 @@ conversion fails, the helper tries RA as hour angle and Dec as degrees.
 RA/Dec in degrees. Keep input formats consistent and prefer an explicitly
 unit-bearing SkyCoord when the format is already known::
 
-    >>> from astropop.astrometry import guess_coordinates, wcs_from_coords
+    >>> from astropop.astrometry.coords_utils import guess_coordinates
+    >>> from astropop.astrometry.manual_wcs import wcs_from_coords
 
     >>> decimal = guess_coordinates('132.5', '11.83')
     >>> sexagesimal = guess_coordinates('08:50:00', '+11:49:48')
@@ -398,7 +399,6 @@ Supported ``solve-field`` options
 Only supported wrapper keys are accepted. Inspect their descriptions locally
 without invoking a solver:
 
-.. currentmodule:: None
 
 .. py:function:: astropop.astrometry.astrometrynet.get_options_help()
 
@@ -442,5 +442,21 @@ References
    Headers", Astronomical Data Analysis Software and Systems XIV, ASP
    Conference Series, 347, 491, :bibcode:`2005ASPC..347..491S`.
 
+Reference/API
+-------------
+
+.. automodapi:: astropop.astrometry.astrometrynet
+    :no-inheritance-diagram:
+    :headings: ^~
+    :skip: AstrometryNetWrapper
+    :skip: SolveFieldCommand
+
+.. automodapi:: astropop.astrometry.coords_utils
+    :no-inheritance-diagram:
+    :headings: ^~
+
+.. automodapi:: astropop.astrometry.manual_wcs
+    :no-inheritance-diagram:
+    :headings: ^~
 
 .. currentmodule:: None

@@ -641,14 +641,15 @@ class LogPolarSolver:
                     validation_xy: ArrayLike | None = None) -> LogPolarSolution:
         """Jointly calibrate one or more frames against constructor reference data.
 
-        Accepts either a sequence of :class:`LogPolarFrameInput` exposures (for
-        multi-frame mosaic/overlap solving) or single-frame ``(image_xy,
-        image_shape)`` inputs matching :meth:`QuadHashSolver.solve_field`.
+        For a mosaic, pass a sequence of
+        :class:`~astropop.astrometry.logpolar.LogPolarFrameInput` records.
+        A single frame accepts the same ``(image_xy, image_shape)`` inputs as
+        :meth:`QuadHashSolver.solve_field`.
 
         Parameters
         ----------
         frames_or_xy
-            Multi-frame exposure sequence, single :class:`LogPolarFrameInput`, or
+            Multi-frame exposure sequence, single ``LogPolarFrameInput``, or
             ``(N, 2)`` 0-based detected star coordinates.
         image_shape
             Detector shape ``(ny, nx)`` when passing raw ``image_xy``.

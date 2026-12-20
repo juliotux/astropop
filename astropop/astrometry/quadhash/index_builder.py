@@ -437,7 +437,8 @@ def iter_catalog_quad_steps(center: (SkyCoord | str | bytes | tuple[float | str,
     Parameters
     ----------
     center
-        Cone search pointing center accepted by :func:`query_astropop_catalog`.
+        Cone center accepted by
+        :func:`~astropop.astrometry.core.query_astropop_catalog`.
     radius_deg
         Local catalog search radius in degrees.
     catalog
@@ -542,7 +543,8 @@ def build_catalog_quads(center: (SkyCoord | str | bytes | tuple[float | str, flo
     Parameters
     ----------
     center
-        Cone search pointing center accepted by :func:`query_astropop_catalog`.
+        Cone center accepted by
+        :func:`~astropop.astrometry.core.query_astropop_catalog`.
     radius_deg
         Local catalog search radius in degrees.
     catalog
@@ -576,7 +578,7 @@ def build_catalog_quads(center: (SkyCoord | str | bytes | tuple[float | str, flo
     Returns
     -------
     CatalogIndex
-        Lightweight catalog-quad container ready for :class:`QuadHashSolver`.
+        Index ready for :class:`~astropop.astrometry.QuadHashSolver`.
     """
     steps = list(
         iter_catalog_quad_steps(center=center, radius_deg=radius_deg, catalog=catalog, band=band, max_mag=max_mag,

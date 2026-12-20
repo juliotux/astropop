@@ -7,6 +7,15 @@ scale, orientation and optical distortion of the exposure. A solver estimates
 that mapping. A matcher finds the corresponding stars, either in two lists of
 pixels or in two catalogs with celestial coordinates.
 
+Import solver classes from ``astropop.astrometry`` and the tools they use
+from the corresponding submodule. For example, to solve a field with
+an index you build yourself, import both pieces as follows.
+
+.. code-block:: pycon
+
+    >>> from astropop.astrometry import QuadHashSolver
+    >>> from astropop.astrometry.quadhash import build_index
+
 Choose a starting point
 -----------------------
 
@@ -21,19 +30,19 @@ Choose a starting point
       - :doc:`astrometry_net`
       - The installed indexes cover the angular size of the field.
     * - Centroids and a sky index, possibly without pointing information
-      - :doc:`quadhash_solver`
+      - :ref:`astrometry-quadhash-solver`
       - Several independent stars support the same plate.
     * - A nearby exposure with a reliable WCS
-      - :doc:`template`
+      - :ref:`astrometry-template`
       - The two fields still overlap at approximately the same orientation.
     * - A pointing estimate and a set of overlapping exposures
-      - :doc:`logpolar_solver`
+      - :ref:`astrometry-logpolar-solver`
       - The overlap graph connects the exposures to sky references.
     * - Two lists of centroids and no sky coordinates
-      - :doc:`transforms`
-      - Check residuals in pixels before resampling.
+      - :ref:`astrometry-transforms`
+      - Inspect residuals across the detector in pixels.
     * - Sky positions and instrumental magnitudes
-      - :doc:`catalog_matching` or :doc:`identification`
+      - :ref:`astrometry-catalog-matching` or :ref:`astrometry-identification`
       - Compare the epochs, filters and measurement errors.
 
 For a first complete reduction, follow
@@ -58,7 +67,7 @@ from a source detector and applies the same ranking to both axes.
 .. code-block:: pycon
 
     >>> import numpy as np
-    >>> from astropop.astrometry import find_transform
+    >>> from astropop.astrometry.matchers import find_transform
 
     >>> x = np.array([22., 150., 73., 15., 86., 136.])
     >>> y = np.array([97., 52., 12., 33., 83., 121.])
@@ -89,24 +98,24 @@ Use ``matched_field_idx`` and ``matched_ref_idx`` to recover paired rows.
 the residuals in arcseconds. Check ``calibrated``, ``validated`` and
 ``rejection_reason`` separately. A low fitting residual in a sparse field can
 still describe an incorrect identification. Reserve stars across the detector
-for :doc:`validation` before trusting a sky solution.
+for :ref:`independent validation <astrometry-validation>` before trusting a sky solution.
 
 ``AstrometryNetWrapper`` runs the external command and returns an
-``AstrometricSolution`` with a FITS header and correspondence table. Existing
-callers of the command wrapper should import ``AstrometryNetWrapper``.
-The four ``solve_astrometry_*`` convenience functions still use that command.
+``AstrometricSolution`` with a FITS header and correspondence table. Import
+the four ``solve_astrometry_*`` convenience functions and their result type
+from ``astropop.astrometry.astrometrynet``.
 
 Inspect a run
 -------------
 
-``HAS_C_EXT`` reports whether the compiled kernels loaded. For a timing
-breakdown, wrap a single operation in a ``PerformanceProfile`` and call
-``report()`` after the context exits. For example, reuse the centroids from
-the first example to count translation searches.
+``astropop.astrometry.quadhash.HAS_C_EXT`` reports whether the compiled
+kernels loaded. For a timing breakdown, wrap a single operation in a
+``PerformanceProfile`` and call ``report()`` after the context exits. Reuse
+the centroids above to count translation searches.
 
 .. code-block:: pycon
 
-    >>> from astropop.astrometry import PerformanceProfile
+    >>> from astropop.astrometry.core.profiling import PerformanceProfile
 
     >>> with PerformanceProfile() as profile:
     ...     result = find_transform(xy, later, method='fft', transform_type='translation')
@@ -119,65 +128,40 @@ that time within a phase. With ``psutil`` installed, ``sampled_peak_rss_mib``
 reports the largest sampled process size in MiB. Short allocations can fall
 between samples. Create a fresh profile for each measurement.
 
-Algorithms
-----------
+Solvers and calibration methods
+-------------------------------
 
 .. toctree::
     :maxdepth: 1
-    :caption: Solving a field
 
     astrometry_net
-    indexes
-    quadhash_solver
-    verification
-    template
-    logpolar_solver
-    overlaps
-    validation
-
-.. toctree::
-    :maxdepth: 1
-    :caption: Matching centroids
-
-    transforms
     quadhash
     logpolar
-    pair_histogram
-
-.. toctree::
-    :maxdepth: 1
-    :caption: Plate models
-
-    tan
-    sip
-    tpv
-    plate_errors
-
-.. toctree::
-    :maxdepth: 1
-    :caption: Source identification and calibration
-
+    matching
+    wcs
     catalog_matching
-    identification
-    magnitude_density
-    match_calibration
-    photometric_calibration
-    relative_photometry
+    photometry
 
 Reference/API
 -------------
 
-To implement a new single-frame solver, subclass ``BaseAstrometrySolver``
+To implement a new single-frame solver, subclass
+``astropop.astrometry.core.BaseAstrometrySolver``
 and implement ``solve_field`` for a new field and ``check_wcs`` for an
 existing plate. A centroid matcher instead implements ``BaseMatcher.match``
-and returns a ``RegistrationResult`` with a forward transform, paired
+and returns a ``PointMatchResult`` with a forward transform, paired
 indices and residuals in pixels.
-
-``AstrometryNetIndex`` is another name for ``CatalogIndex``. The latter
-documents the index interface.
 
 .. automodapi:: astropop.astrometry
     :no-inheritance-diagram:
-    :skip: AstrometryNetIndex
+    :no-heading:
+    :no-main-docstr:
+    :headings: -^
+
+Profiling
+^^^^^^^^^
 
 .. currentmodule:: None
+
+.. autoclass:: astropop.astrometry.core.profiling.PerformanceProfile
+    :members:
