@@ -12,6 +12,7 @@ import numpy as np
 import numpy.typing as _npt
 from skimage import transform
 from skimage.transform import AffineTransform as _AffineTransform
+from skimage.transform import SimilarityTransform as _SimilarityTransform
 
 from .._typing import ImageLike as _ImageLike
 from .._typing import Window as _Window
@@ -19,17 +20,22 @@ from ..framedata import FrameData, PixelMaskFlags, check_framedata
 from ..logger import logger
 from .processing import trim_image
 
-__all__ = ['CrossCorrelationRegister', 'AsterismRegister',
+__all__ = ['CrossCorrelationRegister', 'AsterismRegister', 'SourceMatchingRegister',
            'register_framedata_list', 'compute_shift_list']
 
 
-def _algorithm_check(algorithm: _t.Literal['cross-correlation', 'asterism-matching'],
-                     kwargs: dict[str, _t.Any]) -> _BaseRegister:
+_Algorithm = _t.Literal['cross-correlation', 'asterism-matching', 'source-matching']
+_Transform = _AffineTransform | _SimilarityTransform
+
+
+def _algorithm_check(algorithm: _Algorithm, kwargs: dict[str, _t.Any]) -> _BaseRegister:
     """Check the algorithms and get the register."""
     if algorithm == 'cross-correlation':
         return CrossCorrelationRegister(**kwargs)
     if algorithm == 'asterism-matching':
         return AsterismRegister(**kwargs)
+    if algorithm == 'source-matching':
+        return SourceMatchingRegister(**kwargs)
     raise ValueError(f'Algorithm {algorithm} unknown.')
 
 
@@ -113,7 +119,7 @@ class _BaseRegister(abc.ABC):
         return tuple(slices)
 
     @staticmethod
-    def _apply_transform_image(image: _ImageLike, tform: _AffineTransform,
+    def _apply_transform_image(image: _ImageLike, tform: _Transform,
                                cval: float = 0, order: int = 3) -> _npt.NDArray:
         """Apply the transform to an image."""
         # Preserve the input intensity scale instead of normalizing pixel values.
@@ -126,12 +132,12 @@ class _BaseRegister(abc.ABC):
     @abc.abstractmethod
     def _compute_transform(self, image1: _ImageLike, image2: _ImageLike,
                            mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
-                           ) -> _AffineTransform:
+                           ) -> _Transform:
         """Compute the transform to register image2 to image1."""
 
     def compute_transform(self, image1: _ImageLike, image2: _ImageLike,
                           mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
-                          ) -> _AffineTransform:
+                          ) -> _Transform:
         """Compute the transform to register image2 to image1.
 
         Parameters
@@ -173,7 +179,7 @@ class _BaseRegister(abc.ABC):
     def register_image(self, image1: _ImageLike, image2: _ImageLike,
                        mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
                        cval: float | _t.Literal['median', 'mean'] = 'median',
-                       ) -> tuple[_npt.NDArray, _npt.NDArray[np.bool_], _AffineTransform]:
+                       ) -> tuple[_npt.NDArray, _npt.NDArray[np.bool_], _Transform]:
         """Align and transform an image2 to match image1.
 
         Parameters
@@ -410,120 +416,165 @@ class CrossCorrelationRegister(_BaseRegister):
         return transform.AffineTransform(translation=(-dx, -dy))
 
 
-class AsterismRegister(_BaseRegister):
-    """Register images using asterism matching. Based on astroalign [1]_.
-
-    Match triangles of detected sources to estimate translation, rotation,
-    and scale between two images. Sources are detected with an astropop
-    photometry detector and sorted by brightness before matching. The
-    brightest sources, up to ``max_control_points``, are passed to astroalign.
-    Background estimation and detection use only the configured window.
-    Input masks are currently ignored during transform estimation.
-
-    Parameters
-    ----------
-    window
-        Region used to estimate the transform, in NumPy (rows, columns) order.
-        For example, ``(slice(100, 300), slice(200, 400))``. The same region
-        is selected in both images; only its pixels are used for registration.
-        Slices follow NumPy bounds and must have unit steps and select a
-        non-empty region. The transform is applied to the full image.
-        Default: `None` (use the full image).
-    max_control_points
-        Maximum control points (stars) used in asterism matching.
-        Default: 50
-    detection_threshold
-        Minimum SNR detection threshold.
-        Default: 5
-    detection_function
-        Detection function to use.
-        Default: 'segfind'
-    **detection_kwargs :
-        Keyword arguments to pass to the detection function.
-
-    Raises
-    ------
-    ImportError
-        If astroalign is not installed.
-
-    References
-    ----------
-    .. [1] Beroiz, M., Cabral, J. B., & Sanchez, B. (2020), "Astroalign: A
-       Python module for astronomical image registration", Astronomy and
-       Computing, 32, 100384, :doi:`10.1016/j.ascom.2020.100384`,
-       :bibcode:`2020A&C....3200384B`.
-
-    Examples
-    --------
-    >>> from astropop.image.register import AsterismRegister
-
-    >>> # Configure the estimator without detecting sources or transforming pixels.
-    >>> register = AsterismRegister(max_control_points=20, detection_threshold=5)
-    >>> print(type(register).__name__)
-    AsterismRegister
-
-    For a complete source-matching example, see the image registration module guide.
-    """
-
-    _name = 'asterism-matching'
+class _SourceRegister(_BaseRegister):
+    """Detect and rank stellar centroids in the selected registration window."""
 
     def __init__(self, max_control_points: int = 50, detection_threshold: float = 5,
                  detection_function: (_t.Literal['segfind', 'daofind', 'starfind'] |
                                       _t.Callable[..., _t.Any]) = 'segfind',
                  window: _Window = None, **detection_kwargs: _t.Any) -> None:
-        """Configure source detection, control-point limits and the registration window."""
         super().__init__(window=window)
-        try:
-            import astroalign
-        except ImportError:
-            raise ImportError('AsterismRegister requires astroalign tools.')
-
+        from ..astrometry.core.validation import integer
         from ..photometry import background, daofind, segfind, starfind
 
         funcs = {'segfind': segfind, 'starfind': starfind, 'daofind': daofind}
-        self._aa = astroalign
         detector = detection_function if callable(detection_function) else funcs[detection_function]
         self._sf = partial(detector, **detection_kwargs)
         self._bkg = background
-        self._max_cntl_pts = max_control_points
+        self._max_cntl_pts = integer(max_control_points, 'max_control_points', minimum=3)
         self._threshold = detection_threshold
+        # Custom detectors may accept only the four positional arguments.
+        self._pass_mask = detector in funcs.values() and 'mask' not in detection_kwargs
+
+    def _centroids(self, image: _ImageLike, mask: _ImageLike | None) -> _npt.NDArray[np.float64]:
+        """Return finite (x, y) positions in decreasing flux order."""
+        bkg, rms = self._bkg(image, global_bkg=True, mask=mask)
+        kwargs = {'mask': mask} if self._pass_mask else {}
+        sources = self._sf(image, self._threshold, bkg, rms, **kwargs)
+        xy = np.column_stack((sources['x'], sources['y'])).astype(float, copy=False)
+        flux = np.asarray(sources['flux'], dtype=float)
+        valid = np.isfinite(xy).all(axis=1) & np.isfinite(flux)
+        order = np.argsort(-flux[valid], kind='stable')
+        return xy[valid][order[:self._max_cntl_pts]]
 
     def _compute_transform(self, image1: _ImageLike, image2: _ImageLike,
-                           mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
-                           ) -> _AffineTransform:
-        """Detect bright sources and match asterisms to estimate a similarity transform.
+                           mask1: _ImageLike | None = None, mask2: _ImageLike | None = None) -> _Transform:
+        # warp samples the moving image at the predicted reference positions.
+        return self._match(self._centroids(image1, mask1), self._centroids(image2, mask2))
 
-        Estimate background levels independently for the two images and retain the
-        brightest control points. Supplied pixel masks are currently ignored.
-        """
-        if mask1 is not None or mask2 is not None:
-            logger.debug("Masks are ignored in AsterismRegister.")
+    @staticmethod
+    def _minimum_matches(count: int) -> int:
+        """Require support from other stars to reject chance alignments."""
+        # Scale with the smaller field, allowing for partial overlap.
+        return max(3, int(np.ceil(0.3 * count)))
 
-        # Estimate each background independently before ranking detected sources.
-        bkg, rms = self._bkg(image1, global_bkg=True)
-        sources1 = self._sf(image1, self._threshold, bkg, rms)
-        bkg, rms = self._bkg(image2, global_bkg=True)
-        sources2 = self._sf(image2, self._threshold, bkg, rms)
-        # Brightness ordering selects the control points offered to astroalign.
-        sources1.sort('flux', reverse=True)
-        sources2.sort('flux', reverse=True)
-        logger.debug('Asterism matching: %d sources in image1, %d in image2',
-                     len(sources1), len(sources2))
-        sources1 = np.array(list(zip(sources1['x'], sources1['y'])))
-        sources2 = np.array(list(zip(sources2['x'], sources2['y'])))
+    @abc.abstractmethod
+    def _match(self, reference: _npt.NDArray[np.float64], moving: _npt.NDArray[np.float64]) -> _Transform:
+        """Map reference centroids to moving-image centroids."""
 
-        tform, ctl_pts = self._aa.find_transform(sources1, sources2,
-                                                 self._max_cntl_pts)
 
-        logger.debug("Asterism matching performed with sources at: "
-                     "image1: %s; image2 %s",
-                     ctl_pts[0].tolist(), ctl_pts[1].tolist())
+class AsterismRegister(_SourceRegister):
+    """Fit translation, rotation and uniform scale with QuadHash.
 
-        return tform
+    Match geometric patterns of four stars using
+    ``astropop.astrometry.matchers.QuadHashMatcher``. With fewer than six
+    control points in either image, use three-star patterns. The final
+    similarity fit uses the common stars in the two images.
+
+    Parameters
+    ----------
+    max_control_points
+        Use at most this many bright sources per image (default 50,
+        minimum 3).
+    detection_threshold
+        Detection threshold in units of the background RMS (default 5).
+    detection_function
+        ``'segfind'`` detects segments (default), ``'daofind'`` finds stellar
+        peaks with a supplied ``fwhm``, and ``'starfind'`` estimates the FWHM
+        first. A callable receives image, threshold, background and noise
+        and must return columns ``x``, ``y`` and ``flux``.
+    window
+        Optional ``(rows, columns)`` slices for background estimation and
+        detection. The transform applies to the full moving image.
+    **detection_kwargs
+        Additional arguments for the detector.
+
+    Examples
+    --------
+    >>> from astropop.image.register import AsterismRegister
+
+    >>> # Limit the patterns to the brightest stars in each exposure.
+    >>> register = AsterismRegister(max_control_points=20, detection_threshold=5)
+    >>> print(type(register).__name__)
+    AsterismRegister
+    """
+
+    _name = 'asterism-matching'
+
+    def _match(self, reference: _npt.NDArray[np.float64], moving: _npt.NDArray[np.float64]) -> _SimilarityTransform:
+        """Fit a similarity to matching asterisms and their supporting stars."""
+        from ..astrometry.core.geometry import fit_similarity
+        from ..astrometry.core.statistics import radial_clip_scale
+        from ..astrometry.matchers import QuadHashMatcher
+
+        count = min(len(reference), len(moving))
+        vertices = 4 if count >= 6 else 3
+        minimum = max(vertices, self._minimum_matches(count))
+        matcher = QuadHashMatcher(max_control_points=self._max_cntl_pts, dimquads=vertices,
+                                  min_matches=minimum, pixel_tol=1.0)
+        result = matcher.match(reference, moving)
+        # Blends and clipped stars can bias the scale even when the correct
+        # pattern is found. Refit once using the scatter of the matched stars.
+        limit = 3 * radial_clip_scale(result.residuals_px, floor=0.05)
+        keep = result.residuals_px <= limit
+        model = result.transform
+        if minimum <= np.count_nonzero(keep) < result.n_matched:
+            model = fit_similarity(reference[result.matched_src_idx[keep]], moving[result.matched_dst_idx[keep]])
+        return transform.SimilarityTransform(matrix=model.matrix)
+
+
+class SourceMatchingRegister(_SourceRegister):
+    """Measure a translation from the centroids of common stars.
+
+    Use this for consecutive exposures with a small drift and fixed
+    rotation and scale. Correlate star count maps to estimate the offset,
+    then pair nearby centroids uniquely and measure their displacement.
+    Each selected star contributes one vote regardless of brightness.
+
+    Parameters
+    ----------
+    max_control_points
+        Use at most this many bright sources per image (default 50).
+        At least three common stars are required.
+    detection_threshold
+        Detection threshold in units of the background RMS (default 5).
+    detection_function
+        ``'segfind'`` detects segments (default), ``'daofind'`` uses a supplied
+        ``fwhm``, and ``'starfind'`` estimates it. Custom detectors follow the
+        same calling convention as `AsterismRegister`.
+    window
+        Optional ``(rows, columns)`` slices for background estimation and
+        detection. The shift applies to the full moving image.
+    **detection_kwargs
+        Additional arguments for the detector.
+
+    Examples
+    --------
+    >>> from astropop.image.register import SourceMatchingRegister
+    >>> register = SourceMatchingRegister(detection_threshold=6)
+    """
+
+    _name = 'source-matching'
+
+    def _match(self, reference: _npt.NDArray[np.float64], moving: _npt.NDArray[np.float64]) -> _AffineTransform:
+        """Refine the count-map shift using consistent centroid pairs."""
+        from ..astrometry.matchers import PairHistogramMatcher
+
+        minimum = self._minimum_matches(min(len(reference), len(moving)))
+        matcher = PairHistogramMatcher(transform_type='translation', min_matches=minimum)
+        result = matcher.match(reference, moving)
+        # The coarse search allows for histogram binning. Reject accidental
+        # neighbours before averaging the original subpixel displacements.
+        offsets = moving[result.matched_dst_idx] - reference[result.matched_src_idx]
+        residuals = np.linalg.norm(offsets - np.median(offsets, axis=0), axis=1)
+        inliers = offsets[residuals < 1.0]
+        if len(inliers) < matcher.min_matches:
+            raise RuntimeError(f'Need at least {minimum} consistent source offsets.')
+        return transform.AffineTransform(translation=np.mean(inliers, axis=0))
 
 
 def compute_shift_list(frame_list: _t.Sequence[FrameData],
-                       algorithm: _t.Literal['cross-correlation', 'asterism-matching'] = 'cross-correlation',
+                       algorithm: _Algorithm = 'cross-correlation',
                        ref_image: int = 0, skip_failure: bool = False, window: _Window = None,
                        progressive: bool = False, **kwargs: _t.Any) -> list[list[float]]:
     """Compute the shift between a list of frames.
@@ -534,13 +585,10 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
         A list containing `~astropop.framedata.FrameData` images to be
         registered. All images must have the same shape.
     algorithm
-        The algorithm to compute the `~skimage.transform.AffineTransform`
-        between the images.
-        'cross-correlation' will compute the transform
-        using `~skimage.registration.phase_cross_correlation` method.
-        'asterism-matching' will use `~astroalign` to match asterisms of 3
-        detected stars in the field and compute the transform.
-        Default: 'cross-correlation'
+        ``'cross-correlation'`` measures translation from pixel intensities
+        (default). ``'source-matching'`` measures translation from stellar
+        centroids. ``'asterism-matching'`` uses QuadHash to estimate rotation,
+        uniform scale and translation.
     ref_image
         Reference image index to compute the registration.
         Default: 0
@@ -566,9 +614,8 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
         can accumulate large propagated errors.
         Default: False
     **kwargs
-        keyword arguments to be passed to `CrossCorrelationRegister` or
-        `AsterismRegister` during instance creation. See the parameters in
-        each class documentation.
+        Options for `CrossCorrelationRegister`, `SourceMatchingRegister`
+        or `AsterismRegister`, according to ``algorithm``.
 
     Returns
     -------
@@ -684,7 +731,7 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
 
 
 def register_framedata_list(frame_list: list[FrameData],
-                            algorithm: _t.Literal['cross-correlation', 'asterism-matching'] = 'cross-correlation',
+                            algorithm: _Algorithm = 'cross-correlation',
                             ref_image: int = 0, clip_output: bool = False,
                             cval: float | _t.Literal['median', 'mean'] = 'median',
                             inplace: bool = False, skip_failure: bool = False,
@@ -697,13 +744,10 @@ def register_framedata_list(frame_list: list[FrameData],
         A list containing `~astropop.framedata.FrameData` images to be
         registered. All images must have the same shape.
     algorithm
-        The algorithm to compute the `~skimage.transform.AffineTransform`
-        between the images.
-        'cross-correlation' will compute the transform
-        using `~skimage.registration.phase_cross_correlation` method.
-        'asterism-matching' will use `~astroalign` to match asterisms of 3
-        detected stars in the field and compute the transform.
-        Default: 'cross-correlation'
+        ``'cross-correlation'`` measures translation from pixel intensities
+        (default). ``'source-matching'`` measures translation from stellar
+        centroids. ``'asterism-matching'`` uses QuadHash to estimate rotation,
+        uniform scale and translation.
     ref_image
         Reference image index to compute the registration.
         Default: 0
@@ -731,9 +775,8 @@ def register_framedata_list(frame_list: list[FrameData],
         non-empty region. The transform is applied to the full image.
         Default: `None` (use the full image).
     **kwargs
-        keyword arguments to be passed to `CrossCorrelationRegister` or
-        `AsterismRegister` during instance creation. See the parameters in
-        each class documentation.
+        Options for `CrossCorrelationRegister`, `SourceMatchingRegister`
+        or `AsterismRegister`, according to ``algorithm``.
 
     Returns
     -------

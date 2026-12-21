@@ -40,7 +40,6 @@ dependencies = [
     "pytz",
     "pyyaml",
     "astroscrappy",
-    "astroalign",
     "tqdm",
     "nest-asyncio"
 ]

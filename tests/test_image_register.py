@@ -6,6 +6,7 @@ import warnings
 import pytest
 import numpy as np
 from astropop.image.register import AsterismRegister, \
+                                    SourceMatchingRegister, \
                                     CrossCorrelationRegister, \
                                     register_framedata_list, \
                                     compute_shift_list
@@ -93,6 +94,106 @@ class Test_AsterismRegister:
         # the translation is needed due to the form skimage handles rotation
         assert_almost_equal(tform.translation, [388.7, -201.5], decimal=0)
         assert_almost_equal(tform.scale, 1, decimal=4)
+
+
+class Test_SourceMatchingRegister:
+    _stars = np.array([[33., 41.], [98., 31.], [145., 56.], [65., 60.],
+                       [29., 86.], [93., 100.], [153., 94.], [123., 74.]])
+
+    def _image(self, dx=0, dy=0, seed=0, extra=None):
+        xy = self._stars + [dx, dy]
+        flux = np.linspace(1e4, 5e4, len(xy))
+        if extra is not None:
+            xy = np.vstack((xy, extra))
+            flux = np.append(flux, 1e6)
+        pixels = gen_image((192, 128), *xy.T, flux, sky=100, rdnoise=1, sigma=1.5, skip_poisson=True)
+        return np.random.default_rng(seed).poisson(pixels)
+
+    def test_fractional_drift(self):
+        # The brightest star leaves the field. A different star is close
+        # enough to pass the coarse search but has an inconsistent offset.
+        reference = self._image(extra=[60, 91])
+        moving = self._image(2.35, -1.75, seed=1, extra=[66, 89])
+        reg = SourceMatchingRegister()
+        aligned, mask, transform = reg.register_image(reference, moving)
+        np.testing.assert_allclose(transform.translation, [2.35, -1.75], atol=0.03)
+        np.testing.assert_array_equal(transform.params[:2, :2], np.eye(2))
+        assert mask[:, -1].all() and mask[0].all()
+        # Independently check the resampled peak of the brightest common star.
+        peak = np.unravel_index(aligned[69:80, 118:129].argmax(), (11, 11))
+        assert peak == (5, 5)
+
+    @pytest.mark.parametrize('cls', [AsterismRegister, SourceMatchingRegister])
+    def test_masked_bright_source(self, cls):
+        reference = self._image(extra=[62, 96])
+        moving = self._image(-3, 2, seed=1, extra=[62, 96])
+        mask = np.zeros_like(reference, dtype=bool)
+        mask[87:105, 53:71] = True
+        # A stationary bright artifact would take one of only three slots.
+        reg = cls(max_control_points=3)
+        transform = reg.compute_transform(reference, moving, mask, mask)
+        np.testing.assert_allclose(transform.translation, [-3, 2], atol=0.08)
+
+    def test_list_with_window(self):
+        frames = [FrameData(self._image(dx, dy, seed=i), uncertainty=2)
+                  for i, (dx, dy) in enumerate([(-3, 2), (0, 0), (4, -1)])]
+        for frame in frames:
+            # The bright, stationary pattern outside the window must be ignored.
+            frame.data[3:8, 10:170:20] = 100000
+        window = (slice(16, 120), slice(10, 180))
+        shifts = compute_shift_list(frames, 'source-matching', ref_image=1, window=window, progressive=True)
+        np.testing.assert_allclose(shifts, [[-3, 2], [0, 0], [4, -1]], atol=0.03)
+        registered = register_framedata_list(frames, 'source-matching', ref_image=1, window=window)
+        for frame, shift in zip(registered, shifts):
+            assert frame.shape == (128, 192)
+            assert frame.meta['astropop registration'] == 'source-matching'
+            assert frame.meta['astropop registration_rot'] == 0
+            assert frame.uncertainty[65, 90] == pytest.approx(2.)
+            for axis, value in zip('xy', shift):
+                assert frame.meta[f'astropop registration_shift_{axis}'] == pytest.approx(value)
+
+    @pytest.mark.parametrize('cls', [AsterismRegister, SourceMatchingRegister])
+    def test_unrelated_fields(self, cls):
+        # A few nearby stars can coincide by chance in crowded fields.
+        rng = np.random.default_rng(42)
+        positions = rng.uniform(10, 182, (2, 50, 2))
+        flux = np.linspace(1e4, 5e4, 50)
+        images = [gen_image((192, 192), *xy.T, flux, sky=100, rdnoise=1, sigma=1.5) for xy in positions]
+        with pytest.raises(RuntimeError):
+            cls().compute_transform(*images)
+
+    def test_scale_change(self):
+        # The same stars are present, but their offsets disagree across the field.
+        positions = [self._stars, self._stars * 0.89 + [6, 7]]
+        flux = np.linspace(1e4, 5e4, len(self._stars))
+        images = [gen_image((192, 192), *xy.T, flux, sky=100, rdnoise=1, sigma=1.5) for xy in positions]
+        with pytest.raises(RuntimeError, match='consistent source offsets'):
+            SourceMatchingRegister().compute_transform(*images)
+        model = AsterismRegister().compute_transform(*images)
+        np.testing.assert_allclose(model(positions[0]), positions[1], atol=0.08)
+
+    def test_custom_detector(self):
+        # Detector outputs need neither matching flux order nor common IDs.
+        def detect(image, threshold, bkg, rms, *, offset):
+            xy = self._stars.copy()
+            if image is moving:
+                xy = xy[::-1] + offset
+            return dict(x=xy[:, 0], y=xy[:, 1], flux=np.arange(len(xy)))
+
+        reference = self._image()
+        moving = self._image(1, 1)
+        reg = SourceMatchingRegister(detection_function=detect, offset=[-1.25, 0.5])
+        model = reg.compute_transform(reference, moving)
+        np.testing.assert_allclose(model.translation, [-1.25, 0.5])
+
+    def test_too_few_stars(self):
+        frames = [FrameData(self._image()), FrameData(self._image(3, 2))]
+        window = (slice(10, 54), slice(10, 110))
+        with pytest.raises(ValueError, match='Not enough points'):
+            compute_shift_list(frames, 'source-matching', window=window)
+        aligned = register_framedata_list(frames, 'source-matching', window=window, skip_failure=True)
+        assert aligned[1].meta['astropop registration'] == 'failed'
+        assert aligned[1].mask.all()
 
 
 class Test_CrossCorrelationRegister:
