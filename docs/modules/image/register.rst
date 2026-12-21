@@ -4,10 +4,25 @@ Register images and measure transforms
 ======================================
 
 The :mod:`astropop.image.register` module estimates the relative motion between
-images and resamples them onto a reference image's pixel grid. It provides
-cross-correlation for translations and asterism matching for stellar fields
-with translation, rotation and scale. Registration operates on pixel coordinates;
-it does not use a WCS to find the alignment.
+images and resamples them onto a reference image's pixel grid. All three
+methods work in pixel coordinates without a WCS or an external catalog.
+
+.. list-table:: Choosing a registration method
+    :header-rows: 1
+    :widths: 30 36 34
+
+    * - ``algorithm``
+      - Use it when
+      - Fitted motion
+    * - ``'cross-correlation'``
+      - The same intensity structure is visible in both images.
+      - Translation
+    * - ``'source-matching'``
+      - Stars drift between exposures at a fixed camera angle and scale.
+      - Translation
+    * - ``'asterism-matching'``
+      - The field rotates or the pixel scale changes.
+      - Translation, rotation and uniform scale
 
 List interfaces: ``compute_shift_list`` and ``register_framedata_list``
 -----------------------------------------------------------------------
@@ -107,11 +122,13 @@ accumulates them to report each frame's shift relative to ``ref_image``. When
 frames register against the last valid frame. Using ``progressive=True`` with
 ``algorithm='cross-correlation'`` emits a ``UserWarning`` because
 cross-correlation generally has lower per-step precision and cumulative summing
-can propagate large errors; prefer ``algorithm='asterism-matching'`` (or a
-higher ``upsample_factor``) for long progressive series.
+can propagate large errors. For a sequence of small translations, try
+``algorithm='source-matching'`` or increase ``upsample_factor``. Progressive
+shifts add the translation components only. If the camera rotates, use
+the full transform from a direct match to the reference.
 
-The ``CrossCorrelationRegister`` and ``AsterismRegister`` classes
------------------------------------------------------------------
+Cross-correlation of image pixels
+----------------------------------
 
 ``algorithm='cross-correlation'`` is the default. It estimates translation
 only using `scikit-image phase cross-correlation
@@ -130,26 +147,80 @@ ambiguity for periodic images still apply:
     >>> aligned = register_framedata_list(
     ...     frames, algorithm='cross-correlation', upsample_factor=10)  # doctest: +SKIP
 
-``algorithm='asterism-matching'`` detects sources, sorts them by brightness,
-and matches stellar triangles using ``astroalign``. It can accommodate rotation
-and scale changes as well as translation. Use it when the images contain enough
-common, well-separated stars. The triangle-matching approach is described by
-Beroiz, Cabral and Sanchez (2020) [2]_. Astropop detects its control points before
-calling Astroalign:
+Detecting stars for both source-based methods
+---------------------------------------------
 
+``SourceMatchingRegister`` and ``AsterismRegister`` estimate the background
+and noise separately in each exposure. With the default
+``detection_threshold=5``, the detector looks for sources five times the
+background RMS above the sky. ``max_control_points`` caps the number of
+brightest finite detections retained in each image (default 50). A star
+can change its rank or disappear between frames. Positions determine which
+stars correspond. To guard against accidental matches in crowded fields,
+both methods require at least 30% of the smaller set of control points
+to agree. For example, with 50 detections in each image, at least 15
+must match. Sparse fields still need at least three stars for translation
+or triangle matching and four for a quad.
 
-.. code-block:: pycon
+Choose ``detection_function='segfind'`` (default) for segmentation,
+``'daofind'`` for stellar peaks with a supplied ``fwhm`` in pixels, or
+``'starfind'`` to estimate the FWHM first. A custom detector receives the
+image, threshold, background and RMS noise as positional arguments. It
+must return ``x``, ``y`` and ``flux`` columns. Extra keywords go to the
+detector.
 
-    >>> aligned = register_framedata_list(
-    ...     frames, algorithm='asterism-matching', max_control_points=50,
-    ...     detection_threshold=5, detection_function='segfind')  # doctest: +SKIP
+Small shifts from stellar centroids
+------------------------------------
 
-``max_control_points`` limits the number of bright sources used in matching.
-``detection_threshold`` sets the detection threshold relative to the estimated
-background noise. The supported detectors are ``'segfind'`` (the default),
-``'starfind'``, and ``'daofind'``. Additional keyword arguments go to the chosen
-detector. Asterism matching requires usable background estimates and enough
-matching sources; very small or crowded regions can fail these requirements.
+Choose ``algorithm='source-matching'`` for tracking drift. For instance, a
+bright star crossing the detector edge can dominate a correlation of image
+intensities. In :class:`~astropop.image.register.SourceMatchingRegister`
+each selected centroid adds one count to a position histogram. The
+:ref:`histogram correlation <astrometry-pair-histogram>` gives an initial
+translation using the same principle as the translation stage of the
+log-polar matcher [2]_. With camera angle and scale fixed, the search
+can skip the rotation and scale stages.
+
+The matcher then pairs nearby stars one-to-one. From each pair it subtracts
+the reference position from the moving position. It averages the offsets
+within one pixel of the component-wise median. At least three such pairs
+are required. The original fractional centroids determine the final shift.
+
+>>> from astropop.image.register import SourceMatchingRegister
+
+>>> # Use the same four stars as in the first example.
+>>> tracker = SourceMatchingRegister()
+>>> drift = tracker.compute_transform(reference, moving)
+>>> print(drift.translation.round(2).tolist())
+[-4.0, 3.0]
+
+>>> # Measure offsets for a list without resampling the exposures.
+>>> shifts = compute_shift_list(frames, algorithm='source-matching')
+>>> print(np.round(shifts, 2).tolist())
+[[0.0, 0.0], [-4.0, 3.0]]
+
+Rotation and scale from asterisms
+---------------------------------
+
+Choose ``algorithm='asterism-matching'`` when the direction or length of
+the separation between stars changes. :class:`~astropop.image.register.AsterismRegister`
+uses :class:`~astropop.astrometry.matchers.QuadHashMatcher` to compare
+patterns of four stars [3]_. With three to five control points in the
+smaller list it uses triangles. The matcher checks how many other stars
+agree with each candidate within one pixel and fits a similarity transform
+without reflection. The allowed scale range is 0.5 to 2.
+A final fit rejects large residuals when enough matched stars remain.
+
+>>> # Apply the full transform to the moving frame.
+>>> aligned = register_framedata_list(
+...     frames, algorithm='asterism-matching', max_control_points=50,
+...     detection_threshold=5, detection_function='segfind')
+>>> print(aligned[1].meta['astropop registration'])
+asterism-matching
+
+Use several well-separated stars across the field. With only a few stars
+the available patterns can be ambiguous. For an example with a known
+rotation and scale, see :doc:`../../tutorials/diagnostics/registration_diagnostics`.
 
 Registration window
 -------------------
@@ -178,9 +249,9 @@ Measured shifts (dx, dy): [[0.0, 0.0], [-4.0, 3.0]]
 Largest windowed image difference: 0.000
 
 The same window is selected in every image. Choose a region large enough to
-contain common features despite the expected motion. Both algorithms support
-windows, and asterism source detection and background estimation also use only
-the selected pixels. Cross-correlation requires real-space input when a window
+contain common features despite the expected motion. All three methods support
+windows. Source detection and background estimation use only the selected
+pixels. Cross-correlation requires real-space input when a window
 is used; combining a window with ``space='fourier'`` raises ``ValueError``.
 
 The window controls transform estimation, not the output extent. Registration
@@ -214,7 +285,8 @@ coordinate correction with ``transform.inverse`` and a valid-footprint check.
 Methods: ``compute_transform``, ``register_image`` and ``register_framedata``
 -----------------------------------------------------------------------------
 
-Create :class:`~astropop.image.register.CrossCorrelationRegister` or
+Create :class:`~astropop.image.register.CrossCorrelationRegister`,
+:class:`~astropop.image.register.SourceMatchingRegister` or
 :class:`~astropop.image.register.AsterismRegister` to work with one pair of
 images. Algorithm options and ``window`` belong in the constructor:
 
@@ -259,11 +331,11 @@ This cropping does not account for rotation or scale, so it is not a guarantee
 of a fully valid common footprint for asterism matching. Check output masks
 when selecting pixels for further analysis.
 
-Both algorithms currently ignore input masks when estimating the transform.
-A window excludes pixels outside its rectangle, but masked pixels inside it
-can still influence the estimate. When an image is resampled, its moving-image
-mask is resampled with nearest-neighbor interpolation and includes out-of-bounds
-pixels. The identical-image shortcut returns the unchanged image with an empty
+Cross-correlation ignores masks during estimation. Both source-based methods
+pass the image masks to background estimation and the built-in detectors.
+Custom detectors receive only their configured arguments.
+Registration resamples the moving-image mask with nearest-neighbor
+interpolation and marks out-of-bounds pixels. The identical-image shortcut returns the unchanged image with an empty
 registration mask.
 
 Image data are resampled with cubic interpolation. Frame uncertainties, when
@@ -336,9 +408,9 @@ References
 .. [1] Guizar-Sicairos, M., Thurman, S. T., & Fienup, J. R. (2008), "Efficient
    subpixel image registration algorithms", Optics Letters, 33(2), 156,
    :doi:`10.1364/OL.33.000156`, :bibcode:`2008OptL...33..156G`.
-.. [2] Beroiz, M., Cabral, J. B., & Sanchez, B. (2020), "Astroalign: A Python
-   module for astronomical image registration", Astronomy and Computing, 32,
-   100384, :doi:`10.1016/j.ascom.2020.100384`, :bibcode:`2020A&C....3200384B`.
+.. [2] Bertin (2006), Automatic Astrometric and Photometric Calibration
+   with SCAMP, :bibcode:`2006ASPC..351..112B`.
+.. [3] Lang et al. (2010), Astrometry.net, :doi:`10.1088/0004-6256/139/5/1782`.
 
 Reference/API
 -------------
