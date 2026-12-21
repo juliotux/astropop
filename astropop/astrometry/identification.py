@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import chain
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from astropy import units as u
@@ -93,6 +93,95 @@ class FieldCalibration:
     calibration: PhotometricCalibration
 
 
+def _coordinates(obs_ra_deg: ArrayLike, obs_dec_deg: ArrayLike, ref_ra_deg: ArrayLike,
+                 ref_dec_deg: ArrayLike) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ora = np.atleast_1d(float_array(obs_ra_deg))
+    rra = np.atleast_1d(float_array(ref_ra_deg))
+    if ora.ndim != 1 or rra.ndim != 1:
+        raise ValueError('Right ascensions must be one-dimensional.')
+    n, nr = len(ora), len(rra)
+    ode = _array(obs_dec_deg, n, 'obs_dec_deg')
+    rde = _array(ref_dec_deg, nr, 'ref_dec_deg')
+    for dec in (ode, rde):
+        if np.any(np.abs(dec[np.isfinite(dec)]) > 90):
+            raise ValueError('Declinations must be between -90 and 90 degrees.')
+    return ora, ode, rra, rde
+
+
+def _variability(variability_fraction: ArrayLike, variability_sigma: float, nr: int) -> tuple[np.ndarray, float]:
+    fraction = _array(variability_fraction, nr, 'variability_fraction', broadcast=True)
+    if not np.all((fraction >= 0) & (fraction <= 1)):
+        raise ValueError('variability_fraction must be between 0 and 1')
+    sigma_var = positive_scalar(variability_sigma, 'variability_sigma')
+    return fraction, sigma_var
+
+
+def _correct_reference(rm: np.ndarray, re: np.ndarray, ref_systematic_error: ArrayLike, ref_color: ArrayLike | None,
+                       color_term: float, color_pivot: float) -> tuple[np.ndarray, np.ndarray]:
+    nr = len(rm)
+    systematic = _array(ref_systematic_error, nr, 'ref_systematic_error', broadcast=True, error=True)
+    if not np.all(np.isfinite(systematic)):
+        raise ValueError('ref_systematic_error must be finite')
+    if np.any(systematic):
+        re = np.hypot(re, systematic)
+    if not np.isfinite(color_term) or not np.isfinite(color_pivot):
+        raise ValueError('color_term and color_pivot must be finite')
+    if color_term:
+        if ref_color is None:
+            raise ValueError('ref_color is required for a nonzero color_term')
+        rm = rm + color_term * (_array(ref_color, nr, 'ref_color') - color_pivot)
+    return rm, re
+
+
+def _validate_zero_point(zero_point: float | None, zp_error: float) -> float | None:
+    if zero_point is not None:
+        zero_point = float(zero_point)
+        if not np.isfinite(zero_point):
+            raise ValueError('zero_point must be finite.')
+    elif zp_error:
+        raise ValueError('zero_point_error requires an explicit zero_point.')
+    return zero_point
+
+
+def _background(rm: np.ndarray, ri: np.ndarray, background_density_arcsec2: ArrayLike | None,
+                background_mag_width: float | None, background_mag_pdf: ArrayLike | None,
+                ) -> tuple[float | None, np.ndarray]:
+    density = (None if background_density_arcsec2 is None else positive_scalar(background_density_arcsec2,
+                                                                               'background_density_arcsec2'))
+    width = (None if background_mag_width is None else positive_scalar(background_mag_width, 'background_mag_width'))
+    if background_mag_pdf is not None:
+        if width is not None:
+            raise ValueError('Use only one of background_mag_pdf and background_mag_width.')
+        pdf = _array(background_mag_pdf, len(rm), 'background_mag_pdf')[ri]
+        if not np.all(np.isfinite(pdf) & (pdf > 0)):
+            raise ValueError('background_mag_pdf must be finite and positive for usable stars.')
+        log_background = np.log(pdf)
+    else:
+        if width is None:
+            width = max(float(np.ptp(rm[ri])) + 1, 1.0) if len(ri) else 1.0
+        log_background = np.full(len(ri), -np.log(width))
+    return density, log_background
+
+
+def _candidate_pairs(oxyz: np.ndarray, rxyz: np.ndarray, radius: float,
+                     pair_limit: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    counts = np.zeros(len(oxyz), dtype=np.intp)
+    neighbors = np.empty(0, dtype=np.intp)
+    if len(rxyz) and len(oxyz):
+        tree = RadiusKDTree(rxyz)
+        chord = 2 * np.sin(radius / _ARCSEC / 2)
+        counts = cast(np.ndarray, tree.query_ball_point(oxyz, r=chord, return_length=True))
+        total = int(np.sum(counts))
+        if total > pair_limit:
+            raise ValueError('Too many catalog candidate pairs; reduce the radius or split the field.')
+        if total:
+            candidates = cast(list[list[int]], tree.query_ball_point(oxyz, r=chord))
+            neighbors = np.fromiter(chain.from_iterable(candidates), np.intp, count=total)
+            del candidates
+    offsets = np.r_[0, np.cumsum(counts)]
+    return counts, neighbors, offsets
+
+
 def identify_catalog_sources(
     obs_ra_deg: ArrayLike, obs_dec_deg: ArrayLike, ref_ra_deg: ArrayLike, ref_dec_deg: ArrayLike, *, obs_mag: ArrayLike,
     ref_mag: ArrayLike, obs_mag_err: ArrayLike, ref_mag_err: ArrayLike, obs_pos_err_arcsec: ArrayLike = 0.2,
@@ -140,36 +229,15 @@ def identify_catalog_sources(
     guards raise for excessive candidate counts or connected assignment matrices. See the technical
     documentation for the likelihood normalization, seed selection and caveats.
     """
-    ora = np.atleast_1d(float_array(obs_ra_deg))
-    rra = np.atleast_1d(float_array(ref_ra_deg))
-    if ora.ndim != 1 or rra.ndim != 1:
-        raise ValueError('Right ascensions must be one-dimensional.')
+    ora, ode, rra, rde = _coordinates(obs_ra_deg, obs_dec_deg, ref_ra_deg, ref_dec_deg)
     n, nr = len(ora), len(rra)
-    ode = _array(obs_dec_deg, n, 'obs_dec_deg')
-    rde = _array(ref_dec_deg, nr, 'ref_dec_deg')
-    for dec in (ode, rde):
-        if np.any(np.abs(dec[np.isfinite(dec)]) > 90):
-            raise ValueError('Declinations must be between -90 and 90 degrees.')
     om = _array(obs_mag, n, 'obs_mag')
     rm = _array(ref_mag, nr, 'ref_mag')
     oe = _array(obs_mag_err, n, 'obs_mag_err', error=True)
     re = _array(ref_mag_err, nr, 'ref_mag_err', error=True)
-    fraction = _array(variability_fraction, nr, 'variability_fraction', broadcast=True)
-    if not np.all((fraction >= 0) & (fraction <= 1)):
-        raise ValueError('variability_fraction must be between 0 and 1')
+    fraction, sigma_var = _variability(variability_fraction, variability_sigma, nr)
     mixture = bool(np.any(fraction))
-    sigma_var = positive_scalar(variability_sigma, 'variability_sigma')
-    systematic = _array(ref_systematic_error, nr, 'ref_systematic_error', broadcast=True, error=True)
-    if not np.all(np.isfinite(systematic)):
-        raise ValueError('ref_systematic_error must be finite')
-    if np.any(systematic):
-        re = np.hypot(re, systematic)
-    if not np.isfinite(color_term) or not np.isfinite(color_pivot):
-        raise ValueError('color_term and color_pivot must be finite')
-    if color_term:
-        if ref_color is None:
-            raise ValueError('ref_color is required for a nonzero color_term')
-        rm = rm + color_term * (_array(ref_color, nr, 'ref_color') - color_pivot)
+    rm, re = _correct_reference(rm, re, ref_systematic_error, ref_color, color_term, color_pivot)
     op = _array(obs_pos_err_arcsec, n, 'obs_pos_err_arcsec', broadcast=True, error=True)
     rp = _array(ref_pos_err_arcsec, nr, 'ref_pos_err_arcsec', broadcast=True, error=True)
     radius = positive_scalar(search_radius_arcsec, 'search_radius_arcsec')
@@ -185,45 +253,13 @@ def identify_catalog_sources(
     threshold = positive_scalar(min_probability, 'min_probability')
     if prior >= 1 or not 0.5 < threshold < 1:
         raise ValueError('Require 0 < counterpart_prior < 1 and .5 < min_probability < 1.')
-    if zero_point is not None:
-        zero_point = float(zero_point)
-        if not np.isfinite(zero_point):
-            raise ValueError('zero_point must be finite.')
-    elif zp_error:
-        raise ValueError('zero_point_error requires an explicit zero_point.')
-    density = (None if background_density_arcsec2 is None else positive_scalar(background_density_arcsec2,
-                                                                               'background_density_arcsec2'))
-    width = (None if background_mag_width is None else positive_scalar(background_mag_width, 'background_mag_width'))
+    zero_point = _validate_zero_point(zero_point, zp_error)
     ovalid = (np.isfinite(ora) & np.isfinite(ode) & np.isfinite(om) & np.isfinite(oe) & np.isfinite(op))
     rvalid = (np.isfinite(rra) & np.isfinite(rde) & np.isfinite(rm) & np.isfinite(re) & np.isfinite(rp))
     oi, ri = np.flatnonzero(ovalid), np.flatnonzero(rvalid)
     oxyz, rxyz = radec_to_xyz(ora[oi], ode[oi]), radec_to_xyz(rra[ri], rde[ri])
-    if background_mag_pdf is not None:
-        if width is not None:
-            raise ValueError('Use only one of background_mag_pdf and background_mag_width.')
-        pdf = _array(background_mag_pdf, nr, 'background_mag_pdf')[ri]
-        if not np.all(np.isfinite(pdf) & (pdf > 0)):
-            raise ValueError('background_mag_pdf must be finite and positive for usable stars.')
-        log_background = np.log(pdf)
-    else:
-        if width is None:
-            width = max(float(np.ptp(rm[ri])) + 1, 1.0) if len(ri) else 1.0
-        log_background = np.full(len(ri), -np.log(width))
-
-    counts = np.zeros(len(oi), dtype=np.intp)
-    neighbors = np.empty(0, dtype=np.intp)
-    if len(ri) and len(oi):
-        tree = RadiusKDTree(rxyz)
-        chord = 2 * np.sin(radius / _ARCSEC / 2)
-        counts = tree.query_ball_point(oxyz, r=chord, return_length=True)
-        total = int(np.sum(counts))
-        if total > pair_limit:
-            raise ValueError('Too many catalog candidate pairs; reduce the radius or split the field.')
-        if total:
-            candidates = tree.query_ball_point(oxyz, r=chord)
-            neighbors = np.fromiter(chain.from_iterable(candidates), np.intp, count=total)
-            del candidates
-    offsets = np.r_[0, np.cumsum(counts)]
+    density, log_background = _background(rm, ri, background_density_arcsec2, background_mag_width, background_mag_pdf)
+    counts, neighbors, offsets = _candidate_pairs(oxyz, rxyz, radius, pair_limit)
     # Only mutually isolated detections can constrain the offset.
     degree = np.bincount(neighbors, minlength=len(ri))
     singles = np.flatnonzero(counts == 1)

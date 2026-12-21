@@ -8,7 +8,7 @@ AB and Vega before fitting.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -289,6 +289,44 @@ def _solve(design: np.ndarray, delta: np.ndarray, base_variance: np.ndarray,
     return coefficient, covariance, variance, np.sqrt(extra)
 
 
+def _predictor_names(predictor_names: Sequence[str] | None, k: int) -> tuple[str, ...]:
+    names = (tuple(f'x{i}' for i in range(k)) if predictor_names is None else tuple(predictor_names))
+    if (len(names) != k or len(set(names)) != k or not all(isinstance(x, str) for x in names)):
+        raise ValueError('predictor_names must contain K unique string labels.')
+    return names
+
+
+def _standard_mask(inst: np.ndarray, ref: np.ndarray, base: np.ndarray, values: np.ndarray,
+                   sample_mask: ArrayLike | None, minimum: int) -> np.ndarray:
+    valid = np.isfinite(inst) & np.isfinite(ref) & np.isfinite(base) & (base > 0)
+    valid &= np.all(np.isfinite(values), axis=1)
+    if sample_mask is not None:
+        mask = np.ma.asarray(sample_mask)
+        if mask.dtype != np.bool_ or mask.shape != (len(inst),):
+            raise ValueError('sample_mask must be a boolean (N,) array.')
+        valid &= np.asarray(mask.filled(False))
+    if valid.sum() < minimum:
+        raise ValueError(f'Need at least {minimum} usable photometric standards.')
+    return valid
+
+
+def _bootstrap_covariance(rows: np.ndarray, fit_rows: Callable[[np.ndarray], tuple], bootstrap: int,
+                          random_state: int | None) -> tuple[np.ndarray, int]:
+    rng = np.random.default_rng(random_state)
+    draws = []
+    for _ in range(bootstrap):
+        sample = rng.choice(rows, size=len(rows), replace=True)
+        try:
+            draws.append(fit_rows(sample)[0])
+        except (ValueError, RuntimeError):
+            continue
+    successful = len(draws)
+    if successful < max(20, bootstrap // 2):
+        raise RuntimeError('Too few full-rank bootstrap fits; calibration errors are unreliable.')
+    bootstrap_cov = np.atleast_2d(np.cov(np.asarray(draws).T, ddof=1))
+    return bootstrap_cov, successful
+
+
 def fit_photometry(instrumental_mag: ArrayLike, reference_mag: ArrayLike, instrumental_err: ArrayLike,
                    reference_err: ArrayLike, *, predictors: ArrayLike | None = None,
                    predictor_names: Sequence[str] | None = None, sample_mask: ArrayLike | None = None,
@@ -349,9 +387,7 @@ def fit_photometry(instrumental_mag: ArrayLike, reference_mag: ArrayLike, instru
     re = _errors(reference_err, n, 'reference_err')
     values = _predictors(predictors, n)
     k = values.shape[1]
-    names = (tuple(f'x{i}' for i in range(k)) if predictor_names is None else tuple(predictor_names))
-    if (len(names) != k or len(set(names)) != k or not all(isinstance(x, str) for x in names)):
-        raise ValueError('predictor_names must contain K unique string labels.')
+    names = _predictor_names(predictor_names, k)
     if method not in ('robust', 'weighted'):
         raise ValueError("method must be 'robust' or 'weighted'.")
     clip = positive_scalar(sigma_clip, 'sigma_clip')
@@ -362,15 +398,7 @@ def fit_photometry(instrumental_mag: ArrayLike, reference_mag: ArrayLike, instru
     if 0 < bootstrap < 20:
         raise ValueError('bootstrap_samples must be zero or at least 20.')
     base = ie**2 + re**2
-    valid = np.isfinite(inst) & np.isfinite(ref) & np.isfinite(base) & (base > 0)
-    valid &= np.all(np.isfinite(values), axis=1)
-    if sample_mask is not None:
-        mask = np.ma.asarray(sample_mask)
-        if mask.dtype != np.bool_ or mask.shape != (n,):
-            raise ValueError('sample_mask must be a boolean (N,) array.')
-        valid &= np.asarray(mask.filled(False))
-    if valid.sum() < minimum:
-        raise ValueError(f'Need at least {minimum} usable photometric standards.')
+    valid = _standard_mask(inst, ref, base, values, sample_mask, minimum)
     pivot = np.median(values[valid], axis=0)
     scale = np.std(values[valid], axis=0)
     if np.any(scale <= 1e-12):
@@ -413,18 +441,7 @@ def fit_photometry(instrumental_mag: ArrayLike, reference_mag: ArrayLike, instru
     bootstrap_cov = None
     successful = 0
     if bootstrap:
-        rng = np.random.default_rng(random_state)
-        draws = []
-        for _ in range(bootstrap):
-            sample = rng.choice(rows, size=len(rows), replace=True)
-            try:
-                draws.append(fit_rows(sample)[0])
-            except (ValueError, RuntimeError):
-                continue
-        successful = len(draws)
-        if successful < max(20, bootstrap // 2):
-            raise RuntimeError('Too few full-rank bootstrap fits; calibration errors are unreliable.')
-        bootstrap_cov = np.atleast_2d(np.cov(np.asarray(draws).T, ddof=1))
+        bootstrap_cov, successful = _bootstrap_covariance(rows, fit_rows, bootstrap, random_state)
         eigenvalues, eigenvectors = np.linalg.eigh(bootstrap_cov - covariance)
         covariance += (eigenvectors * np.maximum(eigenvalues, 0.0)) @ eigenvectors.T
     transform = np.diag(np.r_[1.0, 1 / scale])
