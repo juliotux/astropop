@@ -1,7 +1,6 @@
 """Tuned SciPy radius, ownership, cache and nearest-neighbor regressions."""
 
 import gc
-import pickle
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 
@@ -150,16 +149,14 @@ def test_disk_cache_reuses_nodes_without_building(tmp_path, monkeypatch):
     data = np.random.default_rng(2).normal(size=(200, 4))
     cache = tmp_path / 'cache'
     first = load_radius_tree(data, 'codes', source, cache)
-    assert len(list(cache.glob('*.pkl'))) == 1
+    assert len(list(cache.glob('*.kdt'))) == 1
     # SciPy construction must not run on a cache hit.
     with monkeypatch.context() as patch:
         patch.setattr(RadiusKDTree, '_build', lambda self: pytest.fail('cache hit rebuilt tree'))
         second = load_radius_tree(data, 'codes', source, cache)
     assert second.query_ball_point(data[:10], 1.0) == first.query_ball_point(data[:10], 1.0)
     assert np.shares_memory(second.data, data)
-    with next(cache.glob('*.pkl')).open('rb') as stream:
-        state = pickle.load(stream)
-    assert isinstance(state['state'], bytes)
+    assert second.cache_reused
 
 
 def test_cache_invalidates_changed_data_and_source(tmp_path):
@@ -174,7 +171,7 @@ def test_cache_invalidates_changed_data_and_source(tmp_path):
     assert changed.query_ball_point([1.0, 1.0, 1.0], 0.0) == list(range(10))
     source.write_bytes(b'new content')
     load_radius_tree(b, 'stars', source, cache)
-    assert len(list(cache.glob('*.pkl'))) == 2
+    assert len(list(cache.glob('*.kdt'))) == 2
 
 
 def test_corrupt_or_unwritable_cache_rebuilds(tmp_path):
@@ -183,14 +180,13 @@ def test_corrupt_or_unwritable_cache_rebuilds(tmp_path):
     data = np.zeros((10, 2))
     cache = tmp_path / 'cache'
     load_radius_tree(data, 'codes', source, cache)
-    path = next(cache.glob('*.pkl'))
-    path.write_bytes(b'truncated pickle')
+    path = next(cache.glob('*.kdt'))
+    path.write_bytes(b'truncated tree')
     assert load_radius_tree(data, 'codes', source, cache).query_ball_point([0.0, 0.0], 0.0) == list(range(10))
-    with path.open('rb') as stream:
-        state = pickle.load(stream)
-    state['state'] = state['state'][:-1]
-    with path.open('wb') as stream:
-        pickle.dump(state, stream)
+    # Damage one node byte without changing the file length.
+    payload = bytearray(path.read_bytes())
+    payload[-33] ^= 1
+    path.write_bytes(payload)
     assert load_radius_tree(data, 'codes', source, cache).query_ball_point([0.0, 0.0], 0.0) == list(range(10))
     blocked = tmp_path / 'blocked'
     blocked.touch()

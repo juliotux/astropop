@@ -9,14 +9,13 @@ from __future__ import annotations
 import hashlib
 import operator
 import os
-import pickle
 import platform
 import struct
 import sys
 import tempfile
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import numpy as np
 import scipy
@@ -92,7 +91,7 @@ class RadiusKDTree:
     @property
     def cache_tag(self) -> str:
         """SciPy/version and construction settings for private disk caches."""
-        return f'scipy-{scipy.__version__}-unbalanced-uncompacted-v2'
+        return f'scipy-{scipy.__version__}-unbalanced-uncompacted-v3'
 
     @measured('tree.radius_query')
     def query_ball_point(self, x: ArrayLike, r: float, workers: int | None = None, *, return_length: bool = False,
@@ -169,19 +168,42 @@ class RadiusKDTree:
         return self._tree.query_pairs(radius)
 
     @measured('tree.serialize')
-    def cache_state(self) -> bytes:
-        """Serialize the SciPy tree into a checksum-protected cache payload."""
-        return pickle.dumps(self._tree, protocol=pickle.HIGHEST_PROTOCOL)
+    def _write_cache(self, stream: IO[bytes], digest: bytes) -> None:
+        """Store only SciPy's fixed-width buffers, without Python objects."""
+        nodes, _, _, _, _, maxima, minima, indices, _, _ = self._tree.__getstate__()
+        checksum = hashlib.sha256(digest)
+        stream.write(digest)
+        for array in (maxima, minima, indices, nodes):
+            checksum.update(array)
+            stream.write(array)
+        stream.write(checksum.digest())
 
     @measured('tree.restore')
-    def restore_cache_state(self, state: bytes) -> None:
-        """Restore a SciPy tree without construction, validating coordinates."""
-        if not isinstance(state, bytes):
-            raise TypeError('Invalid SciPy tree cache')
-        tree = pickle.loads(state)
-        if (not isinstance(tree, cKDTree) or tree.data.shape != self.data.shape or tree.leafsize != self.leafsize
-                or not np.array_equal(tree.data, self.data)):
-            raise ValueError('Cached tree does not match coordinates')
+    def _read_cache(self, path: Path, digest: bytes) -> None:
+        """Restore a version-specific tree from a trusted local directory."""
+        # Read fixed-size arrays using the current catalog's dimensions.
+        # The remaining payload must contain whole SciPy node records.
+        record = self._node_record_bytes()
+        header = 2 * len(digest) + 2 * self.m * 8 + self.n * np.dtype(np.intp).itemsize
+        with path.open('rb') as stream:
+            size = os.fstat(stream.fileno()).st_size - header
+            if size % record or not 1 <= size // record <= max(1, 2 * self.n - 1):
+                raise ValueError('Invalid tree size')
+            if stream.read(len(digest)) != digest:
+                raise ValueError('Cache does not match coordinates')
+            maxima = np.fromfile(stream, np.float64, self.m)
+            minima = np.fromfile(stream, np.float64, self.m)
+            indices = np.fromfile(stream, np.intp, self.n)
+            nodes = np.fromfile(stream, 'S1', size)
+            checksum = hashlib.sha256(digest)
+            for array in (maxima, minima, indices, nodes):
+                checksum.update(array)
+            if checksum.digest() != stream.read(len(digest)):
+                raise ValueError('Corrupt SciPy tree state')
+
+        # Reuse the validated coordinates. Non-periodic trees have no box.
+        tree = cKDTree.__new__(cKDTree)
+        tree.__setstate__((nodes, self.data, self.n, self.m, self.leafsize, maxima, minima, indices, None, None))
         self._tree = tree
         self.cache_reused = True
         counter('tree.cache_hits')
@@ -192,11 +214,11 @@ def load_radius_tree(data: ArrayLike, kind: str, source: Path | None = None, cac
                      ) -> RadiusKDTree:
     """Build a radius tree, optionally reusing a private trusted disk cache.
 
-    SciPy caches contain tree nodes, point IDs and coordinates. Reloading skips
+    SciPy caches contain tree nodes, point IDs and bounds. Reloading skips
     construction but still requires decoding and coordinate validation. Source
     metadata, coordinate hashes, SciPy version, architecture and leaf size
     invalidate stale caches.
-    Corrupt or unwritable caches fall back to construction. The pickle cache
+    Corrupt or unwritable caches fall back to construction. The native cache
     directory must be trusted and locally controlled.
     """
     if source is None or cache_dir is None:
@@ -208,37 +230,24 @@ def load_radius_tree(data: ArrayLike, kind: str, source: Path | None = None, cac
         key = hashlib.sha256(
             repr((str(source.resolve()), stat.st_mtime_ns, stat.st_size, kind, tree.data.shape, tree.leafsize,
                   tree.cache_tag, platform.machine(), sys.byteorder, struct.calcsize('P'))).encode()).hexdigest()[:24]
-        path = cache_dir / f'{source.stem}-{kind}-{key}.pkl'
+        path = cache_dir / f'{source.stem}-{kind}-{key}.kdt'
     except OSError:
         tree._build()
         return tree
     data_digest = _coordinate_digest(tree.data)
     try:
-        with path.open('rb') as stream:
-            cached = pickle.load(stream)
-        if cached['schema'] != 1 or cached['data_digest'] != data_digest:
-            raise ValueError('Cache does not match coordinates')
-        state = cached['state']
-        if (not isinstance(state, bytes) or hashlib.sha256(state).hexdigest() != cached['state_digest']):
-            raise ValueError('Corrupt SciPy tree state')
-        tree.restore_cache_state(state)
+        tree._read_cache(path, data_digest)
         return tree
-    except (OSError, EOFError, pickle.PickleError, ValueError, TypeError, RuntimeError, AttributeError, KeyError):
+    except (OSError, EOFError, ValueError, TypeError, RuntimeError):
         pass
 
     tree._build()
     temporary = None
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
-        state = tree.cache_state()
-        cached = {
-            'schema': 1,
-            'data_digest': data_digest,
-            'state': state,
-            'state_digest': hashlib.sha256(state).hexdigest()}
         with tempfile.NamedTemporaryFile(dir=cache_dir, prefix=path.stem, suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name)
-            pickle.dump(cached, stream, protocol=pickle.HIGHEST_PROTOCOL)
+            tree._write_cache(stream.file, data_digest)
         os.replace(temporary, path)
     except OSError:
         pass
@@ -252,6 +261,6 @@ def load_radius_tree(data: ArrayLike, kind: str, source: Path | None = None, cac
 
 
 @measured('tree.coordinate_hash')
-def _coordinate_digest(data: ArrayLike) -> str:
+def _coordinate_digest(data: np.ndarray) -> bytes:
     counter('tree.hashed_bytes', data.nbytes)
-    return hashlib.sha256(data).hexdigest()
+    return hashlib.sha256(data).digest()
