@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -846,6 +846,33 @@ class QuadHashSolver(BaseAstrometrySolver):
         check_deadline(deadline)
         return solution
 
+    def _catalog_steps(self, shape: tuple[int, int], center: SkyCoord | str | bytes | tuple | np.ndarray | None,
+                       radius_deg: float | None, scale_hint_arcsec: tuple[float, float] | float | None,
+                       max_mag: float | None, obstime: Time | str | None) -> Iterator[CatalogIndex]:
+        if self.indexes:
+            yield from self.indexes
+            return
+
+        if center is None:
+            raise ValueError('QuadHashSolver configured with a catalog requires center '
+                             'in solve_field.')
+
+        ny, nx = shape
+        if radius_deg is None:
+            if scale_hint_arcsec is not None:
+                hi_scale = self._parse_scale_hint(scale_hint_arcsec)[1]
+                radius_deg = max(0.1, 0.75 * float(np.hypot(nx, ny)) * float(hi_scale) / 3600.0)
+            else:
+                radius_deg = 1.0
+
+        yield from iter_catalog_quad_steps(center=center, radius_deg=float(radius_deg), catalog=self.catalog,
+                                           band=self.band, max_mag=max_mag, max_stars=self.max_catalog_stars,
+                                           brightness_steps=self.brightness_steps, obstime=obstime,
+                                           scale_bounds_arcmin=self.scale_bounds_arcmin, n_scales=self.n_scales,
+                                           dimquads=self.dimquads, max_quads_per_star=self.max_quads_per_star,
+                                           max_quads=self.max_catalog_quads, catalog_kwargs=self.catalog_kwargs,
+                                           use_c=self.use_c)
+
     @measured('solver.solve')
     def solve_field(self, image_xy: ArrayLike, image_shape: tuple[int, int], *, fluxes: ArrayLike | None = None,
                     pos_err_px: ArrayLike | None = None,
@@ -928,45 +955,15 @@ class QuadHashSolver(BaseAstrometrySolver):
         best_log_odds = -np.inf
         quad_cache: dict[tuple[int, float, float], tuple[NDArray[np.int32], NDArray[np.float64]]] = {}
 
-        if self.indexes:
-            for n_depth in depth_tiers:
-                pts_quad = pts_all[:n_depth]
-                quad_cache.clear()
-                for cq in self.indexes:
-                    check_deadline(deadline)
-                    best_cand, best_log_odds = self._search_catalog_quads_at_depth(cq, pts_quad, pts_all, shape, crpix0,
-                                                                                   s_lo_rad, s_hi_rad, hint_xyz,
-                                                                                   cos_hint, parity_modes,
-                                                                                   max_ref_verify, deadline, best_cand,
-                                                                                   best_log_odds, quad_cache=quad_cache)
-                    if best_log_odds >= self.log_odds_threshold:
-                        break
-                if best_log_odds >= self.log_odds_threshold:
-                    break
-            return self._finalize_solution(best_cand, best_log_odds, pts_orig, pts_all, order_map, weights_all, shape,
-                                           crpix0, sip_order, deadline, 'QuadHashSolver')
-
-        if center is None:
-            raise ValueError('QuadHashSolver configured with a catalog requires center '
-                             'in solve_field.')
-
-        ny, nx = shape
-        if radius_deg is None:
-            if scale_hint_arcsec is not None:
-                hi_scale = self._parse_scale_hint(scale_hint_arcsec)[1]
-                radius_deg = max(0.1, 0.75 * float(np.hypot(nx, ny)) * float(hi_scale) / 3600.0)
-            else:
-                radius_deg = 1.0
-
-        step_gen = iter_catalog_quad_steps(center=center, radius_deg=float(radius_deg), catalog=self.catalog,
-                                           band=self.band, max_mag=max_mag, max_stars=self.max_catalog_stars,
-                                           brightness_steps=self.brightness_steps, obstime=obstime,
-                                           scale_bounds_arcmin=self.scale_bounds_arcmin, n_scales=self.n_scales,
-                                           dimquads=self.dimquads, max_quads_per_star=self.max_quads_per_star,
-                                           max_quads=self.max_catalog_quads, catalog_kwargs=self.catalog_kwargs,
-                                           use_c=self.use_c)
+        step_gen = self._catalog_steps(shape, center, radius_deg, scale_hint_arcsec, max_mag, obstime)
         steps_cache: list[CatalogIndex] = []
-        exhausted = False
+
+        def catalog_steps() -> Iterator[CatalogIndex]:
+            # Replay previous cohorts before requesting more from the catalog.
+            yield from steps_cache
+            for cohort in step_gen:
+                steps_cache.append(cohort)
+                yield cohort
 
         # Advance brightness cohorts at shallow image depth before deepening to
         # noisier/denser field-star tiers so bright-star mismatches don't trigger
@@ -974,21 +971,7 @@ class QuadHashSolver(BaseAstrometrySolver):
         for n_depth in depth_tiers:
             pts_quad = pts_all[:n_depth]
             quad_cache.clear()
-            step_i = 0
-            while True:
-                if step_i < len(steps_cache):
-                    step_cq = steps_cache[step_i]
-                elif not exhausted:
-                    try:
-                        step_cq = next(step_gen)
-                    except StopIteration:
-                        exhausted = True
-                        break
-                    steps_cache.append(step_cq)
-                else:
-                    break
-                step_i += 1
-
+            for step_cq in catalog_steps():
                 check_deadline(deadline)
                 best_cand, best_log_odds = self._search_catalog_quads_at_depth(step_cq, pts_quad, pts_all, shape,
                                                                                crpix0, s_lo_rad, s_hi_rad, hint_xyz,
@@ -1002,6 +985,25 @@ class QuadHashSolver(BaseAstrometrySolver):
 
         return self._finalize_solution(best_cand, best_log_odds, pts_orig, pts_all, order_map, weights_all, shape,
                                        crpix0, sip_order, deadline, 'QuadHashSolver')
+
+    def _best_index_stars(self, wcs: WCS, pts_all: np.ndarray, shape: tuple[int, int], wcs_center_xyz: np.ndarray,
+                          cone_rad: float, deadline: float | None) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        ref_ids_all = ref_xyz_all = star_row_map = None
+        best_init_lo = -np.inf
+        for cq in self.indexes:
+            check_deadline(deadline)
+            r_ids, r_xyz = cq.cone_search(wcs_center_xyz, cone_rad)
+            if len(r_ids) == 0:
+                continue
+            score, _ = score_wcs(wcs, pts_all, r_xyz, shape, self.verifier)
+            if ref_ids_all is None or score.log_odds > best_init_lo:
+                best_init_lo = float(score.log_odds)
+                ref_ids_all = r_ids
+                ref_xyz_all = r_xyz
+                star_row_map = cq.star_row_map
+        if ref_ids_all is None or ref_xyz_all is None:
+            raise RuntimeError('No loaded CatalogIndex stars found within candidate WCS cone.')
+        return ref_ids_all, ref_xyz_all, star_row_map
 
     @measured('solver.check_wcs')
     def check_wcs(self, image_xy: ArrayLike, image_shape: tuple[int, int], wcs: WCS, *, fluxes: ArrayLike | None = None,
@@ -1068,25 +1070,9 @@ class QuadHashSolver(BaseAstrometrySolver):
         cone_rad = max(0.65 * float(np.hypot(nx, ny)) * float(np.radians(scale_deg)),
                        float(np.radians(radius_deg)) if radius_deg is not None else 0.0)
 
-        ref_ids_all: NDArray[np.int32] | None = None
-        ref_xyz_all: NDArray[np.float64] | None = None
-        star_row_map: NDArray[np.int32] | None = None
-
         if self.indexes:
-            best_init_lo = -np.inf
-            for cq in self.indexes:
-                check_deadline(deadline)
-                r_ids, r_xyz = cq.cone_search(wcs_center_xyz, cone_rad)
-                if len(r_ids) == 0:
-                    continue
-                score, _ = score_wcs(wcs, pts_all, r_xyz, (ny, nx), self.verifier)
-                if ref_ids_all is None or score.log_odds > best_init_lo:
-                    best_init_lo = float(score.log_odds)
-                    ref_ids_all = r_ids
-                    ref_xyz_all = r_xyz
-                    star_row_map = cq.star_row_map
-            if ref_ids_all is None or ref_xyz_all is None:
-                raise RuntimeError('No loaded CatalogIndex stars found within candidate WCS cone.')
+            ref_ids_all, ref_xyz_all, star_row_map = self._best_index_stars(
+                wcs, pts_all, (ny, nx), wcs_center_xyz, cone_rad, deadline)
         else:
             q_center: Any = (center if center is not None else (cra_f, cdec_f))
             q_radius = (float(radius_deg) if radius_deg is not None else max(0.1, float(np.degrees(cone_rad)) * 1.15))

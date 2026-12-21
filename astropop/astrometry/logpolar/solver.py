@@ -150,14 +150,7 @@ class LogPolarSolver:
         output_wcs: str = 'sip', solve_photometry: bool = True, allow_reflection: bool = True,
         scale_bounds: tuple[float, float] = (0.5, 2.0), dense_search: bool = False, adaptive_search: bool = False,
         auto_order: bool = False, estimate_uncertainty: bool = False, diagnostics: Callable[[dict], None] | None = None) -> None:
-        if distortion_mode not in ('independent', 'shared'):
-            raise ValueError("distortion_mode must be 'independent' or 'shared'.")
-        if output_wcs not in ('sip', 'tpv'):
-            raise ValueError("output_wcs must be 'sip' or 'tpv'.")
-        if int(distort_order) != distort_order or distort_order < 1:
-            raise ValueError('distort_order must be >= 1.')
-        if output_wcs == 'tpv' and distort_order > 4:
-            raise ValueError('TPV export supports distortion orders through 4.')
+        self._validate_distortion(distortion_mode, output_wcs, distort_order)
         if (ref_ra_deg is None) != (ref_dec_deg is None):
             raise ValueError('Supply both ref_ra_deg and ref_dec_deg.')
         if catalog is not None and ref_ra_deg is not None:
@@ -193,28 +186,7 @@ class LogPolarSolver:
             self._ref_mags, self._ref_mag_err = reference.magnitudes, reference.mag_err
             self._ref_var_deg2 = (reference.pos_err_arcsec / 3600.0)**2
         elif ref_ra_deg is not None and ref_dec_deg is not None:
-            ra_ref = np.asarray(ref_ra_deg, dtype=np.float64)
-            if ra_ref.ndim != 1:
-                raise ValueError('Reference coordinates must be matching 1D arrays.')
-            ra_ref = vector(ra_ref, len(ra_ref), 'ref_ra_deg')
-            dec_ref = vector(ref_dec_deg, len(ra_ref), 'ref_dec_deg')
-            if np.any(np.abs(dec_ref) > 90):
-                raise ValueError('Reference declination must be within [-90, 90].')
-
-            self._ref_ra_deg = ra_ref
-            self._ref_dec_deg = dec_ref
-            self._ref_xyz = radec_to_xyz(ra_ref, dec_ref)
-            self._ref_tree = RadiusKDTree(self._ref_xyz)
-            self._ref_mags = (None if ref_mags is None else vector(ref_mags, len(ra_ref), 'ref_mags', finite=False))
-            self._ref_mag_err = (None if ref_mag_err is None else vector(ref_mag_err, len(ra_ref), 'ref_mag_err',
-                                                                         finite=False))
-            if self._ref_mag_err is not None and np.any(self._ref_mag_err[np.isfinite(self._ref_mag_err)] < 0):
-                raise ValueError('ref_mag_err cannot contain negative uncertainties.')
-            if ref_pos_err_arcsec is not None:
-                ref_sigma_deg = (vector(ref_pos_err_arcsec, len(ra_ref), 'ref_pos_err_arcsec', positive=True) / 3600.0)
-                self._ref_var_deg2 = ref_sigma_deg**2
-            else:
-                self._ref_var_deg2 = np.full(len(ra_ref), (0.05 / 3600.0)**2, dtype=np.float64)
+            self._set_reference_arrays(ref_ra_deg, ref_dec_deg, ref_mags, ref_mag_err, ref_pos_err_arcsec)
 
         self.auto_order = bool(auto_order)
         self.estimate_uncertainty = bool(estimate_uncertainty)
@@ -523,6 +495,76 @@ class LogPolarSolver:
         ref_var_deg2 = np.full(len(ra_v), (0.05 / 3600.0)**2, dtype=np.float64)
         return (ra_v, dec_v, ref_xyz, RadiusKDTree(ref_xyz), ref_var_deg2, mags_v, None)
 
+    @staticmethod
+    def _validate_distortion(distortion_mode: str, output_wcs: str, distort_order: int) -> None:
+        if distortion_mode not in ('independent', 'shared'):
+            raise ValueError("distortion_mode must be 'independent' or 'shared'.")
+        if output_wcs not in ('sip', 'tpv'):
+            raise ValueError("output_wcs must be 'sip' or 'tpv'.")
+        if int(distort_order) != distort_order or distort_order < 1:
+            raise ValueError('distort_order must be >= 1.')
+        if output_wcs == 'tpv' and distort_order > 4:
+            raise ValueError('TPV export supports distortion orders through 4.')
+
+    def _set_reference_arrays(self, ref_ra_deg: ArrayLike, ref_dec_deg: ArrayLike, ref_mags: ArrayLike | None,
+                              ref_mag_err: ArrayLike | None, ref_pos_err_arcsec: ArrayLike | None) -> None:
+        ra_ref = np.asarray(ref_ra_deg, dtype=np.float64)
+        if ra_ref.ndim != 1:
+            raise ValueError('Reference coordinates must be matching 1D arrays.')
+        ra_ref = vector(ra_ref, len(ra_ref), 'ref_ra_deg')
+        dec_ref = vector(ref_dec_deg, len(ra_ref), 'ref_dec_deg')
+        if np.any(np.abs(dec_ref) > 90):
+            raise ValueError('Reference declination must be within [-90, 90].')
+
+        self._ref_ra_deg = ra_ref
+        self._ref_dec_deg = dec_ref
+        self._ref_xyz = radec_to_xyz(ra_ref, dec_ref)
+        self._ref_tree = RadiusKDTree(self._ref_xyz)
+        self._ref_mags = (None if ref_mags is None else vector(ref_mags, len(ra_ref), 'ref_mags', finite=False))
+        self._ref_mag_err = (None if ref_mag_err is None else vector(ref_mag_err, len(ra_ref), 'ref_mag_err',
+                                                                     finite=False))
+        if self._ref_mag_err is not None and np.any(self._ref_mag_err[np.isfinite(self._ref_mag_err)] < 0):
+            raise ValueError('ref_mag_err cannot contain negative uncertainties.')
+        if ref_pos_err_arcsec is not None:
+            ref_sigma_deg = (vector(ref_pos_err_arcsec, len(ra_ref), 'ref_pos_err_arcsec', positive=True) / 3600.0)
+            self._ref_var_deg2 = ref_sigma_deg**2
+        else:
+            self._ref_var_deg2 = np.full(len(ra_ref), (0.05 / 3600.0)**2, dtype=np.float64)
+
+    @staticmethod
+    def _validate_frame(frame: LogPolarFrameInput) -> None:
+        xy = points(frame.xy, 'frame.xy')
+        validate_image_shape(frame.image_shape)
+        if frame.validation_xy is not None:
+            held = points(frame.validation_xy, 'validation_xy')
+            if set(map(tuple, xy)).intersection(map(tuple, held)):
+                raise ValueError('validation_xy overlaps training detections')
+        if frame.pos_err_px is not None:
+            vector(frame.pos_err_px, len(xy), 'pos_err_px', positive=True)
+        if frame.mags is not None:
+            vector(frame.mags, len(xy), 'mags', finite=False)
+        if frame.mag_err is not None:
+            err = vector(frame.mag_err, len(xy), 'mag_err', finite=False)
+            if np.any(err[np.isfinite(err)] < 0):
+                raise ValueError('mag_err cannot contain negative uncertainties.')
+
+    def _assess_solution(self, frames: Sequence[LogPolarFrameInput], solution: LogPolarSolution,
+                         errors: dict, ref_tree: RadiusKDTree) -> None:
+        for index, (frm, result) in enumerate(zip(frames, solution.frames, strict=True)):
+            result._errors = errors.get(index)
+            if not result.calibrated:
+                continue
+            result.training_check = _assess(result.wcs, np.asarray(frm.xy), frm.image_shape, ref_tree)
+            if frm.validation_xy is not None:
+                tree = ref_tree if self.validation_reference is None else self.validation_reference._tree
+                result.validation = _assess(result.wcs, np.asarray(frm.validation_xy), frm.image_shape, tree)
+
+        if self.diagnostics is not None:
+            for frm, result in zip(frames, solution.frames, strict=True):
+                self.diagnostics(
+                    dict(stage='refined', frame=frm.frame_id, count=result.n_external,
+                         rms_arcsec=result.external_rms_arcsec, calibrated=bool(result.calibrated)))
+
     @measured('logpolar.bundle')
     def _solve_bundle(self, frames: Sequence[LogPolarFrameInput], ra_ref: NDArray[np.float64],
                       dec_ref: NDArray[np.float64], ref_xyz: NDArray[np.float64], ref_tree: RadiusKDTree,
@@ -531,20 +573,7 @@ class LogPolarSolver:
                       scale_bounds: tuple[float, float]) -> LogPolarSolution:
         """Execute optional coarse alignment, global IRLS bundle solve, and summary."""
         for frame in frames:
-            xy = points(frame.xy, 'frame.xy')
-            validate_image_shape(frame.image_shape)
-            if frame.validation_xy is not None:
-                held = points(frame.validation_xy, 'validation_xy')
-                if set(map(tuple, xy)).intersection(map(tuple, held)):
-                    raise ValueError('validation_xy overlaps training detections')
-            if frame.pos_err_px is not None:
-                vector(frame.pos_err_px, len(xy), 'pos_err_px', positive=True)
-            if frame.mags is not None:
-                vector(frame.mags, len(xy), 'mags', finite=False)
-            if frame.mag_err is not None:
-                err = vector(frame.mag_err, len(xy), 'mag_err', finite=False)
-                if np.any(err[np.isfinite(err)] < 0):
-                    raise ValueError('mag_err cannot contain negative uncertainties.')
+            self._validate_frame(frame)
 
         wcs_cur: list[WCS] = []
         contrasts: list[float] = []
@@ -613,20 +642,7 @@ class LogPolarSolver:
         solution = worker._compute_final_diagnostics(frames, wcs_cur, xys, contrasts, ref_tree, ref_xyz, ref_mags_arr,
                                                      calibrated, ref_mag_err_arr)
 
-        for index, (frm, result) in enumerate(zip(frames, solution.frames, strict=True)):
-            result._errors = errors.get(index)
-            if not result.calibrated:
-                continue
-            result.training_check = _assess(result.wcs, np.asarray(frm.xy), frm.image_shape, ref_tree)
-            if frm.validation_xy is not None:
-                tree = ref_tree if self.validation_reference is None else self.validation_reference._tree
-                result.validation = _assess(result.wcs, np.asarray(frm.validation_xy), frm.image_shape, tree)
-
-        if self.diagnostics is not None:
-            for frm, result in zip(frames, solution.frames, strict=True):
-                self.diagnostics(
-                    dict(stage='refined', frame=frm.frame_id, count=result.n_external,
-                         rms_arcsec=result.external_rms_arcsec, calibrated=bool(result.calibrated)))
+        self._assess_solution(frames, solution, errors, ref_tree)
         return solution
 
     @measured('logpolar.solve')

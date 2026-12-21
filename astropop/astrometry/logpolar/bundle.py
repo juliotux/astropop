@@ -247,6 +247,47 @@ def collect_internal_observations(frames: Sequence[LogPolarFrameInput], wcs_cur:
     return int_ind, int_sh
 
 
+def _supported_frames(mat_a: sparse.csr_matrix, n_frames: int, n_terms: int) -> tuple[np.ndarray, np.ndarray]:
+    # Iteratively prune frames whose own block is rank-deficient, dropping ties
+    # that involve them so they neither destabilize neighbors nor leak NaNs.
+    supported = np.ones(n_frames, dtype=bool)
+    while True:
+        if supported.all():
+            excluded = np.empty(0, dtype=int)
+        else:
+            excluded = np.concatenate(
+                [np.arange(m * n_terms, (m + 1) * n_terms) for m in range(n_frames) if not supported[m]])
+        usable_rows = np.asarray(mat_a[:, excluded].getnnz(axis=1)).ravel() == 0
+        removed: list[int] = []
+        for m in np.flatnonzero(supported):
+            block = mat_a[usable_rows, m * n_terms:(m + 1) * n_terms]
+            nonzero = np.asarray(block.getnnz(axis=1)).ravel() > 0
+            try:
+                checked_lstsq(block[nonzero], np.zeros(np.count_nonzero(nonzero)))
+            except ValueError:
+                removed.append(int(m))
+        if not removed:
+            break
+        supported[removed] = False
+    return supported, usable_rows
+
+
+def _fit_anchored_frames(active_component: list[int], ext_obs: list[tuple], ext_weights_scale: float,
+                         outputs: np.ndarray) -> None:
+    for m in active_component:
+        observations = [row for row in ext_obs if row[0] == m]
+        if not observations or ext_weights_scale <= 0:
+            continue
+        design = np.vstack([row[1] for row in observations])
+        targets = np.vstack([row[2] for row in observations])
+        weights_m = np.sqrt(np.concatenate([row[3] for row in observations]))
+        weights_m /= max(float(weights_m.max()), 1.0)
+        try:
+            outputs[m] = checked_lstsq(design * weights_m[:, None], targets * weights_m[:, None])
+        except ValueError:
+            continue
+
+
 @measured('logpolar.independent_fit')
 def solve_independent_step(n_frames: int, n_terms: int, ext_obs: list[tuple], int_obs: list[tuple],
                            ext_weights_scale: float,
@@ -328,27 +369,7 @@ def solve_independent_step(n_frames: int, n_terms: int, ext_obs: list[tuple], in
     mat_a.eliminate_zeros()
     rhs = (np.column_stack([np.concatenate(rhs_x), np.concatenate(rhs_y)]) * weights[:, None])
 
-    # Iteratively prune frames whose own block is rank-deficient, dropping ties
-    # that involve them so they neither destabilize neighbors nor leak NaNs.
-    supported = np.ones(n_frames, dtype=bool)
-    while True:
-        if supported.all():
-            excluded = np.empty(0, dtype=int)
-        else:
-            excluded = np.concatenate(
-                [np.arange(m * n_terms, (m + 1) * n_terms) for m in range(n_frames) if not supported[m]])
-        usable_rows = np.asarray(mat_a[:, excluded].getnnz(axis=1)).ravel() == 0
-        removed: list[int] = []
-        for m in np.flatnonzero(supported):
-            block = mat_a[usable_rows, m * n_terms:(m + 1) * n_terms]
-            nonzero = np.asarray(block.getnnz(axis=1)).ravel() > 0
-            try:
-                checked_lstsq(block[nonzero], np.zeros(np.count_nonzero(nonzero)))
-            except ValueError:
-                removed.append(int(m))
-        if not removed:
-            break
-        supported[removed] = False
+    supported, usable_rows = _supported_frames(mat_a, n_frames, n_terms)
 
     anchors = {m for m, _d, _t, w in ext_obs if ext_weights_scale > 0 and np.any(w > 0)}
     edges = [(m, n) for m, n, _dm, _dn, w in int_obs if int_weights_scale > 0 and np.any(w > 0)]
@@ -364,18 +385,7 @@ def solve_independent_step(n_frames: int, n_terms: int, ext_obs: list[tuple], in
         except ValueError:
             # A weak bridge to an underconstrained cluster can make the joint
             # system singular; fall back to solving anchored frames individually.
-            for m in active_component:
-                observations = [row for row in ext_obs if row[0] == m]
-                if not observations or ext_weights_scale <= 0:
-                    continue
-                design = np.vstack([row[1] for row in observations])
-                targets = np.vstack([row[2] for row in observations])
-                weights_m = np.sqrt(np.concatenate([row[3] for row in observations]))
-                weights_m /= max(float(weights_m.max()), 1.0)
-                try:
-                    outputs[m] = checked_lstsq(design * weights_m[:, None], targets * weights_m[:, None])
-                except ValueError:
-                    continue
+            _fit_anchored_frames(active_component, ext_obs, ext_weights_scale, outputs)
             continue
         outputs[active_component] = coefficients.reshape(len(active_component), n_terms, 2)
 

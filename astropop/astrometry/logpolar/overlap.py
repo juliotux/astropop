@@ -14,6 +14,31 @@ from .matcher import LogPolarMatcher
 from .types import LogPolarFrameInput
 
 
+def _validated_pairs(pairs: ArrayLike, n_source: int, n_target: int) -> tuple[np.ndarray, np.ndarray]:
+    links = np.asarray(pairs)
+    if (links.ndim != 2 or links.shape[1] != 2 or links.dtype.kind not in 'iu' or len(links) < 3):
+        raise ValueError('Expected at least three integer (source, anchor) pairs')
+    src, dst = links.T
+    if any(
+            len(np.unique(ids)) != len(ids) or ids.min() < 0 or ids.max() >= limit
+            for ids, limit in [(src, n_source), (dst, n_target)]):
+        raise ValueError('Invalid or repeated overlap indices')
+    return src, dst
+
+
+def _validate_geometry(source: np.ndarray, target: np.ndarray, allow_reflection: bool,
+                       scale_bounds: tuple[float, float]) -> None:
+    centered = source - source.mean(axis=0)
+    if np.linalg.matrix_rank(centered) < 2:
+        raise ValueError('Collinear overlap positions')
+    mapping = np.linalg.lstsq(centered, target - target.mean(axis=0), rcond=None)[0]
+    determinant = np.linalg.det(mapping)
+    scale = np.sqrt(abs(determinant))
+    lo, hi = scale_bounds
+    if (determinant < 0 and not allow_reflection) or not lo - 1e-10 <= scale <= hi + 1e-10:
+        raise ValueError('Invalid overlap parity or scale')
+
+
 def seed_overlaps(frames: Sequence[LogPolarFrameInput], anchor: int, pairs: dict[int, ArrayLike],
                   allow_reflection: bool, scale_bounds: tuple[float,
                                                               float]) -> tuple[list[LogPolarFrameInput], list[int]]:
@@ -33,28 +58,14 @@ def seed_overlaps(frames: Sequence[LogPolarFrameInput], anchor: int, pairs: dict
             continue
         xy = points(frame.xy, min_count=3)
         if i in pairs:
-            links = np.asarray(pairs[i])
-            if (links.ndim != 2 or links.shape[1] != 2 or links.dtype.kind not in 'iu' or len(links) < 3):
-                raise ValueError('Expected at least three integer (source, anchor) pairs')
-            src, dst = links.T
-            if any(
-                    len(np.unique(ids)) != len(ids) or ids.min() < 0 or ids.max() >= limit
-                    for ids, limit in [(src, len(xy)), (dst, len(target))]):
-                raise ValueError('Invalid or repeated overlap indices')
+            src, dst = _validated_pairs(pairs[i], len(xy), len(target))
         else:
             match = LogPolarMatcher(min_matches=max(6, int(0.25 * min(len(xy), len(target)))),
                                     allow_reflection=allow_reflection, scale_bounds=scale_bounds).match(xy, target)
             src, dst = match.matched_src_idx, match.matched_dst_idx
             if match.rms_px > 1.0:
                 raise ValueError('Unreliable overlap match')
-        if np.linalg.matrix_rank(xy[src] - xy[src].mean(axis=0)) < 2:
-            raise ValueError('Collinear overlap positions')
-        mapping = np.linalg.lstsq(xy[src] - xy[src].mean(axis=0), target[dst] - target[dst].mean(axis=0), rcond=None)[0]
-        determinant = np.linalg.det(mapping)
-        scale = np.sqrt(abs(determinant))
-        lo, hi = scale_bounds
-        if (determinant < 0 and not allow_reflection) or not lo - 1e-10 <= scale <= hi + 1e-10:
-            raise ValueError('Invalid overlap parity or scale')
+        _validate_geometry(xy[src], target[dst], allow_reflection, scale_bounds)
         xyz = radec_to_xyz(*base.initial_wcs.all_pix2world(target[dst], 0).T)
         seed = fit_tan_wcs(xy[src], xyz, crpix0=tuple((np.array(frame.image_shape[::-1]) - 1) / 2), allow_shear=False)
         # Check the actual supplied links as well as the nearest neighbours

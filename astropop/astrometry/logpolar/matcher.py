@@ -278,6 +278,44 @@ class LogPolarMatcher(BaseMatcher):
         rms = float(np.sqrt(np.mean(mr * mr)))
         return tf_sim, ms, md, rms
 
+    def _orientation_order(self, src: np.ndarray, dst: np.ndarray, dst_tree: RadiusKDTree,
+                           hypotheses: list[tuple[float, float, bool, float]],
+                           bin_size: float) -> tuple[list[int], int | None, int]:
+        order = list(range(len(hypotheses)))
+        preferred = None
+        top = 0
+        if self.adaptive_search and len(order) > 1:
+            # Use low-resolution translations to order the search. Always
+            # re-evaluate a winner at full resolution before accepting it.
+            previews = []
+            for i, (scale, theta, reflect, contrast) in enumerate(hypotheses):
+                counter('logpolar.previews')
+                trial = self._evaluate_orientation(src, dst, dst_tree, scale, theta, reflect, 3.0 * bin_size)
+                if trial is not None:
+                    previews.append((-len(trial[1]), trial[3], -contrast, i))
+            previews.sort()
+            if previews:
+                top = -previews[0][0]
+                runner = -previews[1][0] if len(previews) > 1 else 0
+                if top >= max(12, self.min_matches, 1.4 * runner):
+                    preferred = previews[0][-1]
+                    order.remove(preferred)
+                    order.insert(0, preferred)
+        return order, preferred, top
+
+    def _orientation_candidates(self, src: np.ndarray, dst: np.ndarray) -> list[tuple[float, float, bool, float]]:
+        if len(src) < self.min_matches or len(dst) < self.min_matches:
+            raise ValueError('Not enough points for LogPolarMatcher.')
+
+        peaks = self._stage1_log_polar_peaks(src[:min(len(src), self.max_pair_stars)],
+                                             dst[:min(len(dst), self.max_pair_stars)])
+        if not peaks:
+            raise RuntimeError('LogPolarMatcher found no valid log-polar pair histogram peaks.')
+
+        # Opposite orientations have the same undirected descriptor.
+        return [(scale, angle, reflect, contrast) for scale, theta, reflect, contrast in peaks
+                for angle in (theta, theta + np.pi)]
+
     @measured('logpolar.match')
     def match(self, src_xy: ArrayLike, dst_xy: ArrayLike) -> PointMatchResult:
         """Align ``src_xy`` onto ``dst_xy`` via 2-stage log-polar + shift FFT.
@@ -301,14 +339,7 @@ class LogPolarMatcher(BaseMatcher):
         """
         src = points(src_xy, 'src_xy')
         dst = points(dst_xy, 'dst_xy')
-        if len(src) < self.min_matches or len(dst) < self.min_matches:
-            raise ValueError('Not enough points for LogPolarMatcher.')
-
-        peaks = self._stage1_log_polar_peaks(src[:min(len(src), self.max_pair_stars)],
-                                             dst[:min(len(dst), self.max_pair_stars)])
-        if not peaks:
-            raise RuntimeError('LogPolarMatcher found no valid log-polar pair histogram peaks.')
-
+        hypotheses = self._orientation_candidates(src, dst)
         dst_tree = RadiusKDTree(dst)
         span_d = max(float(np.ptp(dst[:, 0])), float(np.ptp(dst[:, 1])), 10.0)
         bin_size = max(self.pixel_tol * 0.75, span_d / 256.0)
@@ -323,29 +354,7 @@ class LogPolarMatcher(BaseMatcher):
         best_d = np.empty(0, dtype=np.int32)
         early_stop = max(self.min_matches, int(0.8 * min(len(src), len(dst))))
 
-        # Opposite orientations have the same undirected descriptor.
-        hypotheses = [(scale, angle, reflect, contrast) for scale, theta, reflect, contrast in peaks
-                      for angle in (theta, theta + np.pi)]
-        order = list(range(len(hypotheses)))
-        preferred = None
-        top = 0
-        if self.adaptive_search and len(order) > 1:
-            # Use low-resolution translations to order the search. Always
-            # re-evaluate a winner at full resolution before accepting it.
-            previews = []
-            for i, (scale, theta, reflect, contrast) in enumerate(hypotheses):
-                counter('logpolar.previews')
-                trial = self._evaluate_orientation(src, dst, dst_tree, scale, theta, reflect, 3.0 * bin_size)
-                if trial is not None:
-                    previews.append((-len(trial[1]), trial[3], -contrast, i))
-            previews.sort()
-            if previews:
-                top = -previews[0][0]
-                runner = -previews[1][0] if len(previews) > 1 else 0
-                if top >= max(12, self.min_matches, 1.4 * runner):
-                    preferred = previews[0][-1]
-                    order.remove(preferred)
-                    order.insert(0, preferred)
+        order, preferred, top = self._orientation_order(src, dst, dst_tree, hypotheses, bin_size)
         best_id = len(order)
         for i in order:
             scale, theta, reflect, contrast = hypotheses[i]
