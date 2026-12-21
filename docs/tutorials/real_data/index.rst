@@ -18,13 +18,13 @@ documentation with all printed tables and figures embedded; download any
       - Load a FITS image into ``FrameData``, model 2D sky background and RMS, detect stars with ``daofind``, run ``aperture_photometry`` with ``PhotometryFlags``, inspect flux and local-sky distributions, fit a radial Moffat PSF, and compare fixed vs. ``r='auto'`` apertures.
     * - :doc:`real_data_hd5980`
       - HD 5980 in the SMC (OPD 60 cm + Ixon, *V* band) — *CCD reduction, WCS & calibration*
-      - Normalize comma-decimal FITS headers, build and inspect master bias/flat frames and histograms, calibrate and register science frames, measure aperture photometry in electrons, solve TAN-SIP WCS with Astrometry.net, and fit a *V*-band zero point against Gaia DR3 GSPC.
+      - Normalize comma-decimal FITS headers, build and inspect master bias/flat frames and histograms, calibrate and register science frames, measure aperture photometry in electrons, solve TAN-SIP WCS with QuadHash, and fit a *V*-band zero point against Gaia DR3 GSPC.
     * - :doc:`real_data_toi1853`
       - TOI 1853 (SPARC4 channel 1, *g* band) — *Differential light curve*
       - Build and inspect master bias/flat calibrations and histograms, measure reference-frame source flux/sky distributions, stream cross-correlation photometry without resampling, convert ``JD_UTC`` to ``BJD_TDB``, and vet comparison stars (isolating a Delta Scuti variable).
     * - :doc:`real_data_sparc4`
       - Hilt 781 (SPARC4 channel 1, ``L2`` + ``L4``) — *Dual-beam polarimetry*
-      - Build master zero and polarimetric dome-flat frames with histograms, classify Savart O/E pairs once, inspect O/E local-sky and Moffat beam profiles, solve ordinary-beam WCS with Astrometry.net, calibrate total intensity against Pan-STARRS1 DR2, and fit half-wave and quarter-wave Stokes parameters.
+      - Build master zero and polarimetric dome-flat frames with histograms, classify Savart O/E pairs once, inspect O/E local-sky and Moffat beam profiles, solve ordinary-beam WCS with QuadHash, calibrate total intensity against Pan-STARRS1 DR2, and fit half-wave and quarter-wave Stokes parameters.
 
 .. note::
 
