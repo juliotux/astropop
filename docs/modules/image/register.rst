@@ -4,25 +4,38 @@ Register images and measure transforms
 ======================================
 
 The :mod:`astropop.image.register` module estimates the relative motion between
-images and resamples them onto a reference image's pixel grid. All three
-methods work in pixel coordinates without a WCS or an external catalog.
+images and resamples them onto a reference image's pixel grid. Choose
+``algorithm`` to find corresponding features. For stellar methods,
+``transform`` then controls how their positions map between detectors.
+All four methods work without a WCS or an external catalog.
 
 .. list-table:: Choosing a registration method
     :header-rows: 1
-    :widths: 30 36 34
+    :widths: 26 37 37
 
     * - ``algorithm``
-      - Use it when
-      - Fitted motion
+      - When it helps
+      - What can go wrong
     * - ``'cross-correlation'``
-      - The same intensity structure is visible in both images.
-      - Translation
+      - Align translated images of extended emission or faint structure
+        without detecting individual stars.
+      - Ignores masks. A bright object leaving the field can move the
+        correlation peak. Rotation and scale changes blur the peak.
     * - ``'source-matching'``
-      - Stars drift between exposures at a fixed camera angle and scale.
-      - Translation
+      - Track small drifts at fixed orientation and scale. Each detected
+        star contributes equally, even when one is much brighter.
+      - Needs at least three common stars. Rotation or a change of scale
+        can spread the offsets over several peaks.
     * - ``'asterism-matching'``
-      - The field rotates or the pixel scale changes.
-      - Translation, rotation and uniform scale
+      - Use QuadHash to recover rotation and scale from distinctive
+        patterns, even when the brightest stars change rank.
+      - Searching many patterns costs time. With few stars, unrelated
+        patterns can agree by chance.
+    * - ``'delaunay'``
+      - Match local triangles in rich fields with rotation and scale
+        changes. Nearby stars limit the number of patterns to compare.
+      - Needs at least four consistent stars. Changing blends, repeated
+        patterns or very different detection depths can spoil the mesh.
 
 List interfaces: ``compute_shift_list`` and ``register_framedata_list``
 -----------------------------------------------------------------------
@@ -30,7 +43,8 @@ List interfaces: ``compute_shift_list`` and ``register_framedata_list``
 Use :func:`~astropop.image.register.register_framedata_list` with a non-empty
 list of :class:`~astropop.framedata.FrameData` objects of the same two-dimensional
 shape. The first frame is the reference by default. Set ``ref_image`` to another
-non-negative list index to choose a different reference.
+list index to choose a different reference. For example, ``-1`` selects
+the last exposure.
 
 This complete example creates a moving image displaced by minus four in x
 and plus three in y from the reference (left and up with ``origin='lower'``):
@@ -113,19 +127,9 @@ unchanged. Use ``inplace=True`` to modify the input frames.
 does not resample or modify the frames. Calling it before registration is
 optional: registration computes its own transforms.
 
-For long observing sequences with large cumulative drift where later frames
-share little or no overlap with ``ref_image``, pass ``progressive=True`` to
-:func:`~astropop.image.register.compute_shift_list`. In progressive mode,
-Astropop computes consecutive pairwise shifts outward from ``ref_image`` and
-accumulates them to report each frame's shift relative to ``ref_image``. When
-``skip_failure=True``, a failed frame receives ``[nan, nan]`` and subsequent
-frames register against the last valid frame. Using ``progressive=True`` with
-``algorithm='cross-correlation'`` emits a ``UserWarning`` because
-cross-correlation generally has lower per-step precision and cumulative summing
-can propagate large errors. For a sequence of small translations, try
-``algorithm='source-matching'`` or increase ``upsample_factor``. Progressive
-shifts add the translation components only. If the camera rotates, use
-the full transform from a direct match to the reference.
+Use direct matching (the default) when every exposure overlaps the
+reference. For a drifting field, see :ref:`registration-sequences` below
+for ways to use overlap between neighbors.
 
 Cross-correlation of image pixels
 ----------------------------------
@@ -147,17 +151,17 @@ ambiguity for periodic images still apply:
     >>> aligned = register_framedata_list(
     ...     frames, algorithm='cross-correlation', upsample_factor=10)  # doctest: +SKIP
 
-Detecting stars for both source-based methods
+Detecting stars for the stellar matchers
 ---------------------------------------------
 
-``SourceMatchingRegister`` and ``AsterismRegister`` estimate the background
+All three stellar matchers estimate the background
 and noise separately in each exposure. With the default
 ``detection_threshold=5``, the detector looks for sources five times the
 background RMS above the sky. ``max_control_points`` caps the number of
 brightest finite detections retained in each image (default 50). A star
 can change its rank or disappear between frames. Positions determine which
 stars correspond. To guard against accidental matches in crowded fields,
-both methods require at least 30% of the smaller set of control points
+these methods require at least 30% of the smaller set of control points
 to agree. For example, with 50 detections in each image, at least 15
 must match. Sparse fields still need at least three stars for translation
 or triangle matching and four for a quad.
@@ -207,7 +211,7 @@ the separation between stars changes. :class:`~astropop.image.register.AsterismR
 uses :class:`~astropop.astrometry.matchers.QuadHashMatcher` to compare
 patterns of four stars [3]_. With three to five control points in the
 smaller list it uses triangles. The matcher checks how many other stars
-agree with each candidate within one pixel and fits a similarity transform
+agree with each candidate within one pixel and by default fits a similarity
 without reflection. The allowed scale range is 0.5 to 2.
 A final fit rejects large residuals when enough matched stars remain.
 
@@ -221,6 +225,169 @@ asterism-matching
 Use several well-separated stars across the field. With only a few stars
 the available patterns can be ambiguous. For an example with a known
 rotation and scale, see :doc:`../../tutorials/diagnostics/registration_diagnostics`.
+
+Local triangles with Delaunay matching
+---------------------------------------
+
+:class:`~astropop.image.register.DelaunayRegister` connects neighboring
+centroids in a Delaunay triangulation. Following Pál & Bakos [4]_, it
+also considers triangles formed within each star's immediate neighborhood.
+This gives a star several ways to vote for its counterpart if a missing
+neighbor changes the triangulation.
+
+Dividing the two shorter sides by the longest removes scale. Ordering the
+vertices by their opposite sides gives a consistent way to compare the
+direction around each triangle. The matcher pairs similar triangles with
+the same orientation, then tests pairs of high-vote stars against the
+whole field. Like QuadHash, it searches scales from 0.5 to 2 and assumes
+the images have the same handedness.
+
+Build a small series of exposures with independent sky noise. The stars
+move together, so a single offset should explain each frame.
+
+>>> gy, gx = np.indices((128, 160))
+>>> rng = np.random.default_rng(103)
+>>> field = rng.uniform([14, 14], [145, 113], (30, 2))
+
+>>> def exposure(dx, dy):
+...     pixels = rng.normal(100, 1, gx.shape)
+...     for i, (a, b) in enumerate(field):
+...         # Move the centroid before sampling the star on the detector.
+...         r2 = (gx - a - dx)**2 + (gy - b - dy)**2
+...         pixels += (200 + 30*i) * np.exp(-r2 / 4)
+...     return FrameData(pixels)
+
+>>> sequence = [exposure(*d) for d in [(0, 0), (4, -3), (-4, 5), (2, 6)]]
+
+>>> # Round only for display. The centroids retain subpixel precision.
+>>> offsets = compute_shift_list(sequence, algorithm='delaunay')
+>>> print(np.rint(offsets).astype(int).tolist())
+[[0, 0], [4, -3], [-4, 5], [2, 6]]
+
+Choosing the geometry of a stellar fit
+--------------------------------------
+
+Start with the simplest model that explains the offsets of stars across
+the detector. Changing ``transform`` affects the fit *after* finding
+candidate pairs. For example, a polynomial cannot rescue a failed
+translation search in a strongly rotated field.
+
+* ``'translation'`` fits one offset for all stars. This is the default
+  for ``'source-matching'``.
+* ``'euclidean'`` adds rotation while keeping the pixel scale fixed.
+  Use it when the detector rotates and the optics are stable.
+* ``'similarity'`` also allows uniform magnification. This is the default
+  for ``'asterism-matching'`` and ``'delaunay'``.
+* ``'affine'`` allows independent scale changes and shear. Try it when
+  the residual displacement increases linearly along one axis.
+* ``'polynomial'`` fits two surfaces for the x and y displacements.
+  Try it when the residuals curve across the field. Use widely
+  distributed control stars and start with ``order=2``.
+
+For an affine or polynomial fit, the two pattern matchers allow four
+pixels of initial mismatch to accommodate deviations from a similarity.
+The fit rejects large residuals. A polynomial of total degree :math:`d`
+has :math:`(d+1)(d+2)/2` terms per axis, evaluated about the detector
+center with each axis scaled by half its length. The fit requires at
+least one extra star beyond the number of terms, hence 7, 11 or 16
+stars for orders 2, 3 or 4, respectively. The 30% agreement rule also
+applies. A narrow window can leave the corners poorly constrained.
+
+>>> # Compare a fitted point with its predicted position in exposure 1.
+>>> local = SourceMatchingRegister(transform='polynomial', order=2)
+>>> mapping = local.compute_transform(sequence[0].data, sequence[1].data)
+>>> print(np.rint(mapping([[80., 64.]])).astype(int).tolist())
+[[84, 61]]
+
+Check residuals on independent stars near the corners as well as the
+center. If the extra terms only improve the stars used in the fit, keep
+the simpler model. The numerical inverse assumes mild, smooth distortion
+and can fail when extrapolating a high-order fit.
+
+Using a detector calibration
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When all exposures share a known distortion, pass an Astropy ``Sip``
+object or a ``WCS`` containing SIP [5]_ as ``distortion``. Astropop uses
+the SIP pixel correction only. The calibration must correspond to the
+actual detector origin, binning and orientation of every input frame.
+
+For a correction :math:`D` and motion :math:`T` in corrected pixels,
+the sampling map is :math:`D^{-1}(T(D(x)))`. Thus the output keeps the
+reference image's distortion. The inverse is evaluated iteratively using
+the forward coefficients, so the optional inverse SIP terms are unnecessary.
+
+>>> from astropy.wcs import Sip
+
+>>> # Illustrate a small radial correction around the FITS reference pixel.
+>>> a = np.zeros((4, 4))
+>>> a[3, 0] = a[1, 2] = -1e-7
+>>> calibration = Sip(a, a.T.copy(), None, None, [80.5, 64.5])
+
+>>> # For observations, replace calibration with the measured detector SIP.
+>>> corrected = register_framedata_list(sequence, algorithm='source-matching',
+...                                     distortion=calibration)
+>>> print(corrected[-1].shape)
+(128, 160)
+
+.. _registration-sequences:
+
+Progressive matching and joint refinement
+------------------------------------------
+
+Both list functions accept ``progressive=True``. Choose a reference near
+the middle of a long drift to shorten the chains. Astropop walks outward
+in each direction, matching each exposure to the last successful one.
+For example, starting at frame 1, the map to frame 3 is
+:math:`T_{2\to3}(T_{1\to2}(x))`. This preserves rotation, scale and
+spatially varying displacements. Each original image is sampled only once.
+
+>>> # The offsets are now relative to exposure 1, including exposure 0.
+>>> offsets = compute_shift_list(sequence, algorithm='source-matching',
+...                              ref_image=1, progressive=True)
+>>> print(np.rint(offsets).astype(int).tolist())
+[[-4, 3], [0, 0], [-8, 8], [-2, 9]]
+
+Each link can introduce error. Progressive cross-correlation emits a
+warning because a small bias at each step can become a large drift.
+Increasing ``upsample_factor`` improves peak sampling. A good chain can
+locate a frame entirely outside the reference footprint, in which case
+its registered image contains only masked fill pixels.
+
+For stellar matches, ``bundle_adjustment=True`` refines the direct or
+progressive solution using repeated observations of the same stars.
+Astropop projects detections into a common plane and connects mutual
+nearest neighbors within 1.5 pixels, including stars absent from the
+reference. A weighted least-squares fit then solves for a position per
+star and a transform per exposure, holding the reference fixed [6]_.
+Large residuals receive less weight. This costs an additional solve and
+relies on reliable initial matches. Use it when a star appears in several
+overlapping images and pairwise errors accumulate.
+
+>>> aligned_series = register_framedata_list(
+...     sequence, algorithm='source-matching', ref_image=1,
+...     progressive=True, bundle_adjustment=True)
+>>> print(len(aligned_series))
+4
+
+Use ``bundle_adjustment='shared'`` to estimate one detector correction
+from a dithered sequence when no SIP calibration is available. It fits
+polynomial terms of degree 2 through ``order`` in common, with separate
+translations or similarities for each exposure. Sample different parts
+of the detector in both axes. Pure drift along one line can leave some
+coefficients undetermined.
+
+>>> # Fit the common distortion using the two-dimensional dither pattern.
+>>> offsets = compute_shift_list(sequence, algorithm='source-matching',
+...                              bundle_adjustment='shared', order=2)
+>>> print(np.rint(offsets).astype(int).tolist())
+[[0, 0], [4, -3], [-4, 5], [2, 6]]
+
+The default ``bundle_adjustment=False`` keeps the pairwise estimates.
+Neither joint mode supports ``'euclidean'`` or cross-correlation. Use ``True``
+for joint fitting with a known SIP. If the joint fit fails, the
+default is to raise an error. With ``skip_failure=True`` Astropop logs
+the failure and retains the successful pairwise estimates.
 
 Registration window
 -------------------
@@ -249,7 +416,7 @@ Measured shifts (dx, dy): [[0.0, 0.0], [-4.0, 3.0]]
 Largest windowed image difference: 0.000
 
 The same window is selected in every image. Choose a region large enough to
-contain common features despite the expected motion. All three methods support
+contain common features despite the expected motion. All four methods support
 windows. Source detection and background estimation use only the selected
 pixels. Cross-correlation requires real-space input when a window
 is used; combining a window with ``space='fourier'`` raises ``ValueError``.
@@ -278,15 +445,18 @@ displacement, ``(+4, -3)``: right and down with ``origin='lower'``.
 For a transform containing rotation or scale, the translation is one component
 of the full transform about the image origin, not the displacement of every
 star. ``compute_shift_list`` returns only that translation component. Use
-``compute_transform`` to obtain the full transform. The executed
-:doc:`../../tutorials/diagnostics/registration_diagnostics` example includes rotation/scale,
-coordinate correction with ``transform.inverse`` and a valid-footprint check.
+``compute_transform`` to obtain the full transform. For a polynomial,
+SIP or shared distortion map, the shift is the displacement at the detector
+center and the angle describes the local direction of the x axis there.
+The :doc:`../../tutorials/diagnostics/registration_diagnostics` example covers
+rotation, scale, coordinate correction with ``transform.inverse`` and a valid-footprint check.
 
 Methods: ``compute_transform``, ``register_image`` and ``register_framedata``
 -----------------------------------------------------------------------------
 
 Create :class:`~astropop.image.register.CrossCorrelationRegister`,
-:class:`~astropop.image.register.SourceMatchingRegister` or
+:class:`~astropop.image.register.SourceMatchingRegister`,
+:class:`~astropop.image.register.DelaunayRegister` or
 :class:`~astropop.image.register.AsterismRegister` to work with one pair of
 images. Algorithm options and ``window`` belong in the constructor:
 
@@ -312,8 +482,12 @@ Largest registered difference: 0.000
 >>> print('FrameData result shape:', result.shape)
 FrameData result shape: (96, 128)
 
-``compute_transform`` returns a scikit-image transform without changing the
-arrays. ``register_image`` returns the aligned NumPy array, a boolean mask
+``compute_transform`` leaves both arrays unchanged. Linear models return
+a scikit-image transform. Nonlinear models return a callable map with
+the same ``mapping(xy)`` and ``mapping.inverse(xy)`` conventions for
+arrays of shape ``(N, 2)``. A single matrix cannot represent these maps.
+
+``register_image`` returns the aligned NumPy array, a boolean mask
 (``True`` marks invalid pixels), and the transform. ``register_framedata``
 returns a ``FrameData`` and supports ``inplace=True`` for the moving frame.
 
@@ -327,11 +501,11 @@ image are filled with ``cval`` and masked. ``cval`` can be a number, ``'median'`
 image, even when registration uses a window.
 
 ``clip_output=True`` trims all output frames using the measured translations.
-This cropping does not account for rotation or scale, so it is not a guarantee
-of a fully valid common footprint for asterism matching. Check output masks
-when selecting pixels for further analysis.
+Rotation, scale and distortion can still leave invalid regions inside
+the cropped image. Check output masks when selecting pixels for further
+analysis.
 
-Cross-correlation ignores masks during estimation. Both source-based methods
+Cross-correlation ignores masks during estimation. All stellar matchers
 pass the image masks to background estimation and the built-in detectors.
 Custom detectors receive only their configured arguments.
 Registration resamples the moving-image mask with nearest-neighbor
@@ -379,9 +553,6 @@ Invalid algorithm choices, incompatible frame lists, and invalid constructor
 options still raise errors before per-frame processing. Check the returned
 shifts, masks, or metadata before using a batch in later reductions.
 
-
-
-
 Input and result diagnostics
 ----------------------------
 
@@ -407,7 +578,7 @@ Input and result diagnostics
 Measured performance and accuracy
 ---------------------------------
 
-The following benchmark compares all three registration methods on noisy
+The following benchmark compares the three original methods on noisy
 1024 × 1024 images of the Gaia DR3 field around Barnard's star. It uses the
 catalog and photometric model described in the
 :doc:`astrometry benchmark <../astrometry/algorithms_benchmark>`, with
@@ -590,6 +761,12 @@ References
 .. [2] Bertin (2006), Automatic Astrometric and Photometric Calibration
    with SCAMP, :bibcode:`2006ASPC..351..112B`.
 .. [3] Lang et al. (2010), Astrometry.net, :doi:`10.1088/0004-6256/139/5/1782`.
+
+.. [4] Pál & Bakos (2006), `Astrometry in Wide-field Surveys
+   <https://arxiv.org/abs/astro-ph/0609658>`_.
+.. [5] Shupe et al. (2005), The SIP Convention, :bibcode:`2005ASPC..347..491S`.
+.. [6] Saunders (2024), `Astrometric Calibration in the LSST Pipeline
+   <https://dmtn-266.lsst.io/DMTN-266.pdf>`_, Rubin Observatory, DMTN-266.
 
 Reference/API
 -------------

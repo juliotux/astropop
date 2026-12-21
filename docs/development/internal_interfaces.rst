@@ -14,7 +14,10 @@ Registration
 
 .. autoclass:: astropop.image.register._SourceRegister
     :show-inheritance:
-    :members: _centroids, _match
+    :members: _centroids, _pairs, _match
+
+.. autoclass:: astropop.image.register.transforms.PixelMap
+    :members: inverse
 
 Online catalogs
 ---------------
