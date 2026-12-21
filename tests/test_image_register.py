@@ -5,7 +5,7 @@ import warnings
 
 import pytest
 import numpy as np
-from astropop.image.register import AsterismRegister, \
+from astropop.image.register import AsterismRegister, DelaunayRegister, \
                                     SourceMatchingRegister, \
                                     CrossCorrelationRegister, \
                                     register_framedata_list, \
@@ -748,3 +748,214 @@ class Test_Register_FrameData_List:
             compute_shift_list([frame], ref_image=2)
         with pytest.raises(IndexError, match='ref_image'):
             compute_shift_list([frame], ref_image=-2, progressive=True)
+
+
+class TestStellarGeometry:
+    """Verify registration against known sky motion and detector coordinates."""
+
+    center = np.array([95.5, 79.5])
+    stars = np.random.default_rng(15).uniform([20, 20], [160, 140], (40, 2))
+    offsets = np.array([[0, 0], [8, -6], [-7, 6], [6, 8], [-5, -7]])
+    window = (slice(7, 155), slice(8, 180))
+
+    @staticmethod
+    def _detector(fields, origin=(0, 0)):
+        # Separate geometric accuracy from noisy centroid measurement.
+        def detect(image, *args):
+            xy = fields[int(image[0, 0])] - origin
+            return dict(x=xy[:, 0], y=xy[:, 1], flux=np.arange(len(xy)))
+        return detect
+
+    @staticmethod
+    def _frames(count):
+        return [FrameData(np.full((160, 192), float(i)), uncertainty=2) for i in range(count)]
+
+    @classmethod
+    def _raw(cls, ideal):
+        # Analytic inverse of a separable quadratic SIP, with no AP/BP.
+        a = np.array([0.00045, -0.00035])
+        return cls.center + (np.sqrt(1 + 4 * a * (ideal - cls.center)) - 1) / (2 * a)
+
+    @classmethod
+    def _wcs(cls):
+        from astropy.wcs import Sip, WCS
+
+        a, b = np.zeros((3, 3)), np.zeros((3, 3))
+        a[2, 0], b[0, 2] = 0.00045, -0.00035
+        wcs = WCS(naxis=2)
+        wcs.sip = Sip(a, b, None, None, cls.center + 1)
+        return wcs
+
+    @pytest.mark.parametrize('algorithm', ['source-matching', 'delaunay', 'asterism-matching'])
+    @pytest.mark.parametrize('order', [2, 3, 4])
+    def test_polynomial(self, algorithm, order):
+        def warp(xy):
+            u, v = ((xy - self.center) / 80).T
+            return xy + np.column_stack((0.6 * u**order - v * u, -0.75 * v**order)) + [2, -3]
+
+        src = self.stars
+        dst = warp(src)[::-1]
+        frames = self._frames(2)
+        options = dict(detection_function=self._detector([src, dst], [8, 7]), window=self.window,
+                       transform='polynomial', order=order)
+        cls = {'delaunay': DelaunayRegister, 'source-matching': SourceMatchingRegister,
+               'asterism-matching': AsterismRegister}[algorithm]
+        model = cls(**options).compute_transform(frames[0].data, frames[1].data)
+        # Check stars withheld from both matching and fitting.
+        probe = np.array([[16., 25.], [82., 93.], [142., 110.]])
+        np.testing.assert_allclose(model(probe), warp(probe), atol=1e-7)
+        np.testing.assert_allclose(model.inverse(warp(probe)), probe, atol=2e-6)
+        np.testing.assert_allclose(compute_shift_list(frames, algorithm, **options)[1], [2, -3], atol=1e-7)
+
+    def test_delaunay_rotated_images(self):
+        rng = np.random.default_rng(13)
+        stars = rng.uniform(40, 216, (40, 2))
+        from skimage.transform import SimilarityTransform
+
+        expected = SimilarityTransform(rotation=0.23, scale=0.92, translation=[30., -18.])
+        frames = []
+        for xy in (stars[:-4], expected(stars[4:])[::-1]):
+            flux = np.linspace(1e4, 5e4, len(xy))
+            image = gen_image((256, 256), *xy.T, flux, sky=100, rdnoise=1, sigma=1.3, skip_poisson=True)
+            frames.append(FrameData(image))
+        shifts = compute_shift_list(frames, 'delaunay')
+        np.testing.assert_allclose(shifts[1], expected.translation, atol=0.15)
+        aligned = register_framedata_list(frames, 'delaunay')
+        assert aligned[1].meta['astropop registration_rot'] == pytest.approx(np.rad2deg(0.23), abs=0.05)
+        assert aligned[1].meta['astropop registration'] == 'delaunay'
+
+    @pytest.mark.parametrize('bad', ['line', 'random', 'few'])
+    def test_delaunay_no_consensus(self, bad):
+        xy = self.stars
+        if bad == 'line':
+            xy = np.column_stack((xy[:, 0], xy[:, 0]))
+        elif bad == 'random':
+            xy = np.random.default_rng(25).uniform(10, 150, xy.shape)
+        else:
+            xy = xy[:2]
+        with pytest.raises((ValueError, RuntimeError)):
+            compute_shift_list(self._frames(2), 'delaunay', detection_function=self._detector([self.stars, xy]))
+
+    @pytest.mark.parametrize('bundle', [False, True])
+    @pytest.mark.parametrize('family', ['similarity', 'affine', 'polynomial'])
+    def test_progressive_rotation(self, family, bundle):
+        from skimage.transform import SimilarityTransform
+
+        frames = self._frames(5)
+        poses = [SimilarityTransform(rotation=i * 0.04, scale=1.01**i, translation=[4*i, -2*i])
+                 for i in range(-2, 3)]
+        fields = [pose(self.stars) for pose in poses]
+        opts = dict(ref_image=-3, progressive=True, bundle_adjustment=bundle, transform=family,
+                    detection_function=self._detector(fields))
+        shifts = compute_shift_list(frames, 'delaunay', **opts)
+        point = self.center if family == 'polynomial' else np.zeros(2)
+        expected = [pose(point)[0] - point for pose in poses]
+        np.testing.assert_allclose(shifts, expected, atol=1e-5)
+        aligned = register_framedata_list(frames, 'delaunay', **opts)
+        for result, pose in zip(aligned, poses):
+            assert result.meta['astropop registration_rot'] == pytest.approx(np.rad2deg(pose.rotation), abs=1e-5)
+
+    @pytest.mark.parametrize('mode', ['sip', 'wcs', 'shared'])
+    def test_distortion(self, mode):
+        fields = [self._raw(self.stars + delta) for delta in self.offsets]
+        frames = self._frames(len(fields))
+        opts = dict(window=self.window, detection_function=self._detector(fields, [8, 7]), progressive=True)
+        if mode == 'shared':
+            opts.update(bundle_adjustment='shared')
+        else:
+            wcs = self._wcs()
+            opts.update(distortion=wcs.sip if mode == 'sip' else wcs, bundle_adjustment=mode == 'wcs')
+        shifts = compute_shift_list(frames, 'source-matching', **opts)
+        expected = self._raw(self.center + self.offsets) - self.center
+        np.testing.assert_allclose(shifts, expected, atol=0.004 if mode == 'shared' else 2e-6)
+
+        # A linear intensity ramp measures the actual sampling position at
+        # a held-out detector pixel, independent of the metadata.
+        frames[-1].data[20:140, 20:170] = np.arange(20., 170.)
+        aligned = register_framedata_list(frames, 'source-matching', **opts)
+        star = np.array([56., 67.])
+        ideal = star + (star - self.center)**2 * [0.00045, -0.00035]
+        sample = self._raw(ideal + self.offsets[-1])
+        assert aligned[-1].data[67, 56] == pytest.approx(sample[0], abs=0.01)
+        assert aligned[-1].mask[:, 0].all()
+        assert np.isnan(aligned[-1].uncertainty[0, 0])
+        assert aligned[-1].uncertainty[67, 56] == pytest.approx(2)
+        assert frames[-1].data[67, 56] == 56
+
+    def test_euclidean(self):
+        from skimage.transform import SimilarityTransform
+
+        rigid = SimilarityTransform(rotation=0.1, translation=[2, 4])
+        fields = [self.stars, rigid(self.stars)]
+        detector = self._detector(fields)
+        reg = DelaunayRegister(transform='euclidean', detection_function=detector)
+        model = reg.compute_transform(*(f.data for f in self._frames(2)))
+        np.testing.assert_allclose(model(self.stars), fields[1], atol=1e-8)
+
+    @pytest.mark.parametrize('options', [dict(transform='unknown'), dict(transform='polynomial', order=5),
+                                         dict(distortion='bad'), dict(bundle_adjustment='unknown'),
+                                         dict(bundle_adjustment='shared', transform='affine'),
+                                         dict(bundle_adjustment=True, transform='euclidean')])
+    def test_invalid_configuration(self, options):
+        with pytest.raises(ValueError):
+            compute_shift_list(self._frames(2), 'source-matching', skip_failure=True, **options)
+
+    def test_degenerate_shared_solution(self):
+        frames = self._frames(3)
+        fields = [self.stars + [5*i, 0] for i in range(3)]
+        opts = dict(bundle_adjustment='shared', detection_function=self._detector(fields))
+        with pytest.raises(ValueError, match='rank deficient'):
+            compute_shift_list(frames, 'source-matching', **opts)
+        shifts = compute_shift_list(frames, 'source-matching', skip_failure=True, **opts)
+        np.testing.assert_allclose(shifts, [[0, 0], [5, 0], [10, 0]], atol=1e-8)
+
+    def test_progressive_skips_broken_link(self):
+        # No direct overlap between the first and last catalogs.
+        stars = np.random.default_rng(39).uniform([0, 15], [450, 135], (180, 2))
+        fields = []
+        for dx in (0, -65, -130, -130, -195, -260):
+            xy = stars + [dx, 0]
+            fields.append(xy[(xy[:, 0] > 0) & (xy[:, 0] < 192)])
+        fields[2] = fields[2][:1]
+        frames = self._frames(len(fields))
+        opts = dict(detection_function=self._detector(fields), skip_failure=True, max_control_points=100,
+                    progressive=True, bundle_adjustment=True)
+        shifts = compute_shift_list(frames, 'source-matching', **opts)
+        np.testing.assert_allclose(shifts[-1], [-260, 0], atol=1e-6)
+        assert np.isnan(shifts[2]).all()
+        result = register_framedata_list(frames, 'source-matching', inplace=True, **opts)
+        assert all(a is b for a, b in zip(result, frames))
+        assert result[2].meta['astropop registration'] == 'failed'
+        assert result[2].mask.all()
+        assert result[-1].meta['astropop registration_shift_x'] == pytest.approx(-260)
+        assert result[-1].mask.all()
+
+    def test_unknown_detector_is_not_an_unknown_algorithm(self):
+        with pytest.raises(KeyError, match='missing-detector'):
+            compute_shift_list(self._frames(2), 'source-matching', detection_function='missing-detector')
+
+    def test_windowed_sip_pair(self):
+        fields = [self._raw(self.stars + delta) for delta in self.offsets[:2]]
+        reg = SourceMatchingRegister(window=self.window, distortion=self._wcs(),
+                                     detection_function=self._detector(fields, [8, 7]))
+        model = reg.compute_transform(*(frame.data for frame in self._frames(2)))
+        # Test both directions outside the detection window as well as inside.
+        probe = np.array([[3., 5.], [50., 75.], [179., 152.]])
+        expected = self._raw(probe + self.offsets[1])
+        np.testing.assert_allclose(model(self._raw(probe)), expected, atol=2e-6)
+        np.testing.assert_allclose(model.inverse(expected), self._raw(probe), atol=2e-6)
+
+    def test_polynomial_insufficient_stars(self):
+        fields = [self.stars[:6] + delta for delta in self.offsets[:2]]
+        with pytest.raises(RuntimeError, match='at least 7'):
+            compute_shift_list(self._frames(2), 'source-matching', transform='polynomial',
+                               detection_function=self._detector(fields))
+
+    def test_progressive_correlation_with_identical_neighbor(self):
+        image = np.zeros((64, 64))
+        image[20:25, 25:33] = 1
+        frames = [FrameData(np.roll(image, dx, axis=1)) for dx in [0, 3, 3, 6]]
+        with pytest.warns(UserWarning, match='cross-correlation'):
+            aligned = register_framedata_list(frames, progressive=True, cval=0)
+        for frame in aligned:
+            np.testing.assert_allclose(frame.data, image, atol=1e-8)
