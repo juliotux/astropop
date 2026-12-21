@@ -399,64 +399,16 @@ PyObject* pack_quads_tuple(
     return tuple.release();
 }
 
-}  // namespace
+bool valid_quad_bounds(double lower, double upper, Py_ssize_t limit) {
+    return std::isfinite(lower) && std::isfinite(upper) && lower >= 0 &&
+           upper > 0 && upper >= lower && limit >= 0;
+}
 
-/// Python binding target: `astropop.astrometry._core.extract_quads_c(pts, min_diam, max_diam, n_dim, max_quads, circle_cut, timeout_s=-1.0)`.
-PyObject* py_extract_quads_c(
-    PyObject* /*self*/,  // Unused module handle.
-    PyObject* args       // Positional tuple `(pts, min_diam, max_diam, n_dim, max_quads, circle_cut[, timeout_s])`.
-) {
-    PyObject* pts_obj = nullptr;
-    double min_diam = 0.0, max_diam = 0.0, timeout_s = -1.0;
-    int n_dim = 4, circle_cut = 1;
-    Py_ssize_t max_quads = 100000;
-    const auto start_time = std::chrono::steady_clock::now();
-
-    if (!PyArg_ParseTuple(
-            args, "Oddini|d",
-            &pts_obj, &min_diam, &max_diam, &n_dim, &max_quads, &circle_cut, &timeout_s)) {
-        return nullptr;
-    }
-    if (!std::isfinite(timeout_s) || (timeout_s < 0.0 && timeout_s != -1.0)) {
-        PyErr_SetString(PyExc_ValueError, "timeout must be -1 or nonnegative");
-        return nullptr;
-    }
-    const auto check_time = [&]() {
-        if (timeout_s >= 0.0 &&
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count() >=
-                timeout_s) {
-            throw DeadlineExceeded();
-        }
-    };
-    check_time();
-    if (n_dim != 3 && n_dim != 4) {
-        PyErr_SetString(PyExc_ValueError, "n_dim must be 3 or 4");
-        return nullptr;
-    }
-
-    PyArrayObject* pts_arr = reinterpret_cast<PyArrayObject*>(
-        PyArray_FROM_OTF(pts_obj, NPY_FLOAT64, kNativeInFlags));
-    PyRef pts_arr_owner(reinterpret_cast<PyObject*>(pts_arr));
-    if (!pts_arr || !valid_points(pts_arr, 2)) {
-        return nullptr;
-    }
-    if (!std::isfinite(min_diam) || !std::isfinite(max_diam) || min_diam < 0 ||
-        max_diam <= 0 || max_diam < min_diam || max_quads < 0) {
-        PyErr_SetString(PyExc_ValueError, "invalid diameter bounds or max_quads");
-        return nullptr;
-    }
-
-    // Copy coordinate columns into pure C++ vectors so the NumPy input handle can be
-    // released safely before entering the GIL-free OpenMP region.
-    const int32_t n = static_cast<int32_t>(PyArray_DIM(pts_arr, 0));
-    std::vector<double> xs, ys;
-    split_xy_columns(static_cast<const double*>(PyArray_DATA(pts_arr)), n, xs, ys);
-    pts_arr_owner.reset();
-
-    const double min_d2 = min_diam * min_diam;
-    const double max_d2 = max_diam * max_diam;
-    const bool use_circle = (circle_cut != 0);
-
+template <typename CheckTime>
+std::vector<QuadCandidate> planar_quads(const std::vector<double>& xs, const std::vector<double>& ys,
+                                        double min_d2, double max_d2, int n_dim, bool use_circle,
+                                        Py_ssize_t max_quads, const CheckTime& check_time) {
+    const auto n = static_cast<int32_t>(xs.size());
     std::vector<QuadCandidate> results;
     {
         AllowThreads allow_threads;
@@ -519,54 +471,13 @@ PyObject* py_extract_quads_c(
         results = merge_bounded_thread_quads(thread_bufs, max_quads);
         check_time();
     }
-
-    return pack_quads_tuple(results, n_dim);
+    return results;
 }
 
-/// Python binding target: `astropop.astrometry._core.build_sky_quads_c(stars_xyz, chord_l, chord_u, dimquads, max_per_star, max_quads)`.
-PyObject* py_build_sky_quads_c(
-    PyObject* /*self*/,  // Unused module handle.
-    PyObject* args       // Positional tuple `(stars_xyz, chord_l, chord_u, dimquads, max_per_star, max_quads)`.
-) {
-    PyObject* stars_obj = nullptr;
-    double chord_l = 0.0, chord_u = 0.0;
-    int dimquads = 4;
-    Py_ssize_t max_per_star = 32, max_quads = 200000;
-
-    if (!PyArg_ParseTuple(
-            args, "Oddinn",
-            &stars_obj, &chord_l, &chord_u, &dimquads, &max_per_star, &max_quads)) {
-        return nullptr;
-    }
-    if (dimquads != 3 && dimquads != 4) {
-        PyErr_SetString(PyExc_ValueError, "dimquads must be 3 or 4");
-        return nullptr;
-    }
-
-    PyArrayObject* stars_arr = reinterpret_cast<PyArrayObject*>(
-        PyArray_FROM_OTF(stars_obj, NPY_FLOAT64, kNativeInFlags));
-    PyRef stars_arr_owner(reinterpret_cast<PyObject*>(stars_arr));
-    if (!stars_arr || !valid_points(stars_arr, 3)) {
-        return nullptr;
-    }
-    if (!std::isfinite(chord_l) || !std::isfinite(chord_u) || chord_l < 0 ||
-        chord_u <= 0 || chord_u < chord_l || max_per_star < 0 || max_quads < 0) {
-        PyErr_SetString(PyExc_ValueError, "invalid chord bounds or quad limits");
-        return nullptr;
-    }
-
-    const int32_t n = static_cast<int32_t>(PyArray_DIM(stars_arr, 0));
-    const double* stars = static_cast<const double*>(PyArray_DATA(stars_arr));
-    std::vector<double> sx(n), sy(n), sz(n);
-    for (int32_t i = 0; i < n; ++i) {
-        sx[i] = stars[3 * i + 0];
-        sy[i] = stars[3 * i + 1];
-        sz[i] = stars[3 * i + 2];
-    }
-    stars_arr_owner.reset();
-
-    const double chord_l2 = chord_l * chord_l;
-    const double chord_u2 = chord_u * chord_u;
+std::vector<QuadCandidate> sky_quads(const std::vector<double>& sx, const std::vector<double>& sy,
+                                     const std::vector<double>& sz, double chord_l2, double chord_u2,
+                                     int dimquads, Py_ssize_t max_per_star, Py_ssize_t max_quads) {
+    const auto n = static_cast<int32_t>(sx.size());
     std::vector<QuadCandidate> results;
 
     {
@@ -615,7 +526,114 @@ PyObject* py_build_sky_quads_c(
 
         results = deduplicate_and_cap_sky_quads(per_star_bufs, dimquads, max_quads);
     }
+    return results;
+}
 
+}  // namespace
+
+/// Python binding target: `astropop.astrometry._core.extract_quads_c(pts, min_diam, max_diam, n_dim, max_quads, circle_cut, timeout_s=-1.0)`.
+PyObject* py_extract_quads_c(
+    PyObject* /*self*/,  // Unused module handle.
+    PyObject* args       // Positional tuple `(pts, min_diam, max_diam, n_dim, max_quads, circle_cut[, timeout_s])`.
+) {
+    PyObject* pts_obj = nullptr;
+    double min_diam = 0.0, max_diam = 0.0, timeout_s = -1.0;
+    int n_dim = 4, circle_cut = 1;
+    Py_ssize_t max_quads = 100000;
+    const auto start_time = std::chrono::steady_clock::now();
+
+    if (!PyArg_ParseTuple(
+            args, "Oddini|d",
+            &pts_obj, &min_diam, &max_diam, &n_dim, &max_quads, &circle_cut, &timeout_s)) {
+        return nullptr;
+    }
+    if (!std::isfinite(timeout_s) || (timeout_s < 0.0 && timeout_s != -1.0)) {
+        PyErr_SetString(PyExc_ValueError, "timeout must be -1 or nonnegative");
+        return nullptr;
+    }
+    const auto check_time = [&]() {
+        if (timeout_s >= 0.0 &&
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count() >=
+                timeout_s) {
+            throw DeadlineExceeded();
+        }
+    };
+    check_time();
+    if (n_dim != 3 && n_dim != 4) {
+        PyErr_SetString(PyExc_ValueError, "n_dim must be 3 or 4");
+        return nullptr;
+    }
+
+    PyArrayObject* pts_arr = reinterpret_cast<PyArrayObject*>(
+        PyArray_FROM_OTF(pts_obj, NPY_FLOAT64, kNativeInFlags));
+    PyRef pts_arr_owner(reinterpret_cast<PyObject*>(pts_arr));
+    if (!pts_arr || !valid_points(pts_arr, 2)) {
+        return nullptr;
+    }
+    if (!valid_quad_bounds(min_diam, max_diam, max_quads)) {
+        PyErr_SetString(PyExc_ValueError, "invalid diameter bounds or max_quads");
+        return nullptr;
+    }
+
+    // Copy coordinate columns into pure C++ vectors so the NumPy input handle can be
+    // released safely before entering the GIL-free OpenMP region.
+    const int32_t n = static_cast<int32_t>(PyArray_DIM(pts_arr, 0));
+    std::vector<double> xs, ys;
+    split_xy_columns(static_cast<const double*>(PyArray_DATA(pts_arr)), n, xs, ys);
+    pts_arr_owner.reset();
+
+    const double min_d2 = min_diam * min_diam;
+    const double max_d2 = max_diam * max_diam;
+    const bool use_circle = (circle_cut != 0);
+
+    const auto results = planar_quads(xs, ys, min_d2, max_d2, n_dim, use_circle, max_quads, check_time);
+    return pack_quads_tuple(results, n_dim);
+}
+
+/// Python binding target: `astropop.astrometry._core.build_sky_quads_c(stars_xyz, chord_l, chord_u, dimquads, max_per_star, max_quads)`.
+PyObject* py_build_sky_quads_c(
+    PyObject* /*self*/,  // Unused module handle.
+    PyObject* args       // Positional tuple `(stars_xyz, chord_l, chord_u, dimquads, max_per_star, max_quads)`.
+) {
+    PyObject* stars_obj = nullptr;
+    double chord_l = 0.0, chord_u = 0.0;
+    int dimquads = 4;
+    Py_ssize_t max_per_star = 32, max_quads = 200000;
+
+    if (!PyArg_ParseTuple(
+            args, "Oddinn",
+            &stars_obj, &chord_l, &chord_u, &dimquads, &max_per_star, &max_quads)) {
+        return nullptr;
+    }
+    if (dimquads != 3 && dimquads != 4) {
+        PyErr_SetString(PyExc_ValueError, "dimquads must be 3 or 4");
+        return nullptr;
+    }
+
+    PyArrayObject* stars_arr = reinterpret_cast<PyArrayObject*>(
+        PyArray_FROM_OTF(stars_obj, NPY_FLOAT64, kNativeInFlags));
+    PyRef stars_arr_owner(reinterpret_cast<PyObject*>(stars_arr));
+    if (!stars_arr || !valid_points(stars_arr, 3)) {
+        return nullptr;
+    }
+    if (!valid_quad_bounds(chord_l, chord_u, max_quads) || max_per_star < 0) {
+        PyErr_SetString(PyExc_ValueError, "invalid chord bounds or quad limits");
+        return nullptr;
+    }
+
+    const int32_t n = static_cast<int32_t>(PyArray_DIM(stars_arr, 0));
+    const double* stars = static_cast<const double*>(PyArray_DATA(stars_arr));
+    std::vector<double> sx(n), sy(n), sz(n);
+    for (int32_t i = 0; i < n; ++i) {
+        sx[i] = stars[3 * i + 0];
+        sy[i] = stars[3 * i + 1];
+        sz[i] = stars[3 * i + 2];
+    }
+    stars_arr_owner.reset();
+
+    const double chord_l2 = chord_l * chord_l;
+    const double chord_u2 = chord_u * chord_u;
+    const auto results = sky_quads(sx, sy, sz, chord_l2, chord_u2, dimquads, max_per_star, max_quads);
     return pack_quads_tuple(results, dimquads);
 }
 

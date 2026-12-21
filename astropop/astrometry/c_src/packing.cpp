@@ -3,6 +3,27 @@
 
 namespace astrometry_core {
 
+namespace {
+
+bool read_target_index(PyObject* value, int32_t& target) {
+    PyRef converted;
+    if (!PyLong_Check(value)) {
+        converted.reset(PyNumber_Long(value));
+        if (!converted) return false;
+        value = converted.get();
+    }
+    const long long id = PyLong_AsLongLong(value);
+    if (PyErr_Occurred()) return false;
+    if (id < INT32_MIN || id > INT32_MAX) {
+        PyErr_SetString(PyExc_OverflowError, "target hit index exceeds int32");
+        return false;
+    }
+    target = static_cast<int32_t>(id);
+    return true;
+}
+
+}  // namespace
+
 PyObject* py_flatten_hit_pairs_c(PyObject*, PyObject* args) {
     PyObject* input = nullptr;
     long long offset = 0;
@@ -42,20 +63,8 @@ PyObject* py_flatten_hit_pairs_c(PyObject*, PyObject* args) {
         PyObject* row = normalized[static_cast<size_t>(i)].get();
         for (Py_ssize_t j = 0; j < PySequence_Fast_GET_SIZE(row); ++j) {
             PyObject* value = PySequence_Fast_GET_ITEM(row, j);
-            PyRef converted;
-            if (!PyLong_Check(value)) {
-                converted.reset(PyNumber_Long(value));
-                if (!converted) return nullptr;
-                value = converted.get();
-            }
-            const long long id = PyLong_AsLongLong(value);
-            if (PyErr_Occurred()) return nullptr;
-            if (id < INT32_MIN || id > INT32_MAX) {
-                PyErr_SetString(PyExc_OverflowError, "target hit index exceeds int32");
-                return nullptr;
-            }
+            if (!read_target_index(value, data[2 * cursor + 1])) return nullptr;
             data[2 * cursor] = static_cast<int32_t>(offset + i);
-            data[2 * cursor + 1] = static_cast<int32_t>(id);
             ++cursor;
         }
     }

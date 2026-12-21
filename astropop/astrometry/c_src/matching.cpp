@@ -68,6 +68,29 @@ inline bool reg_better(
     return cur.pair_idx < 0 || idx < cur.pair_idx;
 }
 
+void find_nearest_edges(const QuadScoreConfig& cfg, const Similarity2D& sim, RegScratch& scratch) {
+    // Project all source stars under the trial similarity and record nearest destination within `pixel_tol`.
+    scratch.edges.clear();
+    for (int32_t i = 0; i < cfg.n_src; ++i) {
+        double wx = 0.0, wy = 0.0;
+        sim.apply(cfg.sx[static_cast<size_t>(i)], cfg.sy[static_cast<size_t>(i)], wx, wy);
+        double best_d2 = cfg.tol_sq;
+        int32_t best_j = -1;
+        for (int32_t j = 0; j < cfg.n_dst; ++j) {
+            const double ex = cfg.dx[static_cast<size_t>(j)] - wx;
+            const double ey = cfg.dy[static_cast<size_t>(j)] - wy;
+            const double d2 = ex * ex + ey * ey;
+            if (d2 <= best_d2) {
+                best_d2 = d2;
+                best_j = j;
+            }
+        }
+        if (best_j >= 0) {
+            scratch.edges.push_back({best_d2, i, best_j});
+        }
+    }
+}
+
 /// Evaluates hypothesis `k`, fits a 2D quad similarity transform, computes
 /// greedy 1-to-1 consensus inliers within `pixel_tol`, and updates `local_best`.
 void evaluate_reg_pair(
@@ -119,26 +142,7 @@ void evaluate_reg_pair(
         return;
     }
 
-    // Project all source stars under the trial similarity and record nearest destination within `pixel_tol`.
-    scratch.edges.clear();
-    for (int32_t i = 0; i < cfg.n_src; ++i) {
-        double wx = 0.0, wy = 0.0;
-        sim.apply(cfg.sx[static_cast<size_t>(i)], cfg.sy[static_cast<size_t>(i)], wx, wy);
-        double best_d2 = cfg.tol_sq;
-        int32_t best_j = -1;
-        for (int32_t j = 0; j < cfg.n_dst; ++j) {
-            const double ex = cfg.dx[static_cast<size_t>(j)] - wx;
-            const double ey = cfg.dy[static_cast<size_t>(j)] - wy;
-            const double d2 = ex * ex + ey * ey;
-            if (d2 <= best_d2) {
-                best_d2 = d2;
-                best_j = j;
-            }
-        }
-        if (best_j >= 0) {
-            scratch.edges.push_back({best_d2, i, best_j});
-        }
-    }
+    find_nearest_edges(cfg, sim, scratch);
 
     // Upper bound on unique 1-to-1 inliers is `edges.size()`; prune early if
     // it cannot beat either `min_matches` or the thread's current best count.
@@ -206,6 +210,58 @@ PyObject* pack_matching_result(
         kd_arr.release());
 }
 
+BestReg score_quad_pairs(const QuadScoreConfig& cfg) {
+    // Stop adding chunks once an 80% field consensus with sub-half-tolerance RMS is found.
+    const int32_t early_stop =
+        std::max<int32_t>(cfg.min_matches, static_cast<int32_t>(0.8 * std::min(cfg.n_src, cfg.n_dst)));
+
+    BestReg global_best;
+    {
+        AllowThreads allow_threads;
+        // Batch hypotheses in 1024-pair chunks so we can stop early once an 80%
+        // field overlap with sub-half-tolerance RMS is achieved.
+        constexpr int64_t kChunkSize = 1024;
+        for (int64_t start = 0; start < cfg.n_pairs; start += kChunkSize) {
+            const int64_t end = std::min(cfg.n_pairs, start + kChunkSize);
+            int n_threads = 1;
+#ifdef _OPENMP
+            n_threads = omp_get_max_threads();
+#endif
+            std::vector<BestReg> t_best(static_cast<size_t>(n_threads));
+
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+            {
+                int tid = 0;
+#ifdef _OPENMP
+                tid = omp_get_thread_num();
+#endif
+                BestReg& local = t_best[static_cast<size_t>(tid)];
+                RegScratch scratch(static_cast<size_t>(cfg.n_src));
+
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
+#endif
+                for (int64_t k = start; k < end; ++k) {
+                    evaluate_reg_pair(k, cfg, scratch, local);
+                }
+            }
+
+            // Deterministically reduce thread-local winners after each OpenMP chunk.
+            for (const auto& tb : t_best) {
+                if (tb.pair_idx >= 0 && reg_better(tb.n_inliers, tb.rms, tb.pair_idx, global_best)) {
+                    global_best = tb;
+                }
+            }
+            if (global_best.n_inliers >= early_stop && global_best.rms < 0.5 * cfg.pixel_tol) {
+                break;
+            }
+        }
+    }
+    return global_best;
+}
+
 }  // namespace
 
 /// Python binding target: `astropop.astrometry._core.score_quad_hypotheses_c(...)`.
@@ -259,55 +315,7 @@ PyObject* py_score_quad_hypotheses_c(
     cfg.dq = static_cast<const int32_t*>(PyArray_DATA(dq_arr));
     cfg.pairs = static_cast<const int32_t*>(PyArray_DATA(pr_arr));
 
-    // Stop adding chunks once an 80% field consensus with sub-half-tolerance RMS is found.
-    const int32_t early_stop =
-        std::max<int32_t>(cfg.min_matches, static_cast<int32_t>(0.8 * std::min(cfg.n_src, cfg.n_dst)));
-
-    BestReg global_best;
-    {
-        AllowThreads allow_threads;
-        // Batch hypotheses in 1024-pair chunks so we can stop early once an 80%
-        // field overlap with sub-half-tolerance RMS is achieved.
-        constexpr int64_t kChunkSize = 1024;
-        for (int64_t start = 0; start < cfg.n_pairs; start += kChunkSize) {
-            const int64_t end = std::min(cfg.n_pairs, start + kChunkSize);
-            int n_threads = 1;
-#ifdef _OPENMP
-            n_threads = omp_get_max_threads();
-#endif
-            std::vector<BestReg> t_best(static_cast<size_t>(n_threads));
-
-#ifdef _OPENMP
-#pragma omp parallel
-#endif
-            {
-                int tid = 0;
-#ifdef _OPENMP
-                tid = omp_get_thread_num();
-#endif
-                BestReg& local = t_best[static_cast<size_t>(tid)];
-                RegScratch scratch(static_cast<size_t>(cfg.n_src));
-
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 16)
-#endif
-                for (int64_t k = start; k < end; ++k) {
-                    evaluate_reg_pair(k, cfg, scratch, local);
-                }
-            }
-
-            // Deterministically reduce thread-local winners after each OpenMP chunk.
-            for (const auto& tb : t_best) {
-                if (tb.pair_idx >= 0 && reg_better(tb.n_inliers, tb.rms, tb.pair_idx, global_best)) {
-                    global_best = tb;
-                }
-            }
-            if (global_best.n_inliers >= early_stop && global_best.rms < 0.5 * cfg.pixel_tol) {
-                break;
-            }
-        }
-    }
-
+    const auto global_best = score_quad_pairs(cfg);
     if (global_best.pair_idx < 0 || global_best.n_inliers < cfg.min_matches) {
         Py_RETURN_NONE;
     }

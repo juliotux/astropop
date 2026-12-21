@@ -462,6 +462,123 @@ PyObject* pack_astrometry_hypothesis(
         mres_arr.release());
 }
 
+bool valid_verification(double tol_sq, double area, double pixel_error, double distractor_frac,
+                        Py_ssize_t n_ref_in_field) {
+    if (!std::isfinite(tol_sq) || tol_sq < 0 || !std::isfinite(area) || area <= 0 ||
+        !std::isfinite(pixel_error) || pixel_error <= 0 ||
+        !(distractor_frac > 0 && distractor_frac < 1) || n_ref_in_field < 1) {
+        PyErr_SetString(PyExc_ValueError, "invalid verification parameters");
+        return false;
+    }
+    return true;
+}
+
+bool configure_prior(AstrometryHypConfig& cfg, PyObject* hint_obj, PyObject* mag_obj, PyRef& magnitude_owner) {
+    cfg.has_hint = (hint_obj != Py_None);
+    if (cfg.has_hint) {
+        PyRef h_own(PyArray_FROM_OTF(hint_obj, NPY_FLOAT64, kNativeInFlags));
+        PyArrayObject* h_arr = reinterpret_cast<PyArrayObject*>(h_own.get());
+        if (!h_arr || PyArray_SIZE(h_arr) != 3) {
+            PyErr_SetString(PyExc_ValueError, "hint_xyz must have 3 elements");
+            return false;
+        }
+        const double* hd = static_cast<const double*>(PyArray_DATA(h_arr));
+        cfg.hint_xyz[0] = hd[0];
+        cfg.hint_xyz[1] = hd[1];
+        cfg.hint_xyz[2] = hd[2];
+    }
+
+    cfg.has_mag = (mag_obj != Py_None);
+    if (cfg.has_mag) {
+        magnitude_owner.reset(PyArray_FROM_OTF(mag_obj, NPY_FLOAT64, kNativeInFlags));
+        PyArrayObject* m_arr = reinterpret_cast<PyArrayObject*>(magnitude_owner.get());
+        if (!m_arr) return false;
+        if (PyArray_NDIM(m_arr) != 1 || PyArray_SIZE(m_arr) != cfg.n_stars) {
+            PyErr_SetString(PyExc_ValueError, "magnitudes must have one value per catalog star");
+            return false;
+        }
+        cfg.stars_mag = static_cast<const double*>(PyArray_DATA(m_arr));
+    }
+    return true;
+}
+
+bool configure_catalog(AstrometryHypConfig& cfg, PyArrayObject* pq_arr, PyArrayObject* pa_arr,
+                       PyArrayObject* fq_arr, PyArrayObject* sz_arr, PyArrayObject* rq_arr, PyArrayObject* pr_arr) {
+    if (!pq_arr || !pa_arr || !fq_arr || !sz_arr || !rq_arr || !pr_arr) return false;
+    cfg.dimquads = static_cast<int32_t>(PyArray_DIM(fq_arr, 1));
+    cfg.n_fld = static_cast<int32_t>(PyArray_DIM(pa_arr, 0));
+    cfg.n_stars = static_cast<int32_t>(PyArray_DIM(sz_arr, 0));
+    cfg.n_pairs = static_cast<int64_t>(PyArray_DIM(pr_arr, 0));
+    if ((cfg.dimquads != 3 && cfg.dimquads != 4) ||
+        PyArray_DIM(rq_arr, 1) != cfg.dimquads || PyArray_DIM(pr_arr, 1) != 2) {
+        PyErr_SetString(PyExc_ValueError, "invalid quad/pair array dimensions");
+        return false;
+    }
+
+    cfg.pq = static_cast<const double*>(PyArray_DATA(pq_arr));
+    cfg.fq = static_cast<const int32_t*>(PyArray_DATA(fq_arr));
+    cfg.sz = static_cast<const double*>(PyArray_DATA(sz_arr));
+    cfg.rq = static_cast<const int32_t*>(PyArray_DATA(rq_arr));
+    cfg.pairs = static_cast<const int32_t*>(PyArray_DATA(pr_arr));
+    split_xy_columns(static_cast<const double*>(PyArray_DATA(pa_arr)), cfg.n_fld, cfg.fx, cfg.fy);
+    return true;
+}
+
+void reduce_hypotheses(const std::vector<BestAstrometryHyp>& t_best, const std::vector<HypStats>& t_stats,
+                       BestAstrometryHyp& global_best, HypStats& totals) {
+    for (const auto& counts : t_stats)
+        for (size_t i = 0; i < CounterCount; ++i) totals[i] += counts[i];
+    for (const auto& tb : t_best) {
+        if (tb.pair_idx >= 0 && hyp_better(tb.log_odds, tb.pair_idx, global_best)) {
+            global_best = tb;
+        }
+    }
+}
+
+BestAstrometryHyp score_hypotheses(const AstrometryHypConfig& cfg, bool collect_stats, HypStats& totals) {
+    BestAstrometryHyp global_best;
+    {
+        AllowThreads allow_threads;
+        // Chunk hypotheses in batches of 1024 so early-exit checks trigger
+        // frequently without serializing individual hypotheses.
+        constexpr int64_t kChunkSize = 1024;
+        for (int64_t start = 0; start < cfg.n_pairs; start += kChunkSize) {
+            const int64_t end = std::min(cfg.n_pairs, start + kChunkSize);
+            int n_threads = 1;
+#ifdef _OPENMP
+            n_threads = omp_get_max_threads();
+#endif
+            std::vector<BestAstrometryHyp> t_best(static_cast<size_t>(n_threads));
+            std::vector<HypStats> t_stats(collect_stats ? static_cast<size_t>(n_threads) : 0);
+
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+            {
+                int tid = 0;
+#ifdef _OPENMP
+                tid = omp_get_thread_num();
+#endif
+                BestAstrometryHyp& local = t_best[static_cast<size_t>(tid)];
+                HypEvalScratch scratch;
+
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
+#endif
+                for (int64_t k = start; k < end; ++k) {
+                    evaluate_single_hypothesis(k, cfg, scratch, local, collect_stats ? &t_stats[static_cast<size_t>(tid)] : nullptr);
+                }
+            }
+
+            reduce_hypotheses(t_best, t_stats, global_best, totals);
+            if (global_best.pair_idx >= 0 && global_best.log_odds >= cfg.log_odds_threshold) {
+                break;
+            }
+        }
+    }
+    return global_best;
+}
+
 }  // namespace
 
 /// Python binding target:
@@ -487,12 +604,7 @@ PyObject* py_verify_matches_c(
     if (!ref_arr || !fld_arr || !valid_points(ref_arr, 2) || !valid_points(fld_arr, 2)) {
         return nullptr;
     }
-    if (!std::isfinite(tol_sq) || tol_sq < 0 || !std::isfinite(area) || area <= 0 ||
-        !std::isfinite(pixel_error) || pixel_error <= 0 ||
-        !(distractor_frac > 0 && distractor_frac < 1) || n_ref_in_field < 1) {
-        PyErr_SetString(PyExc_ValueError, "invalid verification parameters");
-        return nullptr;
-    }
+    if (!valid_verification(tol_sq, area, pixel_error, distractor_frac, n_ref_in_field)) return nullptr;
 
     const int32_t n_ref = static_cast<int32_t>(PyArray_DIM(ref_arr, 0));
     const int32_t n_fld = static_cast<int32_t>(PyArray_DIM(fld_arr, 0));
@@ -571,10 +683,6 @@ PyObject* py_evaluate_astrometry_hypotheses_c(
     PyRef sz_own(PyArray_FROM_OTF(stars_xyz_obj, NPY_FLOAT64, kNativeInFlags));
     PyRef rq_own(PyArray_FROM_OTF(r_quads_obj, NPY_INT32, kNativeInFlags));
     PyRef pr_own(PyArray_FROM_OTF(pairs_obj, NPY_INT32, kNativeInFlags));
-    if (!pq_own || !pa_own || !fq_own || !sz_own || !rq_own || !pr_own) {
-        return nullptr;
-    }
-
     PyArrayObject* pq_arr = reinterpret_cast<PyArrayObject*>(pq_own.get());
     PyArrayObject* pa_arr = reinterpret_cast<PyArrayObject*>(pa_own.get());
     PyArrayObject* fq_arr = reinterpret_cast<PyArrayObject*>(fq_own.get());
@@ -582,96 +690,11 @@ PyObject* py_evaluate_astrometry_hypotheses_c(
     PyArrayObject* rq_arr = reinterpret_cast<PyArrayObject*>(rq_own.get());
     PyArrayObject* pr_arr = reinterpret_cast<PyArrayObject*>(pr_own.get());
 
-    cfg.dimquads = static_cast<int32_t>(PyArray_DIM(fq_arr, 1));
-    cfg.n_fld = static_cast<int32_t>(PyArray_DIM(pa_arr, 0));
-    cfg.n_stars = static_cast<int32_t>(PyArray_DIM(sz_arr, 0));
-    cfg.n_pairs = static_cast<int64_t>(PyArray_DIM(pr_arr, 0));
-    if ((cfg.dimquads != 3 && cfg.dimquads != 4) ||
-        PyArray_DIM(rq_arr, 1) != cfg.dimquads || PyArray_DIM(pr_arr, 1) != 2) {
-        PyErr_SetString(PyExc_ValueError, "invalid quad/pair array dimensions");
-        return nullptr;
-    }
-
-    cfg.has_hint = (hint_obj != Py_None);
-    if (cfg.has_hint) {
-        PyRef h_own(PyArray_FROM_OTF(hint_obj, NPY_FLOAT64, kNativeInFlags));
-        PyArrayObject* h_arr = reinterpret_cast<PyArrayObject*>(h_own.get());
-        if (!h_arr || PyArray_SIZE(h_arr) != 3) {
-            PyErr_SetString(PyExc_ValueError, "hint_xyz must have 3 elements");
-            return nullptr;
-        }
-        const double* hd = static_cast<const double*>(PyArray_DATA(h_arr));
-        cfg.hint_xyz[0] = hd[0];
-        cfg.hint_xyz[1] = hd[1];
-        cfg.hint_xyz[2] = hd[2];
-    }
-
+    if (!configure_catalog(cfg, pq_arr, pa_arr, fq_arr, sz_arr, rq_arr, pr_arr)) return nullptr;
     PyRef magnitude_owner;  // Must outlive the entire GIL-free OpenMP region.
-    cfg.has_mag = (mag_obj != Py_None);
-    if (cfg.has_mag) {
-        magnitude_owner.reset(PyArray_FROM_OTF(mag_obj, NPY_FLOAT64, kNativeInFlags));
-        PyArrayObject* m_arr = reinterpret_cast<PyArrayObject*>(magnitude_owner.get());
-        if (!m_arr) return nullptr;
-        if (PyArray_NDIM(m_arr) != 1 || PyArray_SIZE(m_arr) != cfg.n_stars) {
-            PyErr_SetString(PyExc_ValueError, "magnitudes must have one value per catalog star");
-            return nullptr;
-        }
-        cfg.stars_mag = static_cast<const double*>(PyArray_DATA(m_arr));
-    }
+    if (!configure_prior(cfg, hint_obj, mag_obj, magnitude_owner)) return nullptr;
 
-    cfg.pq = static_cast<const double*>(PyArray_DATA(pq_arr));
-    cfg.fq = static_cast<const int32_t*>(PyArray_DATA(fq_arr));
-    cfg.sz = static_cast<const double*>(PyArray_DATA(sz_arr));
-    cfg.rq = static_cast<const int32_t*>(PyArray_DATA(rq_arr));
-    cfg.pairs = static_cast<const int32_t*>(PyArray_DATA(pr_arr));
-    split_xy_columns(static_cast<const double*>(PyArray_DATA(pa_arr)), cfg.n_fld, cfg.fx, cfg.fy);
-
-    BestAstrometryHyp global_best;
-    {
-        AllowThreads allow_threads;
-        // Chunk hypotheses in batches of 1024 so early-exit checks trigger
-        // frequently without serializing individual hypotheses.
-        constexpr int64_t kChunkSize = 1024;
-        for (int64_t start = 0; start < cfg.n_pairs; start += kChunkSize) {
-            const int64_t end = std::min(cfg.n_pairs, start + kChunkSize);
-            int n_threads = 1;
-#ifdef _OPENMP
-            n_threads = omp_get_max_threads();
-#endif
-            std::vector<BestAstrometryHyp> t_best(static_cast<size_t>(n_threads));
-            std::vector<HypStats> t_stats(collect_stats ? static_cast<size_t>(n_threads) : 0);
-
-#ifdef _OPENMP
-#pragma omp parallel
-#endif
-            {
-                int tid = 0;
-#ifdef _OPENMP
-                tid = omp_get_thread_num();
-#endif
-                BestAstrometryHyp& local = t_best[static_cast<size_t>(tid)];
-                HypEvalScratch scratch;
-
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 16)
-#endif
-                for (int64_t k = start; k < end; ++k) {
-                    evaluate_single_hypothesis(k, cfg, scratch, local, collect_stats ? &t_stats[static_cast<size_t>(tid)] : nullptr);
-                }
-            }
-
-            for (const auto& counts : t_stats)
-                for (size_t i = 0; i < CounterCount; ++i) totals[i] += counts[i];
-            for (const auto& tb : t_best) {
-                if (tb.pair_idx >= 0 && hyp_better(tb.log_odds, tb.pair_idx, global_best)) {
-                    global_best = tb;
-                }
-            }
-            if (global_best.pair_idx >= 0 && global_best.log_odds >= cfg.log_odds_threshold) {
-                break;
-            }
-        }
-    }
+    const auto global_best = score_hypotheses(cfg, collect_stats, totals);
 
     if (collect_stats) {
         for (size_t i = 0; i < CounterCount; ++i) {
