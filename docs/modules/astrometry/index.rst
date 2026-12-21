@@ -135,6 +135,7 @@ Solvers and calibration methods
     :maxdepth: 1
 
     astrometry_net
+    algorithms_benchmark
     quadhash
     logpolar
     matching
