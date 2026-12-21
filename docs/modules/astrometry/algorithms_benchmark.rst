@@ -9,6 +9,8 @@ To see how to use QuadHash on observed images, follow the reductions of
 :doc:`HD 5980 <../../tutorials/real_data/real_data_hd5980>` and
 :doc:`Hilt 781 <../../tutorials/real_data/real_data_sparc4>`.
 
+For image-to-image alignment, see the :ref:`registration benchmark <registration-benchmark>`.
+
 Results for one exposure
 ------------------------
 

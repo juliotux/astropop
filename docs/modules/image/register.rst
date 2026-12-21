@@ -402,6 +402,185 @@ Input and result diagnostics
       - Exclude failed estimates from products/plots or rerun with an appropriate
         algorithm and well-populated window.
 
+.. _registration-benchmark:
+
+Measured performance and accuracy
+---------------------------------
+
+The following benchmark compares all three registration methods on noisy
+1024 × 1024 images of the Gaia DR3 field around Barnard's star. It uses the
+catalog and photometric model described in the
+:doc:`astrometry benchmark <../astrometry/algorithms_benchmark>`, with
+independent noise in each exposure. Cross-correlation is measured at
+upsampling factors 1, 10 and 100. The source methods use their default
+``segfind`` detector, five-sigma threshold and 50 control points.
+
+Each method receives the same five pairs per scenario. Every pair has a
+separate seeded noise realization. Both a full image and a centered
+512 × 512 estimation window are measured. All transforms apply to the
+full image. The benchmark measures two operations with one untimed warm-up.
+
+* ``compute_transform`` includes source detection and background estimation
+  for the source methods. It includes correlation and subpixel refinement
+  for the pixel method.
+* ``register_image`` includes transform estimation, full-image cubic
+  resampling, mask transformation and fill-value calculation. It does not
+  include constructing or updating a ``FrameData`` object.
+
+The plotted times are medians across the five pairs. Image creation, catalog
+access and geometric scoring are outside the timers. This run used Linux,
+an Intel Core i7-9750H, Python 3.14, NumPy 2.5.4, Astropy 8.0.2,
+Photutils 3.1.1, one BLAS/OpenMP thread, and the native QuadHash extension.
+The timings describe this field and machine.
+
+.. plot::
+    :include-source: false
+    :alt: Full-frame and central-window times for transform estimation and complete image registration.
+    :caption: Translation scenario. A window reduces estimation work. Registering the full image still requires interpolation and mask propagation.
+
+    import csv
+    import numpy as np
+    import matplotlib.pyplot as plt
+
+    with open('registration_benchmark.csv') as stream:
+        rows = list(csv.DictReader(stream))
+
+    methods = ['Correlation 1', 'Correlation 10', 'Correlation 100', 'Source matching', 'QuadHash']
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True, layout='constrained')
+    y = np.arange(len(methods))
+    for ax, key, title in zip(axes, ['Estimate_ms', 'Register_ms'],
+                              ['Estimate transform', 'Register image and mask']):
+        for region, offset in [('Full', -.18), ('512 square', .18)]:
+            selected = [next(r for r in rows if r['Case'] == 'translation'
+                             and r['Method'] == m and r['Region'] == region) for m in methods]
+            ax.barh(y + offset, [float(r[key]) for r in selected], height=.34, label=region)
+        ax.set(xlabel='Median wall time (ms)', title=title)
+        ax.grid(axis='x', alpha=.2)
+    axes[0].set_yticks(y, methods)
+    axes[0].invert_yaxis()
+    axes[1].legend()
+
+The translation case took 339 ms for full-image correlation at upsampling
+100, 509 ms for source matching, and 413 ms for QuadHash. A central window
+reduced those complete registration times to 218, 263 and 323 ms. Estimation
+alone improved more, since the interpolation still covers the full image.
+The source methods pay for detecting stars in both exposures on every call.
+
+In the rotation/scale case, full-image QuadHash had a 0.014-pixel 95th
+percentile error. Translation-only source matching rejected all five pairs.
+Correlation returned a result for each pair, with roughly 27-pixel field
+errors at upsampling 100. These outcomes follow the fitted motion models.
+
+The sky gradient did not move the correlation peak in this bright-star
+field. That result does not establish gradient tolerance for fainter fields
+or other background structures.
+
+What the simulations test
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The five scenarios isolate different assumptions.
+
+* ``translation`` shifts the ideal star positions by (+7.25, −4.5) pixels.
+* ``sky-gradient`` adds a background that rises from 100 to 600 electrons
+  per pixel along the moving image's x axis, with the same translation.
+* ``rotation-scale`` rotates by 1.5 degrees around the detector center,
+  increases the scale by 1%, then applies the same translation.
+* ``distorted-drift`` applies the small translation before a fixed radial
+  cubic distortion in each exposure. Its displacement reaches 5 arcsec,
+  or 14.75 pixels, at the ideal corner positions.
+* ``bright-exit`` moves by (+65, +65) ideal pixels with the same distortion.
+  Only the brightest star is relocated to ideal pixel (970, 970) initially,
+  so it leaves the detector between exposures. Its flux is unchanged.
+
+Stars are rendered directly at the resulting positions using Moffat stamps
+with four-pixel FWHM, independent Poisson noise and four electrons RMS read
+noise. The simulation has no saturation, cosmic rays, defective pixels or
+polarimetric splitting. The synthetic distortion represents an amplitude
+reported for SPARC4, as discussed in the astrometry benchmark. It is not a
+calibration of any particular camera.
+
+The returned transform maps reference coordinates into the moving image.
+We compare that prediction with the known motion on a 33 × 33 grid, keeping
+only points inside both detector footprints. ``Center_px`` is the error
+at the ideal optical center, ``P95_px`` the 95th percentile grid error,
+and ``Max_px`` the largest grid error. The saved values are medians across
+the pairs for which a finite transform was returned. ``Returned`` counts
+these pairs, regardless of their error. A returned transform can be wrong.
+An exception contributes to the failure count and the CSV's ``Errors``
+column. A method that rejects every pair has undefined timings and errors.
+
+.. plot::
+    :include-source: false
+    :alt: Center and full-field registration errors for rotation, distortion, and the departure of a dominant star.
+    :caption: Filled markers show center error and open markers show 95th percentile field error. A cross at the right edge marks an estimator that rejected all five pairs. Values below 0.001 pixel are placed at that plotting limit. Both regions are scored across the same full-image overlap.
+
+    import csv
+    import numpy as np
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import LogLocator, NullFormatter
+
+    with open('registration_benchmark.csv') as stream:
+        rows = list(csv.DictReader(stream))
+
+    methods = ['Correlation 1', 'Correlation 10', 'Correlation 100', 'Source matching', 'QuadHash']
+    cases = [('rotation-scale', 'Rotation and scale'), ('distorted-drift', 'Distorted small drift'),
+             ('bright-exit', 'Bright star leaves')]
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4.5), sharey=True, layout='constrained')
+    for ax, (case, title) in zip(axes, cases):
+        for region, offset, color in [('Full', -.16, 'C0'), ('512 square', .16, 'C1')]:
+            for i, method in enumerate(methods):
+                row = next(r for r in rows if r['Case'] == case and r['Method'] == method and r['Region'] == region)
+                if row['Returned'].split('/')[0] == '0':
+                    ax.plot(.96, i + offset, marker='x', color=color, transform=ax.get_yaxis_transform())
+                    continue
+                for key, face in [('Center_px', color), ('P95_px', 'none')]:
+                    ax.plot(max(.001, float(row[key])), i + offset, marker='o',
+                            markerfacecolor=face, markeredgecolor=color, linestyle='none')
+        ax.set(xscale='log', xlabel='Geometric error (pixel)', title=title)
+        ax.xaxis.set_major_locator(LogLocator(base=10, numticks=5))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.grid(axis='x', alpha=.2)
+    axes[0].set_xlim(.003, 60)
+    axes[1].set_xlim(.01, 1)
+    axes[2].set_xlim(.01, 1000)
+    axes[0].set_yticks(np.arange(len(methods)), methods)
+    axes[0].invert_yaxis()
+    handles = [Line2D([], [], color=c, marker='o', linestyle='none', label=r)
+               for r, c in [('Full', 'C0'), ('512 square', 'C1')]]
+    fig.legend(handles=handles, loc='outside upper center', ncol=2)
+
+When the dominant star left the detector, full-image correlation at
+upsampling 100 returned a center error of 557.50 pixels. The central-window
+error was 0.35 pixels for correlation, 0.16 for source matching and 0.18 for
+QuadHash. Their respective full-field 95th-percentile errors remained 2.42,
+2.61 and 2.67 pixels.
+
+A window can prioritize accurate alignment near the center when the
+brightest star samples a different local displacement or disappears.
+The remaining edge residuals are expected when detector-fixed distortion
+makes the relative mapping nonlinear. Increasing correlation upsampling
+refines the peak position, but cannot supply the missing rotation, scale
+or spatial distortion model. Choose the model from the residuals across
+the region relevant to the measurement.
+
+Reproduce the comparison
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Download both scripts to the same directory. The shared script handles
+Gaia access and the field configuration. No external solver or indexes are
+needed for registration. The catalog CSV is reused on
+later runs. Building the documentation uses only the saved results.
+
+* :download:`benchmark_registration.py <../../../benchmark/benchmark_registration.py>`
+* :download:`benchmark_astrometry.py <../../../benchmark/benchmark_astrometry.py>`
+* :download:`All measured configurations and failures <registration_benchmark.csv>`
+
+.. code-block:: console
+
+    $ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    $ python benchmark_registration.py --catalog barnard.csv --repeats 5 --output registration.csv
+
 References
 ----------
 
