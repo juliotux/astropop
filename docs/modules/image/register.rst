@@ -7,7 +7,7 @@ The :mod:`astropop.image.register` module estimates the relative motion between
 images and resamples them onto a reference image's pixel grid. Choose
 ``algorithm`` to find corresponding features. For stellar methods,
 ``transform`` then controls how their positions map between detectors.
-All four methods work without a WCS or an external catalog.
+All five methods work without a WCS or an external catalog.
 
 .. list-table:: Choosing a registration method
     :header-rows: 1
@@ -26,6 +26,11 @@ All four methods work without a WCS or an external catalog.
         star contributes equally, even when one is much brighter.
       - Needs at least three common stars. Rotation or a change of scale
         can spread the offsets over several peaks.
+    * - ``'small-offset'``
+      - A tracking estimate limits the plausible translation. Restricting
+        the search can exclude a second beam in polarimetric images.
+      - Rejects shifts outside the search area when no alternative has
+        enough support. An incorrect prior can select the wrong beam.
     * - ``'asterism-matching'``
       - Use QuadHash to recover rotation and scale from distinctive
         patterns, even when the brightest stars change rank.
@@ -154,7 +159,7 @@ ambiguity for periodic images still apply:
 Detecting stars for the stellar matchers
 ---------------------------------------------
 
-All three stellar matchers estimate the background
+All four stellar matchers estimate the background
 and noise separately in each exposure. With the default
 ``detection_threshold=5``, the detector looks for sources five times the
 background RMS above the sky. ``max_control_points`` caps the number of
@@ -202,6 +207,47 @@ are required. The original fractional centroids determine the final shift.
 >>> shifts = compute_shift_list(frames, algorithm='source-matching')
 >>> print(np.round(shifts, 2).tolist())
 [[0.0, 0.0], [-4.0, 3.0]]
+
+Small offsets around a tracking estimate
+-----------------------------------------
+
+Use :class:`~astropop.image.register.SmallOffsetRegister` when you have an
+estimate of the shift, even if that estimate is zero. Give the predicted
+``initial_offset=(dx, dy)`` in reference-to-moving order. The
+``search_radius`` limits how far the shift can depart from that prediction
+(default 8 pixels). The smaller ``match_radius`` sets how close individual
+centroids must be after applying the shift (default 1 pixel).
+
+>>> # The telescope log predicts a shift of three columns left and two rows up.
+>>> offsets = compute_shift_list(frames, algorithm='small-offset',
+...                              initial_offset=(-3, 2), search_radius=2,
+...                              match_radius=0.5, max_control_points=4)
+>>> print(np.round(offsets[1], 2).tolist())
+[-4.0, 3.0]
+
+The matcher keeps the brightest ``max_control_points`` detections per frame.
+Each candidate pair defines a disk of possible shifts centered on the
+difference of its two positions. Testing disk centers and boundary crossings
+finds the largest number of pairs that can agree on a shift. At each trial
+the assignment is one-to-one, so two reference stars cannot claim the same
+detection. For equal counts, the fit favors smaller summed squared
+separations, then a smaller departure from the prediction. Unmatched
+detections do not enter the fit. Keep the star count and search radius
+modest in crowded fields to limit the number of overlapping disks.
+
+For a dual-beam exposure, choose a search area that includes plausible
+tracking errors and excludes shifts by either sign of the beam separation.
+A bright ordinary beam in one exposure can resemble the extraordinary
+beam in the next. Check the two beams separately, especially when their
+brightness order changes. A lack of common detections can lead to rejection
+even if the prediction is accurate.
+
+With ``progressive=True``, the prediction applies to each link. When walking
+backward from a middle reference, a steady drift reverses sign. Use a
+zero-centered bound that covers both directions or process the two halves
+with opposite predictions. The bound applies to the pairwise estimate
+before any joint refinement. A supplied SIP moves the search into corrected
+pixel coordinates.
 
 Rotation and scale from asterisms
 ---------------------------------
@@ -267,8 +313,9 @@ move together, so a single offset should explain each frame.
 Choosing the geometry of a stellar fit
 --------------------------------------
 
-Start with the simplest model that explains the offsets of stars across
-the detector. Changing ``transform`` affects the fit *after* finding
+The ``'small-offset'`` matcher fits translation only. For the other stellar
+matchers, start with the simplest model that explains offsets across the
+detector. Changing ``transform`` affects the fit *after* finding
 candidate pairs. For example, a polynomial cannot rescue a failed
 translation search in a strongly rotated field.
 
@@ -416,7 +463,7 @@ Measured shifts (dx, dy): [[0.0, 0.0], [-4.0, 3.0]]
 Largest windowed image difference: 0.000
 
 The same window is selected in every image. Choose a region large enough to
-contain common features despite the expected motion. All four methods support
+contain common features despite the expected motion. All five methods support
 windows. Source detection and background estimation use only the selected
 pixels. Cross-correlation requires real-space input when a window
 is used; combining a window with ``space='fourier'`` raises ``ValueError``.
@@ -456,6 +503,7 @@ Methods: ``compute_transform``, ``register_image`` and ``register_framedata``
 
 Create :class:`~astropop.image.register.CrossCorrelationRegister`,
 :class:`~astropop.image.register.SourceMatchingRegister`,
+:class:`~astropop.image.register.SmallOffsetRegister`,
 :class:`~astropop.image.register.DelaunayRegister` or
 :class:`~astropop.image.register.AsterismRegister` to work with one pair of
 images. Algorithm options and ``window`` belong in the constructor:
