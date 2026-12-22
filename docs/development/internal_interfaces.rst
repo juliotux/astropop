@@ -16,6 +16,8 @@ Registration
     :show-inheritance:
     :members: _centroids, _pairs, _match
 
+.. autoclass:: astropop.image.register.sources._Fit
+
 .. autoclass:: astropop.image.register.transforms.PixelMap
     :members: inverse
 
