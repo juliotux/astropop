@@ -14,7 +14,7 @@ from skimage.transform import AffineTransform
 
 from ..._typing import Window as _Window
 from ...astrometry.core.validation import positive_scalar, vector
-from .sources import _SourceRegister
+from .sources import _Fit, _SourceRegister, _Threshold
 
 
 def _intersections(xy: NDArray, other: NDArray, radius: float, other_radius: float) -> NDArray:
@@ -83,8 +83,15 @@ def _refine(matched: NDArray, trial: NDArray, limit: float, radius: float) -> ND
 
 
 def _best_offset(left: NDArray, right: NDArray, offsets: NDArray, limit: float, radius: float,
-                 minimum: int) -> NDArray:
+                 minimum: int) -> tuple[NDArray, NDArray]:
     """Score candidate translations and refine each viable assignment."""
+    # If every possible edge is unique and feasible at the mean, this
+    # assignment already attains both maximum count and minimum error.
+    if len(np.unique(left)) == len(np.unique(right)) == len(left):
+        mean = offsets.mean(axis=0)
+        if np.linalg.norm(mean) <= limit and np.all(np.linalg.norm(offsets - mean, axis=1) <= radius):
+            return mean, np.arange(len(left))
+
     tree = KDTree(offsets)
     trials = _candidates(offsets, limit, radius)
     # Count edges cheaply before resolving conflicts. Interior candidates
@@ -109,7 +116,7 @@ def _best_offset(left: NDArray, right: NDArray, offsets: NDArray, limit: float, 
         trial = _refine(matched, trial, limit, radius)
         score = (len(selected), -float(np.sum((matched - trial)**2)), -float(trial @ trial))
         if score > best:
-            best, result = score, trial
+            best, result = score, (trial, selected)
     if result is None:
         raise RuntimeError(f'Need at least {minimum} distinct pairs within the small-offset search.')
     return result
@@ -128,6 +135,7 @@ class SmallOffsetRegister(_SourceRegister):
         Number of brightest detections retained per image (default 50).
     detection_threshold
         Threshold above background in RMS units (default 5).
+        A sequence retries failed fits in the given order.
     detection_function
         Use ``'segfind'`` for segmentation, ``'daofind'`` for a supplied FWHM,
         ``'starfind'`` for estimated FWHM or a custom centroid detector.
@@ -140,6 +148,13 @@ class SmallOffsetRegister(_SourceRegister):
         Largest allowed correction to the prediction in pixels (default 8).
     match_radius
         Maximum centroid separation after translation in pixels (default 1).
+    beam_offset
+        Optional detector (dx, dy) from ordinary to extraordinary beam.
+        Require complete pairs, ranked by summed flux. In this mode
+        ``max_control_points`` counts physical stars.
+    beam_tolerance
+        Allowed beam separation error and maximum disagreement between
+        the two measured shifts in pixels (default 1).
     distortion
         Optional common SIP or WCS with SIP. Offsets and radii then refer
         to corrected pixels.
@@ -155,11 +170,12 @@ class SmallOffsetRegister(_SourceRegister):
     _name = 'small-offset'
     _default_family = 'translation'
 
-    def __init__(self, max_control_points: int = 50, detection_threshold: float = 5,
+    def __init__(self, max_control_points: int = 50, detection_threshold: _Threshold = 5,
                  detection_function: (_t.Literal['segfind', 'daofind', 'starfind'] |
                                       _t.Callable[..., _t.Any]) = 'segfind',
                  window: _Window = None, *, initial_offset: ArrayLike = (0, 0), search_radius: float = 8,
-                 match_radius: float = 1, distortion: WCS | Sip | None = None, **detection_kwargs: _t.Any) -> None:
+                 match_radius: float = 1, beam_offset: ArrayLike | None = None, beam_tolerance: float = 1,
+                 distortion: WCS | Sip | None = None, **detection_kwargs: _t.Any) -> None:
         super().__init__(max_control_points, detection_threshold, detection_function, window,
                          distortion=distortion, **detection_kwargs)
         if self._family != 'translation':
@@ -167,6 +183,28 @@ class SmallOffsetRegister(_SourceRegister):
         self._initial = vector(initial_offset, 2, 'initial_offset')
         self._limit = positive_scalar(search_radius, 'search_radius')
         self._radius = positive_scalar(match_radius, 'match_radius')
+        self._beam = None if beam_offset is None else vector(beam_offset, 2, 'beam_offset')
+        self._tolerance = positive_scalar(beam_tolerance, 'beam_tolerance')
+        if self._beam is not None and np.linalg.norm(self._beam) <= 2 * self._tolerance:
+            raise ValueError('Beam separation must exceed twice beam_tolerance.')
+
+    def _rank(self, xy: NDArray, flux: NDArray) -> NDArray:
+        if self._beam is None:
+            return super()._rank(xy, flux)
+        from ...polarimetry import match_pairs
+
+        # match_pairs subtracts its vector. Reject reused detections,
+        # including ambiguous chains of three equally spaced peaks.
+        if not len(xy):
+            raise RuntimeError('No beam detections.')
+        pairs = match_pairs(*xy.T, *-self._beam, tolerance=self._tolerance)
+        indices = np.column_stack((pairs['o'], pairs['e']))
+        counts = np.bincount(indices.ravel(), minlength=len(xy))
+        indices = indices[(counts[indices] == 1).all(axis=1)]
+        if len(indices) < 2:
+            raise RuntimeError('Need at least two unambiguous beam pairs.')
+        order = np.argsort(-flux[indices].sum(axis=1), kind='stable')
+        return xy[indices[order[:self._max_cntl_pts]].ravel()]
 
     def _pairs(self, reference: NDArray, moving: NDArray, minimum: int) -> tuple[NDArray, NDArray]:
         """Discard pairs that cannot match anywhere in the search disk."""
@@ -176,10 +214,44 @@ class SmallOffsetRegister(_SourceRegister):
             raise RuntimeError(f'Need at least {minimum} candidate pairs within the small-offset search.')
         return candidates.row, candidates.col
 
-    def _match(self, reference: NDArray, moving: NDArray, center: NDArray) -> AffineTransform:
+    def _match(self, reference: NDArray, moving: NDArray, center: NDArray) -> _Fit:
         """Solve directly so generic clipping cannot change the chosen pairs."""
         minimum = max(3, int(np.ceil(0.3 * min(len(reference), len(moving)))))
-        left, right = self._pairs(reference, moving, minimum)
-        offsets = moving[right] - reference[left] - self._initial
-        shift = _best_offset(left, right, offsets, self._limit, self._radius, minimum)
-        return AffineTransform(translation=self._initial + shift)
+        paired = self._beam is not None
+        if paired:
+            # Associate whole physical stars. Retain both beam positions
+            # for the final residuals and the independent displacement test.
+            src = reference.reshape(-1, 2, 2).mean(axis=1)
+            dst = moving.reshape(-1, 2, 2).mean(axis=1)
+            minimum = (minimum + 1) // 2
+        else:
+            src, dst = reference, moving
+        left, right = self._pairs(src, dst, minimum)
+        offsets = dst[right] - src[left] - self._initial
+        shift, selected = _best_offset(left, right, offsets, self._limit, self._radius, minimum)
+        left, right = left[selected], right[selected]
+        if paired:
+            left = (2 * left[:, None] + np.arange(2)).ravel()
+            right = (2 * right[:, None] + np.arange(2)).ravel()
+            return self._check_beams(reference, moving, left, right, shift, minimum)
+        return _Fit(AffineTransform(translation=self._initial + shift), left, right, np.ones(len(left), dtype=bool))
+
+    def _check_beams(self, reference: NDArray, moving: NDArray, left: NDArray, right: NDArray,
+                     shift: NDArray, minimum: int) -> _Fit:
+        """Reject a physical pair together if either beam is inconsistent."""
+        delta = (moving[right] - reference[left] - self._initial).reshape(-1, 2, 2)
+        keep = np.ones(len(delta), dtype=bool)
+        while True:
+            residuals = np.linalg.norm(delta - shift, axis=2)
+            accepted = keep & (residuals <= self._radius + 1e-12).all(axis=1)
+            if accepted.sum() < minimum:
+                raise RuntimeError('Insufficient consistent beam pairs.')
+            if np.array_equal(accepted, keep):
+                break
+            keep = accepted
+            # The previous shift remains feasible for every retained lobe.
+            shift = _refine(delta[keep].reshape(-1, 2), shift, self._limit, self._radius)
+        ordinary, extra = delta[keep].mean(axis=0)
+        if np.linalg.norm(ordinary - extra) > self._tolerance:
+            raise RuntimeError('Inconsistent ordinary and extraordinary beam shifts.')
+        return _Fit(AffineTransform(translation=self._initial + shift), left, right, np.repeat(keep, 2))

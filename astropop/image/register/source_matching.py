@@ -24,6 +24,7 @@ class SourceMatchingRegister(_SourceRegister):
         At least three common stars are required.
     detection_threshold
         Detection threshold in units of the background RMS (default 5).
+        A sequence retries failed fits in the given order.
     detection_function
         ``'segfind'`` detects segments (default), ``'daofind'`` uses a supplied
         ``fwhm``, and ``'starfind'`` estimates it. Custom detectors follow the
@@ -34,7 +35,8 @@ class SourceMatchingRegister(_SourceRegister):
     transform
         ``'translation'`` fits an offset, ``'euclidean'`` adds rotation,
         ``'similarity'`` also fits uniform scale, ``'affine'`` allows shear
-        and ``'polynomial'`` fits spatially varying offsets. By default
+        and ``'polynomial'`` fits spatially varying offsets.
+        ``'auto'`` compares these models on held-out stars. By default
         use the motion described above.
     order
         Total degree for ``'polynomial'`` (2, 3 or 4, default 2).

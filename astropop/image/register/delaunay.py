@@ -93,6 +93,7 @@ class DelaunayRegister(_SourceRegister):
         Maximum number of bright stars used per image (default 50).
     detection_threshold
         Detection threshold in units of background RMS (default 5).
+        A sequence retries failed fits in the given order.
     detection_function
         Use ``'segfind'`` for segmentation, ``'daofind'`` for peaks with
         known FWHM, ``'starfind'`` to estimate FWHM or a custom detector
@@ -102,7 +103,8 @@ class DelaunayRegister(_SourceRegister):
     transform
         ``'translation'`` fits an offset, ``'euclidean'`` adds rotation,
         ``'similarity'`` also fits uniform scale, ``'affine'`` allows shear
-        and ``'polynomial'`` fits spatially varying offsets. By default
+        and ``'polynomial'`` fits spatially varying offsets.
+        ``'auto'`` compares these models on held-out stars. By default
         use the motion described above.
     order
         Total degree for ``'polynomial'`` (2, 3 or 4, default 2).
@@ -122,5 +124,5 @@ class DelaunayRegister(_SourceRegister):
 
     def _pairs(self, reference: NDArray, moving: NDArray,
                minimum: int) -> tuple[NDArray, NDArray]:
-        radius = 4.0 if self._family in ('affine', 'polynomial') else 1.0
+        radius = 4.0 if self._family in ('affine', 'polynomial', 'auto') else 1.0
         return delaunay_pairs(reference, moving, max(4, minimum), radius)

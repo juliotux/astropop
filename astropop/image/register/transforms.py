@@ -16,7 +16,7 @@ from ...astrometry.core.least_squares import checked_lstsq
 from ...astrometry.core.polynomial import design_matrix, monomial_exponents
 from ...astrometry.core.statistics import radial_clip_scale
 
-Family = Literal['translation', 'euclidean', 'similarity', 'affine', 'polynomial']
+Family = Literal['auto', 'translation', 'euclidean', 'similarity', 'affine', 'polynomial']
 Mapping = Callable[[NDArray], NDArray]
 
 
@@ -161,24 +161,64 @@ def fit_model(src: NDArray, dst: NDArray, family: Family, center: NDArray, order
     return AffineTransform(matrix=matrix)
 
 
-def robust_fit(src: NDArray, dst: NDArray, family: Family, center: NDArray, order: int, minimum: int) -> Transform:
+def robust_fit(src: NDArray, dst: NDArray, family: Family, center: NDArray, order: int,
+               minimum: int) -> tuple[Transform, NDArray]:
     """Clip radial residuals, requiring support after each rejection."""
+    inliers = np.ones(len(src), dtype=bool)
     if family == 'polynomial':
         minimum = max(minimum, len(monomial_exponents(order)) + 1)
     if family == 'translation':
         offsets = dst - src
-        keep = np.linalg.norm(offsets - np.median(offsets, axis=0), axis=1) < 1
-        src, dst = src[keep], dst[keep]
+        inliers = np.linalg.norm(offsets - np.median(offsets, axis=0), axis=1) < 1
     iteration = 0
     while True:
-        if len(src) < minimum:
+        if inliers.sum() < minimum:
             raise RuntimeError(f'Need at least {minimum} consistent source offsets for {family}.')
-        model = fit_model(src, dst, family, center, order)
+        model = fit_model(src[inliers], dst[inliers], family, center, order)
         if family == 'translation' or iteration == 4:
-            return model
-        residuals = np.linalg.norm(model(src) - dst, axis=1)
+            return model, inliers
+        residuals = np.linalg.norm(model(src[inliers]) - dst[inliers], axis=1)
         keep = residuals <= 3 * radial_clip_scale(residuals, floor=0.05)
         if keep.all():
-            return model
-        src, dst = src[keep], dst[keep]
+            return model, inliers
+        inliers[inliers] = keep
         iteration += 1
+
+
+def _validation_error(src: NDArray, dst: NDArray, family: Family, center: NDArray, order: int) -> float:
+    """Score displacements on spatially interleaved held-out stars."""
+    folds = np.empty(len(src), dtype=int)
+    folds[np.lexsort((src[:, 1], src[:, 0]))] = np.arange(len(src)) % min(5, len(src))
+    errors = np.empty(len(src))
+    for i in np.unique(folds):
+        test = folds == i
+        # A single misidentified star in the training fold can distort a
+        # polynomial across the detector. Use the same clipping as the fit.
+        if family == 'translation':
+            model = fit_model(src[~test], dst[~test], family, center, order)
+        else:
+            model, _ = robust_fit(src[~test], dst[~test], family, center, order, 3)
+        errors[test] = np.linalg.norm(model(src[test]) - dst[test], axis=1)
+    # Limit the influence of individual mismatches shared by all fits.
+    return float(np.percentile(errors, 75))
+
+
+def select_model(src: NDArray, dst: NDArray, center: NDArray, order: int) -> tuple[Family, int]:
+    """Prefer simpler models unless validation improves by at least 10%."""
+    candidates: list[tuple[Family, int, int]] = [
+        ('translation', 0, 3), ('euclidean', 0, 4), ('similarity', 0, 5), ('affine', 0, 6)]
+    for degree in range(2, order + 1):
+        candidates.append(('polynomial', degree, 2 * len(monomial_exponents(degree))))
+    best: tuple[Family, int] = ('translation', 0)
+    score = np.inf
+    for family, degree, required in candidates:
+        if len(src) < required:
+            break
+        try:
+            error = _validation_error(src, dst, family, center, degree)
+        except (ValueError, RuntimeError, np.linalg.LinAlgError):
+            continue
+        if error < 0.9 * score - 1e-6:
+            best = (family, degree)
+            score = error
+    return best

@@ -13,7 +13,8 @@ from skimage import transform
 from ..._typing import ImageLike as _ImageLike, Window as _Window
 from ...framedata import FrameData, PixelMaskFlags, check_framedata
 from ...logger import logger
-from . import transforms as _maps
+from . import resampling, transforms as _maps
+from .resampling import Interpolation as _Interpolation
 from .transforms import Transform as _Transform
 
 
@@ -68,17 +69,6 @@ class _BaseRegister(abc.ABC):
             slices.append(slice(start, stop))
         return tuple(slices)
 
-    @staticmethod
-    def _apply_transform_image(image: _ImageLike, tform: _Transform,
-                               cval: float = 0, order: int = 3) -> _npt.NDArray:
-        """Apply the transform to an image."""
-        # Preserve the input intensity scale instead of normalizing pixel values.
-        image = np.array(image)
-        cval = float(cval)
-
-        return transform.warp(image, tform, mode='constant', cval=cval,
-                              preserve_range=True, order=order)
-
     @abc.abstractmethod
     def _compute_transform(self, image1: _ImageLike, image2: _ImageLike,
                            mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
@@ -129,7 +119,8 @@ class _BaseRegister(abc.ABC):
 
     def register_image(self, image1: _ImageLike, image2: _ImageLike,
                        mask1: _ImageLike | None = None, mask2: _ImageLike | None = None,
-                       cval: float | _t.Literal['median', 'mean'] = 'median',
+                       cval: float | _t.Literal['median', 'mean'] = 'median', *,
+                       interpolation: _Interpolation = 'cubic', conserve_flux: bool = True,
                        ) -> tuple[_npt.NDArray, _npt.NDArray[np.bool_], _Transform]:
         """Align and transform an image2 to match image1.
 
@@ -144,8 +135,17 @@ class _BaseRegister(abc.ABC):
             Default: `None`
         cval
             Fill value for transformed pixels from outside the image. If
-            'median' or 'mean', these statistics will be computed as cval.
+            'median' or 'mean', use valid moving-image pixels.
             Default: 'median'
+        interpolation
+            ``nearest`` copies a sample, ``bilinear`` mixes four pixels,
+            ``cubic`` uses cubic convolution (default), ``lanczos3`` a
+            windowed sinc, ``adaptive`` a Gaussian matched to local scale
+            and ``overlap`` the areas of intersecting pixels.
+        conserve_flux
+            For counts per pixel (default True), integrate overlap areas or
+            scale interpolated values by local pixel area. Use False for
+            surface brightness. Only overlap integrates pixel footprints.
 
         Returns
         -------
@@ -156,52 +156,28 @@ class _BaseRegister(abc.ABC):
         tform
             Sampling transform from reference to moving image coordinates.
         """
+        resampling.validate(interpolation, conserve_flux)
+        ref, mov = np.asarray(image1), np.asarray(image2)
+        model = self._registration_map(ref, mov, mask1, mask2)
+        if model is None:
+            return ref, resampling.invalid_pixels(mov, mask2), transform.AffineTransform()
+        result = resampling.resample(mov, mask2, model, cval, interpolation, conserve_flux)
+        return result.data, result.mask, model
+
+    def _registration_map(self, ref: _npt.NDArray, mov: _npt.NDArray, mask1: _ImageLike | None,
+                          mask2: _ImageLike | None) -> _Transform | None:
+        """Skip interpolation for identical arrays, including at NaNs."""
         if self.window is not None:
-            self._window_slices(np.asarray(image1), np.asarray(image2), self.window)
-
-        # ImageLike describes array-like inputs; this legacy path uses ndarray
-        # operations. Narrow their types without copying or changing identity.
-        image1 = _t.cast(_npt.NDArray, image1)
-        image2 = _t.cast(_npt.NDArray, image2)
-
-        # Identical arrays need no interpolation; return an identity transform.
-        if np.array_equal(image1, image2, equal_nan=True):
+            self._window_slices(ref, mov, self.window)
+        if np.array_equal(ref, mov, equal_nan=True):
             logger.info('Images are equal, skipping registering.')
-            return (image1, np.zeros_like(image1, dtype=bool),
-                    transform.AffineTransform(translation=(0, 0)))
-
-        tform = self.compute_transform(image1, image2, mask1, mask2)
-        data, mask = self._resample(image2, mask2, tform, cval)
-        return data, mask, tform
-
-    def _resample(self, image2: _npt.NDArray, mask2: _ImageLike | None, tform: _Transform,
-                  cval: float | _t.Literal['median', 'mean']) -> tuple[_npt.NDArray, _npt.NDArray[np.bool_]]:
-        if mask2 is None:
-            mask2 = np.zeros_like(image2)
-        mask2 = np.asarray(mask2)
-
-        if cval == 'median':
-            fill_value = np.nanmedian(image2)
-        elif cval == 'mean':
-            fill_value = np.nanmean(image2)
-        else:
-            fill_value = cval
-
-        reg_image = self._apply_transform_image(image2, tform, cval=fill_value)
-        logger.info('Filling registered image with cval=%.2f', fill_value)
-        logger.info('Registering image with: '
-                    'translation=%s, rotation=%.2f°',
-                    tform.translation, np.rad2deg(tform.rotation))
-
-        # Nearest-neighbor sampling preserves mask values; outside pixels are masked.
-        mask = self._apply_transform_image(mask2.astype('f8'), tform, cval=1,
-                                           order=0)
-        mask = mask > 0
-        return reg_image, mask
+            return None
+        return self.compute_transform(ref, mov, mask1, mask2)
 
     def register_framedata(self, frame1: FrameData, frame2: FrameData,
                            cval: float | _t.Literal['median', 'mean'] = 'median',
-                           inplace: bool = False) -> FrameData:
+                           inplace: bool = False, *, interpolation: _Interpolation = 'cubic',
+                           conserve_flux: bool = True) -> FrameData:
         """Align and transform a frame2 to match frame1.
 
         Parameters
@@ -212,55 +188,58 @@ class _BaseRegister(abc.ABC):
             Moving image for registration.
         cval
             Fill value for transformed pixels from outside the image. If
-            'median' or 'mean', these statistics will be computed as cval.
+            'median' or 'mean', use valid moving-image pixels.
             Default: 'median'
         inplace
             Perform the operation in original frame2 instance. The original
             data will be changed.
+        interpolation
+            ``nearest`` copies a sample, ``bilinear`` mixes four pixels,
+            ``cubic`` uses cubic convolution (default), ``lanczos3`` a
+            windowed sinc, ``adaptive`` a Gaussian matched to local scale
+            and ``overlap`` the areas of intersecting pixels.
+        conserve_flux
+            For counts per pixel (default True), integrate overlap areas or
+            scale interpolated values by local pixel area. Use False for
+            surface brightness. Only overlap integrates pixel footprints.
 
         Returns
         -------
         reg_frame
-            Registered frame.
+            Registered frame. Standard deviations use squared projection
+            weights for independent input pixels. Output pixels may be
+            correlated. No covariance matrix is stored.
         """
+        resampling.validate(interpolation, conserve_flux)
         frame1 = check_framedata(frame1)
         frame2 = check_framedata(frame2)
+        model = self._registration_map(frame1.data, frame2.data, frame1.mask, frame2.mask)
+        return self._registered_frame(frame2, model, cval, inplace, interpolation, conserve_flux)
 
-        im1 = np.array(frame1.data)
-        im2 = np.array(frame2.data)
-        msk1 = frame1.mask
-        msk2 = frame2.mask
-
-        data, mask, tform = self.register_image(im1, im2, msk1, msk2,
-                                                cval=cval)
-
-        return self._registered_frame(frame2, data, mask, tform, inplace)
-
-    def _registered_frame(self, frame2: FrameData, data: _npt.NDArray, mask: _npt.NDArray, tform: _Transform,
-                          inplace: bool) -> FrameData:
-        """Use the same sampling map for pixels, flags and uncertainties."""
-        if inplace:
-            reg_frame = frame2
+    def _registered_frame(self, frame2: FrameData, model: _Transform | None, cval: float | _t.Literal['median', 'mean'],
+                          inplace: bool, interpolation: _Interpolation, conserve_flux: bool) -> FrameData:
+        """Project the moving frame before replacing any of its arrays."""
+        reg_frame = frame2 if inplace else frame2.copy()
+        if model is None:
+            # Keep the reference pixels untouched, even for smoothing
+            # kernels. Clear disabled storage on in-place calls as well.
+            tform = transform.AffineTransform()
+            if frame2.flags is None:
+                reg_frame.flags = None
+            if frame2.uncertainty is None:
+                reg_frame.uncertainty = None
+            invalid = ~np.isfinite(frame2.data)
+            if invalid.any():
+                reg_frame.add_flags(PixelMaskFlags.MASKED, invalid)
         else:
-            # Keep the frame copy policy responsible for memory-mapped storage.
-            reg_frame = frame2.copy()
-
-        reg_frame.data = data
-        # Sample flag bits without interpolation between neighboring pixels.
-        flags = frame2.flags
-        if flags is not None:
-            flags = self._apply_transform_image(flags, tform, cval=0, order=0)
-            reg_frame.flags = flags
-        reg_frame.add_flags(PixelMaskFlags.OUT_OF_BOUNDS |
-                            PixelMaskFlags.MASKED,
-                            mask)
-
-        # Resample stored standard deviations separately from the nominal image.
-        unct = frame2.get_uncertainty()
-        if unct is not None:
-            unct = self._apply_transform_image(unct, tform, cval=np.nan,
-                                               order=1)
-        reg_frame.uncertainty = unct
+            tform = model
+            result = resampling.resample(frame2.data, frame2.mask, model, cval, interpolation, conserve_flux,
+                                         frame2.uncertainty, frame2.flags)
+            reg_frame.data = result.data
+            reg_frame.uncertainty = result.uncertainty
+            reg_frame.flags = result.flags
+            reg_frame.add_flags(PixelMaskFlags.MASKED, result.mask)
+            reg_frame.add_flags(PixelMaskFlags.OUT_OF_BOUNDS, result.outside)
 
         sx, sy = tform.translation
         theta = np.rad2deg(tform.rotation)

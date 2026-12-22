@@ -23,6 +23,7 @@ class AsterismRegister(_SourceRegister):
         minimum 3).
     detection_threshold
         Detection threshold in units of the background RMS (default 5).
+        A sequence retries failed fits in the given order.
     detection_function
         ``'segfind'`` detects segments (default), ``'daofind'`` finds stellar
         peaks with a supplied ``fwhm``, and ``'starfind'`` estimates the FWHM
@@ -34,7 +35,8 @@ class AsterismRegister(_SourceRegister):
     transform
         ``'translation'`` fits an offset, ``'euclidean'`` adds rotation,
         ``'similarity'`` also fits uniform scale, ``'affine'`` allows shear
-        and ``'polynomial'`` fits spatially varying offsets. By default
+        and ``'polynomial'`` fits spatially varying offsets.
+        ``'auto'`` compares these models on held-out stars. By default
         use the motion described above.
     order
         Total degree for ``'polynomial'`` (2, 3 or 4, default 2).
@@ -61,7 +63,7 @@ class AsterismRegister(_SourceRegister):
         from ...astrometry.matchers import QuadHashMatcher
 
         vertices = 4 if min(len(reference), len(moving)) >= 6 else 3
-        radius = 4.0 if self._family in ('affine', 'polynomial') else 1.0
+        radius = 4.0 if self._family in ('affine', 'polynomial', 'auto') else 1.0
         matcher = QuadHashMatcher(max_control_points=self._max_cntl_pts, dimquads=vertices,
                                   min_matches=max(vertices, minimum), pixel_tol=radius)
         result = matcher.match(reference, moving)

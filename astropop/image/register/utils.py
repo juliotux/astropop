@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from copy import copy
+from itertools import islice
 import typing as _t
 import warnings
 
@@ -14,7 +16,8 @@ from ..._typing import Window as _Window
 from ...framedata import FrameData, PixelMaskFlags, check_framedata
 from ...logger import logger
 from ..processing import trim_image
-from . import transforms as _maps
+from . import resampling, transforms as _maps
+from .resampling import Interpolation as _Interpolation
 from .asterism import AsterismRegister
 from .base import _BaseRegister, _keywords
 from .cross_correlation import CrossCorrelationRegister
@@ -80,14 +83,36 @@ def _check_bundle(reg: _BaseRegister, bundle: _Bundle) -> None:
         return
     if not isinstance(reg, _SourceRegister) or (bundle is not True and bundle != 'shared'):
         raise ValueError("bundle_adjustment requires a source matcher and True or 'shared'.")
+    if reg._family == 'auto':
+        raise ValueError('Bundle adjustment requires a fixed transform family.')
     if reg._family == 'euclidean':
         raise ValueError("Use transform='similarity' for bundle adjustment with rotation.")
     if bundle == 'shared' and (reg._sip is not None or reg._family not in ('translation', 'similarity')):
         raise ValueError('Shared distortion requires translation or similarity without a supplied calibration.')
 
 
-def _pairwise(frames: _t.Sequence[FrameData], anchor: int, measure: _t.Callable[[int, int], _Transform],
-              progressive: bool, skip_failure: bool, skip_identical: bool) -> dict[int, _Transform]:
+def _predict(models: dict[int, _Transform], anchor: int, previous: int, current: int,
+             initial: _npt.NDArray) -> _npt.NDArray:
+    """Predict the link from the median of up to five successful velocities."""
+    gap = current - previous
+    if previous == anchor:
+        return initial * gap
+    # Insertion order follows the walk. Exclude the opposite direction
+    # and divide each displacement by its actual gap, including skips.
+    direction = np.sign(gap)
+    recent = (i for i in reversed(models) if (i - anchor) * direction > 0)
+    indices = [*islice(recent, 6)]
+    if len(indices) < 6:
+        indices.append(anchor)
+    steps = np.diff([models[i].translation for i in indices], axis=0)
+    return np.median(steps / np.diff(indices)[:, None], axis=0) * gap
+
+
+_Measure = _t.Callable[[int, int, _npt.NDArray | None], _Transform]
+
+
+def _pairwise(frames: _t.Sequence[FrameData], anchor: int, measure: _Measure, progressive: bool,
+              skip_failure: bool, skip_identical: bool, initial: _npt.NDArray | None) -> dict[int, _Transform]:
     """Store one reference-to-input map per successful exposure."""
     models: dict[int, _Transform] = {anchor: transform.AffineTransform()}
     n = len(frames)
@@ -100,7 +125,8 @@ def _pairwise(frames: _t.Sequence[FrameData], anchor: int, measure: _t.Callable[
                 if skip_identical and np.array_equal(frames[previous].data, frames[i].data, equal_nan=True):
                     models[i] = models[previous]
                 else:
-                    step = measure(previous, i)
+                    prediction = None if initial is None else _predict(models, anchor, previous, i, initial)
+                    step = measure(previous, i, prediction)
                     models[i] = step if previous == anchor else _maps.compose(models[previous], step)
                 if progressive:
                     previous = i
@@ -111,11 +137,50 @@ def _pairwise(frames: _t.Sequence[FrameData], anchor: int, measure: _t.Callable[
     return models
 
 
+def _measure_links(reg: _BaseRegister, frames: _t.Sequence[FrameData], center: _npt.NDArray,
+                   correction: _maps.PixelMap | None, catalogs: dict[int, _npt.NDArray]) -> _Measure:
+    """Share detections by depth and keep successful catalogs for joint fits."""
+    cache: dict[tuple[int, float], _npt.NDArray] = {}
+
+    def measure(previous: int, current: int, prediction: _npt.NDArray | None) -> _Transform:
+        # Never change the configured prediction after an attempted link.
+        method = reg
+        if prediction is not None and isinstance(reg, (SmallOffsetRegister, CrossCorrelationRegister)):
+            method = copy(reg)
+            method._initial = prediction
+        if not isinstance(method, _SourceRegister):
+            ref, mov = frames[previous], frames[current]
+            return method.compute_transform(ref.data, mov.data, ref.mask, mov.mask)
+
+        def load(index: int, threshold: float) -> _npt.NDArray:
+            i = (previous, current)[index]
+            key = (i, threshold)
+            if key not in cache:
+                xy = method._catalog(frames[i].data, frames[i].mask, threshold)
+                cache[key] = xy if correction is None else correction(xy)
+            return cache[key]
+
+        fit, threshold = method._solve(load, center)
+        for i in (previous, current):
+            xy = cache[i, threshold]
+            if i not in catalogs or len(xy) > len(catalogs[i]):
+                catalogs[i] = xy
+        return fit.model
+
+    return measure
+
+
 def _sequence(reg: _BaseRegister, frames: _t.Sequence[FrameData], ref_image: int, progressive: bool,
-              skip_failure: bool, bundle: _Bundle, *, align: bool) -> dict[int, _Transform]:
+              skip_failure: bool, bundle: _Bundle, *, align: bool, predict_motion: bool) -> dict[int, _Transform]:
     """Estimate all sampling transforms before modifying any input pixels."""
     _check_compatible_list(frames)
     _check_bundle(reg, bundle)
+    initial = None
+    if predict_motion:
+        if (not progressive or not isinstance(reg, (SmallOffsetRegister, CrossCorrelationRegister))
+                or reg._limit is None):
+            raise ValueError('predict_motion requires progressive=True and a bounded translation search.')
+        initial = reg._initial
     n = len(frames)
     if not n:
         return {}
@@ -131,17 +196,8 @@ def _sequence(reg: _BaseRegister, frames: _t.Sequence[FrameData], ref_image: int
 
     correction = _maps.sip_map(reg._sip, center) if isinstance(reg, _SourceRegister) and reg._sip is not None else None
 
-    def measure(previous: int, current: int) -> _Transform:
-        if isinstance(reg, _SourceRegister):
-            for k in (previous, current):
-                if k not in catalogs:
-                    xy = reg._catalog(frames[k].data, frames[k].mask)
-                    catalogs[k] = xy if correction is None else correction(xy)
-            return reg._match(catalogs[previous], catalogs[current], center)
-        ref, mov = frames[previous], frames[current]
-        return reg.compute_transform(ref.data, mov.data, ref.mask, mov.mask)
-
-    models = _pairwise(frames, anchor, measure, progressive, skip_failure, align and not bundle)
+    measure = _measure_links(reg, frames, center, correction, catalogs)
+    models = _pairwise(frames, anchor, measure, progressive, skip_failure, align and not bundle, initial)
     if bundle and isinstance(reg, _SourceRegister) and len(models) > 1:
         models = _refine(reg, catalogs, models, anchor, center, bundle, skip_failure)
     if correction is not None:
@@ -171,7 +227,7 @@ def _refine(reg: _SourceRegister, catalogs: dict[int, _npt.NDArray], models: dic
 def compute_shift_list(frame_list: _t.Sequence[FrameData],
                        algorithm: _Algorithm = 'cross-correlation',
                        ref_image: int = 0, skip_failure: bool = False, window: _Window = None,
-                       progressive: bool = False, *, bundle_adjustment: _Bundle = False,
+                       progressive: bool = False, *, bundle_adjustment: _Bundle = False, predict_motion: bool = False,
                        **kwargs: _t.Any) -> list[list[float]]:
     """Compute the shift between a list of frames.
 
@@ -218,8 +274,12 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
         motions jointly. ``'shared'`` also fits a common detector
         polynomial for translation or similarity without an existing
         SIP. Joint fitting requires a stellar matcher and excludes
-        ``'euclidean'``. With ``skip_failure=True``, a failed joint solve
+        ``'euclidean'`` and ``'auto'``. With ``skip_failure=True``, a failed joint solve
         retains the initial pair fits.
+    predict_motion
+        With progressive small-offset or bounded cross-correlation, use
+        ``initial_offset`` per forward exposure, then predict each link
+        from recent successful motion. Default is False.
     **kwargs
         Options for `CrossCorrelationRegister`, `SourceMatchingRegister`,
         `AsterismRegister`, `SmallOffsetRegister` or `DelaunayRegister`
@@ -251,18 +311,19 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
     [[0.0, 0.0], [-3.0, 2.0]]
     """
     reg = _algorithm_check(algorithm, dict(kwargs, window=window))
-    models = _sequence(reg, frame_list, ref_image, progressive, skip_failure, bundle_adjustment, align=False)
+    models = _sequence(reg, frame_list, ref_image, progressive, skip_failure, bundle_adjustment, align=False,
+                       predict_motion=predict_motion)
     return [models[i].translation.tolist() if i in models else [np.nan, np.nan] for i in range(len(frame_list))]
 
 
 def _failed_frame(frame: FrameData, cval: float | _t.Literal['median', 'mean'], inplace: bool) -> FrameData:
     """Keep a failed exposure in its original list slot."""
     result = check_framedata(frame, copy=not inplace)
-    if cval == 'median':
-        cval = np.median(result.data)
-    elif cval == 'mean':
-        cval = np.mean(result.data)
-    result.data[:] = cval
+    invalid = resampling.invalid_pixels(result.data, result.mask)
+    fill = resampling.fill_value(result.data, invalid, cval)
+    result.data = np.full(result.shape, fill, dtype=np.result_type(result.dtype, np.float32))
+    if result.uncertainty is not None:
+        result.uncertainty = np.full(result.shape, np.nan)
     result.add_flags(PixelMaskFlags.MASKED | PixelMaskFlags.OUT_OF_BOUNDS, np.ones_like(result.data, dtype=bool))
     result.meta[_keywords['method']] = 'failed'
     for key in ('shift_x', 'shift_y', 'rotation'):
@@ -276,7 +337,9 @@ def register_framedata_list(frame_list: list[FrameData],
                             cval: float | _t.Literal['median', 'mean'] = 'median',
                             inplace: bool = False, skip_failure: bool = False,
                             window: _Window = None, *, progressive: bool = False,
-                            bundle_adjustment: _Bundle = False, **kwargs: _t.Any) -> list[FrameData]:
+                            bundle_adjustment: _Bundle = False, predict_motion: bool = False,
+                            interpolation: _Interpolation = 'cubic', conserve_flux: bool = True,
+                            **kwargs: _t.Any) -> list[FrameData]:
     """Resample exposures on the pixel grid of a reference frame.
 
     Parameters
@@ -301,7 +364,7 @@ def register_framedata_list(frame_list: list[FrameData],
         Rotation, scale and nonlinear terms are ignored when cropping.
     cval
         Fill value for the empty pixels in the transformed image. If 'mean' or
-        'median', the correspondent values will be computed from the image.
+        'median', use valid pixels in the full moving exposure.
         Default: 'median'
     skip_failure
         If True, failed images retain their list positions. Their data
@@ -328,8 +391,21 @@ def register_framedata_list(frame_list: list[FrameData],
         motions jointly. ``'shared'`` also fits a common detector
         polynomial for translation or similarity without an existing
         SIP. Joint fitting requires a stellar matcher and excludes
-        ``'euclidean'``. With ``skip_failure=True``, a failed joint solve
+        ``'euclidean'`` and ``'auto'``. With ``skip_failure=True``, a failed joint solve
         retains the initial pair fits.
+    predict_motion
+        With progressive small-offset or bounded cross-correlation, use
+        ``initial_offset`` per forward exposure, then predict each link
+        from recent successful motion. Default is False.
+    interpolation
+        ``nearest`` copies a sample, ``bilinear`` mixes four pixels,
+        ``cubic`` uses cubic convolution (default), ``lanczos3`` a
+        windowed sinc, ``adaptive`` a Gaussian matched to local scale
+        and ``overlap`` the areas of intersecting pixels.
+    conserve_flux
+        For counts per pixel (default True), integrate overlap areas or
+        scale interpolated values by local pixel area. Use False for
+        surface brightness. Only overlap integrates pixel footprints.
     **kwargs
         Options for `CrossCorrelationRegister`, `SourceMatchingRegister`,
         `AsterismRegister`, `SmallOffsetRegister` or `DelaunayRegister`
@@ -363,8 +439,10 @@ def register_framedata_list(frame_list: list[FrameData],
     >>> print(float(np.max(np.abs(aligned[1].data - reference))))
     0.0
     """
+    resampling.validate(interpolation, conserve_flux)
     reg = _algorithm_check(algorithm, dict(kwargs, window=window))
-    models = _sequence(reg, frame_list, ref_image, progressive, skip_failure, bundle_adjustment, align=True)
+    models = _sequence(reg, frame_list, ref_image, progressive, skip_failure, bundle_adjustment, align=True,
+                       predict_motion=predict_motion)
     if not models:
         return []
     identity = models[ref_image % len(frame_list)]
@@ -374,13 +452,8 @@ def register_framedata_list(frame_list: list[FrameData],
             reg_list.append(_failed_frame(frame, cval, inplace))
             continue
         try:
-            model = models[i]
-            if model is identity:
-                # The anchor needs no interpolation, even if it contains NaNs.
-                data, mask = frame.data.copy(), np.zeros(frame.shape, dtype=bool)
-            else:
-                data, mask = reg._resample(frame.data, frame.mask, model, cval)
-            result = reg._registered_frame(frame, data, mask, model, inplace)
+            model = None if models[i] is identity else models[i]
+            result = reg._registered_frame(frame, model, cval, inplace, interpolation, conserve_flux)
         except Exception as exc:
             if not skip_failure:
                 raise
