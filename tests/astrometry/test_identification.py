@@ -262,3 +262,12 @@ def test_reverse_competition_includes_later_batch_and_empty_apertures():
     assert result.status.tolist() == ['conflict', 'ambiguous', 'no_candidates', 'conflict']
     assert result.n_matched == 0
     assert_allclose(result.reference_probability[[0, 3]], result.reference_probability[0])
+
+
+@pytest.mark.parametrize('options, message', [
+    ({'obs_ra_deg': [[1]]}, 'one-dimensional'), ({'obs_dec_deg': [91.]}, 'Declinations'),
+    ({'ref_systematic_error': np.nan}, 'systematic'), ({'color_pivot': np.inf}, 'color'),
+    ({'zero_point_error': 1.}, 'explicit')])
+def test_invalid_identification_parameters(options, message):
+    with pytest.raises(ValueError, match=message):
+        identify_catalog_sources(**(field(1) | options))

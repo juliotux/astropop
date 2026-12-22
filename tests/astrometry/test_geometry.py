@@ -142,3 +142,65 @@ def test_pm_missing_epoch_is_reported():
     c = SkyCoord(ra=[10] * u.deg, dec=[20] * u.deg, pm_ra_cosdec=[100] * u.mas / u.yr, pm_dec=[0] * u.mas / u.yr)
     with pytest.raises(ValueError, match='obstime'):
         propagate_proper_motion(c, 'J2026')
+
+
+def test_center_units_and_epoch():
+    from astropop.astrometry.core.geometry import arcsec_to_chord, center_to_xyz
+
+    coord = SkyCoord(90, 0, unit='deg')
+    for center in (coord, '6h0m0s +0d0m0s', np.array([90, 0]), np.array([0, 4, 0])):
+        np.testing.assert_allclose(center_to_xyz(center), [0, 1, 0], atol=1e-14)
+    np.testing.assert_allclose(arcsec_to_chord(np.array([0, 648000])), [0, 2])
+    assert propagate_proper_motion(coord, 'J2020') is coord
+    with pytest.raises(ValueError, match='Unsupported unit'):
+        project_radec([90], [0], 90, 0, unit='hour')
+
+
+def test_reflected_rotation_and_degenerate_fits():
+    from astropop.astrometry.core.geometry import fit_transform
+
+    model = Transform2D(np.array([[0., -1, 5], [-1, 0, 6], [0, 0, 1]]), kind='affine')
+    np.testing.assert_allclose(model.apply([1., 2.]), [3., 5.])
+    assert model.rotation_deg == pytest.approx(90)
+    points = np.ones((4, 2))
+    for kind in ('similarity', 'affine', 'translation'):
+        with pytest.raises(ValueError, match='match'):
+            fit_transform(points, points[:-1], kind=kind)
+    with pytest.raises(ValueError, match='zero variance'):
+        fit_similarity(points, points)
+    with pytest.raises(ValueError, match='noncollinear'):
+        fit_affine(points, points)
+
+
+def test_sparse_fit_and_iteration_limit(monkeypatch):
+    from scipy import sparse
+    from astropop.astrometry.core import least_squares
+
+    # Cross the sparse SVD threshold without a large dense allocation.
+    matrix = sparse.eye(513, format='csr')
+    values = np.arange(513.)
+    np.testing.assert_allclose(least_squares.checked_lstsq(matrix, values)[:, 0], values, atol=1e-10)
+    monkeypatch.setattr(least_squares, 'lsmr', lambda *a, **kw: (np.zeros(2), 7))
+    with pytest.raises(ValueError, match='did not converge'):
+        least_squares.checked_lstsq(np.eye(2), [1, 2])
+
+
+def test_empty_basis_and_flat_peak():
+    from astropop.astrometry.core.fft import quadratic_peak
+    from astropop.astrometry.core.polynomial import design_matrix
+
+    assert quadratic_peak(1., 1., 1.) == 0.
+    assert design_matrix(np.zeros(3), np.ones(3), []).shape == (3, 0)
+
+
+def test_invalid_detector_parameters():
+    from astropop.astrometry.core.validation import image_shape, scale_bounds, vector
+
+    for value, message in [([1], 'shape'), ([1, np.nan], 'finite'), ([1, 0], 'positive')]:
+        with pytest.raises(ValueError, match=message):
+            vector(value, 2, 'sampling', positive=True)
+    with pytest.raises(ValueError, match='positive integers'):
+        image_shape((20, 0))
+    for bounds in [(2,), (2, 1)]:
+        with pytest.raises(ValueError, match='bounds'):
+            scale_bounds(bounds)

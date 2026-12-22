@@ -222,3 +222,62 @@ def test_default_tpv_export_uses_both_sip_axis_orders():
     points = np.random.default_rng(55).uniform(30, 994, (80, 2))
     xyz = radec_to_xyz(*wcs.all_pix2world(points[:, 0], points[:, 1], 0))
     assert compute_wcs_residuals(restored, points, xyz)[0] < 0.001
+
+
+def test_fit_constraints_and_auto_grid():
+    w = _make_true_wcs(120, -30, 1, 0, -1)
+    px = np.random.default_rng(15).uniform(50, 970, (30, 2))
+    sky = radec_to_xyz(*w.all_pix2world(px, 0).T)
+    for fit in (fit_tan_wcs, lambda xy, xyz: fit_sip_distortion(w, xy, xyz)):
+        with pytest.raises(ValueError, match='match'):
+            fit(px, sky[:-1])
+        with pytest.raises(ValueError, match='noncollinear|rank deficient'):
+            fit(np.column_stack((px[:, 0], px[:, 0])), sky)
+    with pytest.raises(ValueError, match='n_iter'):
+        fit_tan_wcs(px, sky, n_iter=0)
+    with pytest.raises(ValueError, match='nonzero'):
+        fit_tan_wcs(px, sky * 0)
+    with pytest.raises(ValueError, match='more than'):
+        fit_sip_distortion(w, px[:6], sky[:6])
+    # Two points constrain a similarity, even without a full affine fit.
+    pair = fit_tan_wcs(px[:2], sky[:2])
+    assert compute_wcs_residuals(pair, px[:2], sky[:2])[0] < .001
+    model = fit_sip_distortion(w, px, sky)
+    assert model.sip.ap is not None
+    tpv = sip_to_tpv(model)
+    restored = tpv_to_sip(tpv, (1024, 1024))
+    assert restored.sip.a_order == 2
+    assert compute_wcs_residuals(restored, px, sky)[0] < 1e-5
+    with pytest.raises(ValueError, match='integer'):
+        tpv_to_sip(tpv, (1024, 1024), order=1)
+    header = tpv.to_header()
+    header['PV1_18'] = 1e-6
+    with pytest.raises(ValueError, match='explicit'):
+        tpv_to_sip(WCS(header), (1024, 1024))
+    unchanged, f, r = tweak_wcs(w, px[:3], sky, (1024, 1024))
+    assert unchanged is w and not len(f) and not len(r)
+
+
+def test_clipping_preserves_minimum_constraints():
+    from astropop.astrometry.core.wcs.tan import _update_tan_inliers
+
+    for n in (4, 6):
+        # Every residual is far beyond the tight cut. Keep the previous
+        # solution if clipping would leave too few stars for a refit.
+        sky = np.tile([1., 0., 0.], (n, 1))
+        keep = np.ones(n, bool)
+        actual = _update_tan_inliers(np.ones((n, 2)), sky, sky[0], np.eye(2), keep, .01)
+        np.testing.assert_array_equal(actual, keep)
+
+
+def test_linear_wcs_validation():
+    from astropop.astrometry.core.wcs.utils import make_tan_wcs
+
+    with pytest.raises(ValueError, match='two-dimensional'):
+        linear_matrix(WCS(naxis=3))
+    singular = WCS(naxis=2)
+    singular.wcs.cd = np.ones((2, 2))
+    with pytest.raises(ValueError, match='singular'):
+        linear_matrix(singular)
+    with pytest.raises(ValueError, match='crval'):
+        make_tan_wcs((0, 0), [10], np.eye(2))

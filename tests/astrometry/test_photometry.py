@@ -192,3 +192,62 @@ def test_unknown_quality_flags_are_not_used_as_standards():
                             bootstrap_samples=0)
     assert result.n_standards == 15
     assert not result.inlier_mask[:5].any()
+
+
+def test_bad_calibration_inputs():
+    inst, ref, ie, re = field(n=8)
+    fit = fit_zero_point(inst, ref, ie, re, bootstrap_samples=0, systematic_error=.5)
+    with pytest.raises(ValueError, match='one-dimensional'):
+        fit_photometry(inst[:, None], ref, ie, re)
+    with pytest.raises(ValueError, match='shape'):
+        fit_photometry(inst, ref[:-1], ie, re)
+    with pytest.raises(ValueError, match='nonnegative'):
+        fit_zero_point(inst, ref, -ie, re)
+    with pytest.raises(ValueError, match='predictor terms'):
+        fit_zero_point(inst, ref, ie, re, predictors=inst)
+    with pytest.raises(ValueError, match='unique'):
+        fit_photometry(inst, ref, ie, re, predictors=inst, predictor_names=[])
+    with pytest.raises(ValueError, match='shape'):
+        fit.apply(inst, ie, predictors=ref[:-1])
+    with pytest.raises(ValueError, match='columns'):
+        fit.apply(inst, ie, predictors=ref)
+    for method in (fit.apply, fit.apply_flux, instrumental_magnitude):
+        with pytest.raises(ValueError, match='one-dimensional'):
+            method(inst[:, None], ie)
+    with pytest.warns(UserWarning, match='Large calibration errors'):
+        fit.apply_flux([100.], [1.])
+
+
+def test_invalid_predictor_covariance():
+    inst, ref, ie, re = field(n=8)
+    predictors = np.column_stack((ie, re))
+    fit = fit_photometry(inst, ref, ie, re, predictors=predictors, method='weighted', bootstrap_samples=0)
+    options = dict(predictors=predictors[:1])
+    for cov, reason in [([1], 'finite'), ([[[1, 1], [0, 1]]], 'symmetric'), ([[[1, 2], [2, 1]]], 'semidefinite')]:
+        with pytest.raises(ValueError, match=reason):
+            fit.apply([1], [.1], predictor_cov=cov, **options)
+    with pytest.raises(ValueError, match='magnitude_predictor_cov'):
+        fit.apply([1], [.1], magnitude_predictor_cov=[[1]], **options)
+
+
+def test_insufficient_bootstrap_and_rejection():
+    # Only one star constrains the slope. Resampling often loses it.
+    inst = np.arange(8.)
+    err = np.full(8, .01)
+    with pytest.raises(RuntimeError, match='bootstrap'):
+        fit_photometry(inst, inst + 10, err, err, predictors=inst == 0, method='weighted',
+                       fit_scatter=False, bootstrap_samples=20)
+    with pytest.raises(ValueError, match='survive'):
+        fit_zero_point(inst, 2 * inst, err, err, sigma_clip=.01)
+    with pytest.raises(RuntimeError, match='max_iter'):
+        fit_zero_point(inst, 2 * inst, err, err, max_iter=1, fit_scatter=False)
+
+
+@pytest.mark.parametrize('optimizer', ['least_squares', 'minimize_scalar'])
+def test_unconverged_calibration(monkeypatch, optimizer):
+    from scipy.optimize import OptimizeResult
+    from astropop.astrometry.photometry import calibration
+
+    monkeypatch.setattr(calibration, optimizer, lambda *a, **kw: OptimizeResult(success=False))
+    with pytest.raises(RuntimeError, match='did not converge'):
+        fit_zero_point(*field(n=8), bootstrap_samples=0)

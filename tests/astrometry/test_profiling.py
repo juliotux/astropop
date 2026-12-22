@@ -39,3 +39,42 @@ def test_failure_and_nested_profile_restore_context():
     assert outer.report()['counters'] == {'outer': 2}
     assert inner.report()['counters'] == {'inner': 1}
     assert inner.report()['phases']['failure']['failed'] == 1
+
+
+def test_profile_lifetime():
+    with pytest.raises(ValueError, match='sample_interval'):
+        PerformanceProfile(sample_interval=0)
+    with PerformanceProfile() as profile:
+        with pytest.raises(RuntimeError, match='Exit'):
+            profile.report()
+
+
+def test_sampled_rss_and_optional_dependency(monkeypatch):
+    import sys
+    from threading import Event
+    from types import SimpleNamespace
+
+    # Hold the first reading until the phase has begun. A real sampler
+    # runs concurrently, so a sleep cannot guarantee an in-phase sample.
+    ready, sampled = Event(), Event()
+
+    def memory_info():
+        ready.wait(timeout=5)
+        sampled.set()
+        return SimpleNamespace(rss=3 * 1024**2)
+
+    process = SimpleNamespace(memory_info=memory_info)
+    monkeypatch.setitem(sys.modules, 'psutil', SimpleNamespace(Process=lambda: process))
+    with PerformanceProfile(sample_interval=.001) as profile, profile.span('fit'):
+        ready.set()
+        assert sampled.wait(timeout=5)
+        # The sampler timestamps before reading RSS. Wait for a second
+        # reading so at least one timestamp falls inside the phase.
+        sampled.clear()
+        assert sampled.wait(timeout=5)
+    report = profile.report()
+    assert report['phases']['fit']['sampled_peak_rss_mib'] == report['sampled_peak_rss_mib'] == 3
+    monkeypatch.setitem(sys.modules, 'psutil', None)
+    with PerformanceProfile() as profile:
+        assert profiling_enabled()
+    assert profile.report()['sampled_peak_rss_mib'] is None

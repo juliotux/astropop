@@ -263,3 +263,53 @@ def test_empty_sources_catalog_preserves_photometric_query_schema():
     assert matched.query_table.colnames == ['name', 'flag']
     assert len(matched.query_table) == 2
     np.testing.assert_array_equal(matched.query_table['flag'], [0, 0])
+
+
+@pytest.mark.parametrize('options, message', [
+    ({'obs_ra_deg': [0, 1]}, 'obs_ra'), ({'ref_dec_deg': []}, 'ref_ra'),
+    ({'ref_dec_deg': [-91]}, 'Declination'), ({'pos_sigma_arcsec': 0}, 'pos_sigma'),
+    ({'max_mag_diff': -1}, 'max_mag_diff')])
+def test_invalid_match_parameters(options, message):
+    args = dict(obs_ra_deg=[0], obs_dec_deg=[0], ref_ra_deg=[0], ref_dec_deg=[0])
+    with pytest.raises(ValueError, match=message):
+        match_catalog_position_magnitude(**(args | options))
+
+
+def test_no_common_photometry():
+    result = match_catalog_position_magnitude([0, 1], [0, 0], [0, 1], [0, 0],
+                                              obs_mag=[10, np.nan], ref_mag=[np.nan, 11])
+    assert result.zp_offset == 0 and result.n_matched == 2
+    assert np.isnan(result.mag_diff).all()
+
+
+def test_band_selection_and_empty_catalogs():
+    from astropop.catalogs import SourcesCatalog
+    from astropop.astrometry.core.catalogs import extract_nominal_magnitudes, query_astropop_catalog
+    from astropop.astrometry.identification import identify_sources_catalog
+
+    args = dict(ids=['a'], ra=[1], dec=[2], unit='deg')
+    positions = SourcesCatalog(**args)
+    with pytest.raises(TypeError, match='catalog must'):
+        query_astropop_catalog((1., 2.), .1, catalog=1)
+    assert extract_nominal_magnitudes(positions) is None
+    with pytest.raises(ValueError, match='lacks photometry'):
+        match_sources_catalog(positions, [1], [2], 1., mag=[10])
+    phot = SourcesCatalog(**args, mag={'g': [10]})
+    with pytest.raises(ValueError, match='not available'):
+        match_sources_catalog(phot, [1], [2], 1., mag=[10], band='r')
+    with pytest.raises(ValueError, match='uncertainties'):
+        identify_sources_catalog(phot, [1], [2], mag=[10])
+    assert len(match_sources_catalog(phot, [], [], 1.)) == 0
+    _, details = match_sources_catalog(phot[:0], [1], [2], 1., mag=[10], return_details=True)
+    assert details.ref_indices.tolist() == [-1]
+
+
+def test_candidate_filters(monkeypatch):
+    from astropop.astrometry.core import catalog_match
+
+    # A broad spatial preselection must still enforce the angular cut.
+    monkeypatch.setattr(catalog_match.RadiusKDTree, 'query_ball_point', lambda *a, **kw: [[0]])
+    result = match_catalog_position_magnitude([1], [2], [1.1], [2])
+    assert result.n_matched == 0
+    edges = [(0, 0, 4., 1., 0.)]
+    assert catalog_match._solve_bipartite_components(edges, unmatched_cost=4.) == {}
