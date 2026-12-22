@@ -337,8 +337,6 @@ class TemplateWCSSolver(BaseAstrometrySolver):
         if initial_wcs is None:
             raise ValueError('TemplateWCSSolver requires an initial_wcs.')
         pts = points(image_xy, 'image_xy')
-        if pts.ndim != 2 or pts.shape[1] != 2:
-            raise ValueError('image_xy must have shape (N, 2).')
         if len(pts) < self.min_matches:
             raise ValueError(f'Need at least {self.min_matches} stars to solve.')
 

@@ -492,3 +492,204 @@ def test_quadhash_check_wcs_index_and_catalog():
     assert cat_chk.wcs.sip is not None
     with pytest.raises(RuntimeError):
         cat_solver.check_wcs(pts, (1024, 1024), wrong)
+
+
+def test_template_input_contract(monkeypatch):
+    from types import SimpleNamespace
+
+    xy = np.random.default_rng(76).uniform(20., 480., (20, 2))
+    shape = (512, 512)
+    wcs = TemplateWCSSolver.wcs_from_hint((10., 20.), shape, 1.)
+    sky = SkyCoord(wcs.all_pix2world(xy, 0), unit='deg')
+    with pytest.raises(ValueError, match='Supply both'):
+        TemplateWCSSolver(ref_ra_deg=[0])
+    with pytest.raises(ValueError, match='only one'):
+        TemplateWCSSolver(catalog='x', ref_skycoord=sky)
+    with pytest.raises(RuntimeError, match='No reference'):
+        TemplateWCSSolver().solve_field(xy, shape, initial_wcs=wcs)
+    for ra, dec, reason in [([[0]], [[0]], '1D'), ([0], [91], 'declination'), ([0], [0], 'finite reference')]:
+        with pytest.raises(ValueError, match=reason):
+            TemplateWCSSolver(ref_ra_deg=ra, ref_dec_deg=dec).solve_field(xy, shape, initial_wcs=wcs)
+    solver = TemplateWCSSolver(ref_skycoord=sky)
+    assert solver.check_wcs(xy, shape, wcs).n_matched == len(xy)
+    with pytest.raises(ValueError, match='celestial'):
+        solver.check_wcs(xy, shape, WCS(naxis=2))
+    with pytest.raises(ValueError, match='stars to verify'):
+        solver.check_wcs(xy[:2], shape, wcs)
+    with pytest.raises(ValueError, match='initial_wcs'):
+        solver.solve_field(xy, shape)
+    with pytest.raises(ValueError, match='shape'):
+        solver.solve_field(xy[:, 0], shape, initial_wcs=wcs)
+    with pytest.raises(ValueError, match='stars to solve'):
+        solver.solve_field(xy[:2], shape, initial_wcs=wcs)
+    other = TemplateWCSSolver.wcs_from_hint((15., 20.), shape, 1.)
+    with pytest.raises(RuntimeError, match='footprint'):
+        solver.solve_field(xy, shape, initial_wcs=other)
+    monkeypatch.setattr(solver.matcher, 'match', lambda *args: SimpleNamespace(n_matched=2))
+    with pytest.raises(RuntimeError, match='only 2 pairs'):
+        solver.solve_field(xy, shape, initial_wcs=wcs)
+
+
+@pytest.mark.parametrize('upper, expected', [(2., 1), (4., 2), (8., 3), (20., 4)])
+def test_scale_bands(upper, expected):
+    from astropop.astrometry.quadhash.index_builder import _plan_scale_bands
+
+    low, high, bands = _plan_scale_bands((1., upper), .5)
+    assert len(bands) == expected and bands[0][0] == low and bands[-1][1] == high
+    for left, right in zip(bands, bands[1:]):
+        assert left[1] < right[0] and left[1] == pytest.approx(right[0])
+
+
+def test_brightness_tiers_and_limits():
+    from astropop.astrometry.quadhash.index_builder import _plan_brightness_steps
+
+    cat = _make_mock_sources_catalog(10, 20, n_stars=60)
+    with pytest.raises(ValueError, match='only'):
+        build_index_from_sources(cat, scale_l_arcmin=1, scale_u_arcmin=20, max_stars=3)
+    assert _plan_brightness_steps(3, 10, [5], 4) == []
+    opts = dict(center=(10, 20), radius_deg=.5, catalog=cat, n_scales=1)
+    with pytest.raises(ValueError, match='dimquads'):
+        build_catalog_quads(**opts, dimquads=5)
+    with pytest.raises(ValueError, match='only'):
+        build_catalog_quads(**opts, max_mag=5)
+    with pytest.raises(ValueError, match='s_min'):
+        build_catalog_quads(**opts, scale_bounds_arcmin=(2, 1))
+    with pytest.raises(RuntimeError, match='0 quads'):
+        build_catalog_quads(**opts, scale_bounds_arcmin=(100, 200))
+    one = build_catalog_quads(**opts, band='G', brightness_steps=[], max_quads=8)
+    assert one.n_quads == 8
+    # The limit also applies to the concatenation of several cohorts.
+    tiers = list(iter_catalog_quad_steps(**opts, band=['G'], brightness_steps=[20], max_quads=60))
+    assert len(tiers) == 2
+    merged = build_catalog_quads(**opts, brightness_steps=[20], max_quads=60)
+    assert merged.n_quads == 60
+    np.testing.assert_array_equal(merged.quads, np.vstack([t.quads for t in tiers])[:60])
+
+
+def test_duplicate_tier():
+    from astropop.astrometry.quadhash.index_builder import _extract_step_quads
+
+    cat = _make_mock_sources_catalog(10., 20., n_stars=20).skycoord()
+    xyz = radec_to_xyz(cat.ra.deg, cat.dec.deg)
+    assert _extract_step_quads(xyz, len(xyz), [(0., .02)], 4, 10, 100, False) is None
+
+
+def test_index_loading_and_retirement(tmp_path):
+    from astropop.astrometry.quadhash import IndexStore
+
+    with pytest.raises(FileNotFoundError):
+        QuadHashSolver(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        QuadHashSolver.from_directory(tmp_path)
+    ra, dec = np.random.default_rng(2).uniform(-.1, .1, (2, 30))
+    idx = build_index(ra, dec, 1., 10., allsky=False)
+    path = _write_test_fits_index(idx, tmp_path / 'index-1.fits')
+    for source in (tmp_path, path, idx):
+        with QuadHashSolver(source) as solver:
+            assert len(solver.indexes) == 1
+            assert solver.indexes[0].n_quads == idx.n_quads
+    with pytest.raises(RuntimeError, match='closed'):
+        solver.add_index(idx)
+    with pytest.raises(RuntimeError, match='closed'), solver:
+        pytest.fail('Closed solver was reopened')
+    with pytest.raises(RuntimeError, match='closed'):
+        solver.check_wcs([], (128, 128), WCS(naxis=2))
+    with IndexStore(10_000_000) as store:
+        with pytest.raises(RuntimeError, match='No indexes'):
+            QuadHashSolver.from_directory(tmp_path, center_hint_deg=(180., 0.), index_store=store)
+        assert store.stats()['leases'] == 0
+
+
+def test_quadhash_missing_inputs(monkeypatch):
+    xy = np.eye(5, 2)
+    shape = (512, 512)
+    wcs = TemplateWCSSolver.wcs_from_hint((10., 20.), shape, 1.)
+    with pytest.raises(RuntimeError, match='No CatalogIndex'):
+        QuadHashSolver().check_wcs(xy, shape, wcs)
+    with pytest.raises(RuntimeError, match='No CatalogIndex'):
+        QuadHashSolver().solve_field(xy, shape)
+    solver = QuadHashSolver(catalog=_make_mock_sources_catalog(10., 20.))
+    for options, reason in [({'depths': []}, 'depths'), ({'parity': 'west'}, 'parity'),
+                            ({'fluxes': [1]}, 'fluxes'), ({}, 'requires center')]:
+        with pytest.raises(ValueError, match=reason):
+            solver.solve_field(xy, shape, **options)
+    with pytest.raises(ValueError, match='celestial'):
+        solver.check_wcs(xy, shape, WCS(naxis=2))
+    with pytest.raises(RuntimeError, match='zero valid'):
+        solver.check_wcs(xy, shape, wcs, max_mag=1.)
+    monkeypatch.setattr(wcs, 'all_pix2world', lambda *args: (np.nan, 0.))
+    with pytest.raises(ValueError, match='non-finite center'):
+        solver.check_wcs(xy, shape, wcs)
+
+
+@pytest.mark.parametrize('hint, expected', [(None, 1.), (1., .75 * np.hypot(512, 512) * 2 / 3600)])
+def test_quadhash_auto_radius(hint, expected):
+    cat = _make_mock_sources_catalog(10., 20.)
+    calls = []
+
+    def query(center, radius, **kwargs):
+        calls.append((center, radius))
+        return cat
+
+    solver = QuadHashSolver(catalog=query)
+    with pytest.raises(RuntimeError, match='failed to solve'):
+        solver.solve_field(np.eye(5, 2), (512, 512), center=(10., 20.), scale_hint_arcsec=hint)
+    assert calls == [((10., 20.), pytest.approx(expected))]
+
+
+def test_field_quad_selection():
+    from astropop.astrometry.core.profiling import PerformanceProfile
+
+    solver = QuadHashSolver()
+    xy = np.array([[0, 0], [80, 80], [10, 15], [20, 30]], dtype=float)
+    idx = CatalogIndex(np.eye(4, 3), np.arange(4)[None], np.ones((1, 4)), scale_l_rad=.01, scale_u_rad=.02)
+    cache = {}
+    for pts, diag, scale in [(xy[:3], 150., .0001), (xy, 150., 1.), (xy, 2., .01)]:
+        assert solver._get_field_quads(idx, pts, diag, scale, scale, None, cache) is None
+    with PerformanceProfile() as profile:
+        for _ in range(2):
+            result = solver._get_field_quads(idx, xy, 150., .0001, .0001, None, cache)
+            assert len(result[0]) == 1
+    assert profile.report()['counters']['quads.cache_hits'] == 1
+
+
+def test_quadhash_python_candidate_filters():
+    xy = np.array([[10., 10.], [90., 90.], [40., 30.], [60., 55.]])
+    scale = np.radians(1. / 3600)
+    xyz = gnomonic_deproject((xy - 50) * scale, radec_to_xyz(10, 20))
+    idx = CatalogIndex(xyz, np.arange(4)[None], np.ones((1, 4)))
+    solver = QuadHashSolver(idx, use_c=False)
+    common = dict(cq=idx, image_shape=(100, 100), crpix0=(50., 50.), s_lo_rad=scale / 2, s_hi_rad=scale * 2,
+                  cos_hint=.99, max_ref_verify=1)
+    # Reject a quad outside the sky cone, then limit the reference list
+    # to too few stars for verification or to no usable stars at all.
+    for center, limit in [(radec_to_xyz(190, -20), 4), (radec_to_xyz(10, 20), 1), (radec_to_xyz(10, 20), 0)]:
+        common['max_ref_verify'] = limit
+        result = solver._evaluate_quad_hypothesis(f_pts_q=xy, ab_px=np.linalg.norm(xy[0] - xy[1]),
+                                                  rq_stars=idx.quads[0], p_mode='normal', pts_all=xy,
+                                                  hint_xyz=center, **common)
+        assert result is None
+    # Never attempt to infer a scale from a coincident pair.
+    batch = solver._evaluate_parity_batch(pts_quad=xy, pts_all=xy, q_indices=np.array([[0, 0, 2, 3]]),
+                                          hits=[np.array([0])], batch_start=0, hint_xyz=None, p_mode='normal',
+                                          min_req_matches=4, deadline=None, best_cand=None, best_log_odds=-np.inf,
+                                          **common)
+    assert batch == (None, -np.inf, False)
+
+
+def test_quadhash_tweak_failure(monkeypatch):
+    from astropop.astrometry.quadhash import solver as module
+
+    def singular_fit(*args, **kwargs):
+        raise ValueError('singular')
+
+    xy = np.random.default_rng(7).uniform(10, 500, (30, 2))
+    shape = (512, 512)
+    wcs = TemplateWCSSolver.wcs_from_hint((10., 20.), shape, 1.)
+    ra, dec = wcs.all_pix2world(xy, 0).T
+    solver = QuadHashSolver(build_index(ra, dec, 1, 10))
+    monkeypatch.setattr(module, 'tweak_wcs', singular_fit)
+    # Verification can keep the supplied WCS when refinement fails.
+    assert solver.check_wcs(xy, shape, wcs).n_matched == len(xy)
+    with pytest.raises(ValueError, match='singular'):
+        solver.solve_field(xy, shape, scale_hint_arcsec=1.)

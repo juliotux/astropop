@@ -151,3 +151,36 @@ def test_quadhash_matcher_c_vs_python_parity():
     assert res_c.n_matched == res_py.n_matched == 28
     assert abs(res_c.rms_px - res_py.rms_px) < 1e-9
     np.testing.assert_allclose(res_c.transform.matrix, res_py.transform.matrix, atol=1e-9)
+
+
+def test_unusable_star_lists():
+    tiny = np.zeros((5, 2))
+    with pytest.raises(ValueError, match='Unknown matching'):
+        find_transform(tiny, tiny, method='unknown')
+    with pytest.raises(ValueError, match='dimquads'):
+        QuadHashMatcher(dimquads=5)
+    for matcher in (PairHistogramMatcher(), QuadHashMatcher()):
+        with pytest.raises(ValueError, match='points'):
+            matcher.match(tiny[:2], tiny)
+    with pytest.raises(RuntimeError, match='No valid quads'):
+        QuadHashMatcher().match(tiny, tiny)
+    rng = np.random.default_rng(57)
+    src, dst = rng.uniform(0, 900, (2, 8, 2))
+    with pytest.raises(RuntimeError, match='consensus'):
+        QuadHashMatcher(code_tol=1e-9).match(src, dst)
+    with pytest.raises(RuntimeError, match='All matching strategies failed'):
+        find_transform(src, dst, min_matches=8)
+
+
+def test_coincident_quad_backbone(monkeypatch):
+    from astropop.astrometry.matchers import quadhash_matcher
+
+    # A repeated catalog row cannot define a scale. Reject this candidate
+    # even if its code matches the other catalog exactly.
+    def repeated(*args, **kwargs):
+        return np.array([[0, 0, 2, 3]]), np.ones((1, 4))
+
+    monkeypatch.setattr(quadhash_matcher, 'extract_quads', repeated)
+    xy = np.arange(8.).reshape(4, 2)
+    with pytest.raises(RuntimeError, match='only 0 consensus'):
+        QuadHashMatcher(use_c=False).match(xy, xy)
