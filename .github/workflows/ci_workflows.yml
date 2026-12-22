@@ -96,10 +96,14 @@ jobs:
                             scikit-image scikit-learn \
                             sep astroquery
         pip install astroscrappy
-        pip install coveralls .[test]
+        pip install coveralls
     - name: Install astropop
       shell: bash -l {0}
-      run: pip install -U .[all]
+      # pytest imports the checkout. Build the extension alongside its Python
+      # wrappers so the coverage run exercises both native and fallback paths.
+      run: |
+        pip install -e '.[test,all]'
+        python -c "from astropop.astrometry import _core"
     - name: Print versions
       shell: bash -l {0}
       run: |
