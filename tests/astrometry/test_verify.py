@@ -91,3 +91,10 @@ def test_verifier_handles_conflicts_and_empty():
         empty_res = v.score(ref, np.empty((0, 2)), image_area=5e5)
         assert empty_res.n_matched == 0
         assert empty_res.log_odds == -np.inf
+
+
+def test_invalid_verification_thresholds():
+    with pytest.raises(ValueError, match='finite'):
+        BayesianVerifier(log_odds_threshold=np.inf)
+    with pytest.raises(ValueError, match='positive integer'):
+        BayesianVerifier().score(np.eye(2), np.eye(2), 100., n_ref_in_field=0)

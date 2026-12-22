@@ -256,3 +256,63 @@ print(json.dumps([hashlib.sha256(x.tobytes()).hexdigest() for x in (idx,codes,sk
                                 timeout=30)
         runs.append(json.loads(result.stdout))
     assert runs[0] == runs[1] == runs[2]
+
+
+def test_index_caps_and_queries():
+    empty = np.empty((0, 4))
+    for stars in (np.empty((0, 3)), np.array([[1., 0, 0], [-1., 0, 0]])):
+        idx = AstrometryNetIndex(stars, empty, empty)
+        assert idx.bounding_cap[1] == pytest.approx(np.pi)
+        assert idx.covers_region([0, 1, 0], .01)
+        assert idx.query_codes(np.zeros(4), .1) == [[]]
+    idx = AstrometryNetIndex(np.eye(4, 3), np.arange(4)[None], np.ones((1, 4)))
+    assert idx.query_codes(empty, .1) == []
+
+
+def test_directory_footprint_and_scale_filters(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        AstrometryNetIndex.from_directory(tmp_path)
+    rng = np.random.default_rng(5)
+    ra, dec = rng.uniform(-.1, .1, (2, 25))
+    index = build_index(ra, dec, 2., 12., allsky=False)
+    path = _write_test_fits_index(index, tmp_path / 'index-1.fits')
+    meta = read_index_metadata(path)
+    np.testing.assert_allclose([meta.scale_l_arcmin, meta.scale_u_arcmin, meta.scale_l_arcsec, meta.scale_u_arcsec],
+                               [2, 12, 120, 720])
+    for criteria in (dict(scale_bounds_arcmin=(20, 25)), dict(center_hint_deg=(180., 0.))):
+        with pytest.raises(RuntimeError, match='matched requested'):
+            AstrometryNetIndex.from_directory(tmp_path, **criteria)
+
+
+def test_unquantized_tree_and_optional_magnitudes():
+    from astropop.astrometry.quadhash.index import _decode_kdtree_table, _read_tagalong_magnitudes
+
+    data = np.array([[1., 2.], [3., 4.]], dtype='>f4')
+    header = fits.BinTableHDU()
+    header.header.update(KDT_NDIM=2, KDT_DATA='float')
+    tables = {'kdtree_header_codes': header, 'kdtree_data_codes': fits.ImageHDU(data)}
+    result = _decode_kdtree_table(tables, 'codes', len(data), '>')
+    np.testing.assert_array_equal(result, data)
+    assert result.dtype == np.float64 and not np.shares_memory(data, result)
+    for name in ('custom_mag', 'object_id'):
+        hdu = fits.BinTableHDU.from_columns([fits.Column(name=name, format='E', array=[12., 13.])])
+        values = _read_tagalong_magnitudes(hdu)
+        if name == 'custom_mag':
+            np.testing.assert_array_equal(values, [12., 13.])
+        else:
+            assert values is None
+
+
+def test_invalid_sky_index_limits():
+    from astropop.astrometry.quadhash.index_builder import _build_sky_quads_python
+
+    for ra, dec, lo, hi, options, reason in [
+            ([[0]], [1], 1, 5, {}, 'one-dimensional'), ([0], [91], 1, 5, {}, 'Declination'),
+            ([0], [1], 2, 1, {}, 'scale'), ([0], [1], 1, 5, {'dimquads': 2}, 'dimquads'),
+            ([0], [1], 1, 5, {'max_quads': -1}, 'nonnegative')]:
+        with pytest.raises(ValueError, match=reason):
+            build_index(ra, dec, lo, hi, **options)
+    # Antipodal stars cannot define a common tangent plane.
+    stars = np.vstack((np.eye(3), -np.eye(3)))
+    quads, _ = _build_sky_quads_python(stars, 1.99, 2., 4, 10, 10)
+    assert not len(quads)

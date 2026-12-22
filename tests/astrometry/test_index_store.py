@@ -183,3 +183,78 @@ def test_actual_scipy_storage_fits_conservative_bound():
         tree = RadiusKDTree(rng.random((n, 4)))
         added = (tree.node_bytes + tree._tree.indices.nbytes + tree._tree.mins.nbytes + tree._tree.maxes.nbytes)
         assert added <= tree.storage_bound(n, 4)
+
+
+def test_closed_store_and_released_trees(paths, monkeypatch, tmp_path):
+    with pytest.raises(ValueError, match='positive'):
+        IndexStore(0)
+    monkeypatch.setenv('ASTROPOP_ASTROMETRY_CACHE_DIR', str(tmp_path))
+    with IndexStore(10_000_000) as store:
+        with store.acquire(paths[0], cache=True) as idx:
+            assert idx.tree_cache_dir == tmp_path / 'kdtrees'
+        with pytest.raises(RuntimeError, match='lease open'):
+            _ = idx.star_tree
+    with pytest.raises(RuntimeError, match='no longer resident'):
+        _ = idx.code_tree
+    with pytest.raises(RuntimeError, match='closed'), store:
+        pytest.fail('Closed store was reopened')
+
+
+def test_index_changed_during_acquisition(paths, monkeypatch):
+    from astropop.astrometry.quadhash import store
+
+    version = iter([('before',), ('after',)])
+    monkeypatch.setattr(store, '_source', lambda path: next(version))
+    with IndexStore(10_000_000) as owner:
+        with pytest.raises(RuntimeError, match='changed'):
+            owner.acquire(paths[0])
+        assert owner.stats()['entries'] == 0
+
+
+@pytest.mark.parametrize('problem', ['schema', 'missing', 'layout', 'changed'])
+def test_invalid_decoded_cache(paths, tmp_path, monkeypatch, problem):
+    import hashlib
+    import json
+    from astropop.astrometry.quadhash import decoded_cache
+
+    path = paths[0]
+    idx = CatalogIndex.from_fits(path, cache=tmp_path)
+    manifest_path = next(tmp_path.rglob('manifest.json'))
+    manifest = json.loads(manifest_path.read_text())
+    if problem == 'schema':
+        manifest['schema'] = -1
+    elif problem == 'missing':
+        manifest['arrays']['codes'] = None
+    elif problem == 'layout':
+        file = manifest_path.with_name('codes.npy')
+        np.save(file, np.asfortranarray(idx.codes))
+        manifest['arrays']['codes']['sha256'] = hashlib.sha256(file.read_bytes()).hexdigest()
+    else:
+        version = iter([manifest['source'], []])
+        monkeypatch.setattr(decoded_cache, 'source_identity', lambda p: next(version))
+    manifest_path.write_text(json.dumps(manifest))
+    assert decoded_cache.load(path, tmp_path, idx.metadata) is None
+
+
+def test_cache_publication_failure(paths, tmp_path):
+    from astropop.astrometry.quadhash import decoded_cache
+
+    path = paths[0]
+    idx = CatalogIndex.from_fits(path)
+    decoded_cache.save(path, tmp_path, idx, [])
+    assert not (tmp_path / 'decoded-v1').exists()
+    # A file occupying the cache path must not prevent normal FITS reads.
+    loaded = CatalogIndex.from_fits(path, cache=paths[1])
+    np.testing.assert_array_equal(idx.codes, loaded.codes)
+    assert decoded_cache.overlaps(path, tmp_path, np.ones(3), .1)
+
+
+@pytest.mark.parametrize('center, radius', [([1., 0.], .1), ([1., 0., 0.], -1.), ([2., 0., 0.], .1)])
+def test_invalid_cached_footprint_cannot_exclude_index(paths, tmp_path, center, radius):
+    from astropop.astrometry.quadhash import decoded_cache
+
+    path = paths[0]
+    index = CatalogIndex.from_fits(path)
+    index._bounding_cap = (np.array(center), radius)
+    decoded_cache.save(path, tmp_path, index, decoded_cache.source_identity(path))
+    assert decoded_cache.overlaps(path, tmp_path, np.array([-1., 0., 0.]), .01)

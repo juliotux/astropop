@@ -206,3 +206,39 @@ def test_solver_cache_forwarding(tmp_path, monkeypatch):
             QuadHashSolver.from_directory(tmp_path, cache=tmp_path / 'trees')]:
         assert solver.indexes[0].tree_cache_dir == tmp_path / 'trees'
         assert solver.indexes[0].code_tree.query_ball_point([0.0, 0.0], 0.0) == [0]
+
+
+def test_tree_cache_missing_source_and_cleanup_failure(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    data = np.eye(3)
+    source = tmp_path / 'catalog'
+    tree = load_radius_tree(data, 'stars', source, tmp_path)
+    np.testing.assert_allclose(tree.query(data)[0], 0)
+    source.touch()
+
+    def denied(*args, **kwargs):
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'unlink', denied)
+        built = load_radius_tree(data, 'stars', source, tmp_path)
+    np.testing.assert_allclose(built.query(data)[0], 0)
+
+
+def test_numpy_hit_offsets(monkeypatch):
+    monkeypatch.setattr(backend, 'HAS_C_EXT', False)
+    assert backend.flatten_hit_pairs([[], []]).shape == (0, 2)
+    np.testing.assert_array_equal(backend.flatten_hit_pairs([[4, 9], [], [3]], 7), [[7, 4], [7, 9], [9, 3]])
+
+
+@pytest.mark.skipif(not backend.HAS_C_EXT, reason='Requires native scoring')
+def test_empty_hypothesis_batches():
+    xy, quads = np.eye(4, 2), np.arange(4, dtype=np.int32)[None]
+    common = dict(hits=[[]], allow_reflection=True, use_c=True, py_fallback=lambda: pytest.fail('Unexpected fallback'))
+    assert backend.score_quad_hypotheses_dispatch(src=xy, dst=xy, q_idx=quads, d_quads=quads, scale_bounds=(.9, 1.1),
+                                                  pixel_tol=1., min_matches=4, **common) == (True, None)
+    assert backend.evaluate_astrometry_hypotheses_dispatch(
+        pts_quad=xy, pts_all=xy, q_indices=quads, stars_xyz=np.eye(4, 3), r_quads=quads, ny=20, nx=20, crpix0=(10, 10),
+        s_lo_rad=1e-6, s_hi_rad=1e-5, pixel_error=1., distractor_frac=.1, max_match_sigma=3., log_odds_threshold=5.,
+        max_ref_verify=100, hint_xyz=None, cos_hint=-1., magnitudes=None, min_req_matches=4, **common) == (True, None)

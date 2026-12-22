@@ -146,3 +146,32 @@ print(json.dumps([len(idx),peak_kib*1024]))
     assert runs[0][0] == 64
     assert runs[1][0] > 100_000
     assert runs[0][1] + 16 * 1024**2 < runs[1][1]
+
+
+def test_canonical_vertex_permutation():
+    from astropop.astrometry.quadhash.asterisms import flip_quads_with_indices
+
+    # The unit diagonal makes detector positions equal to code coordinates.
+    code, swapped = compute_quad_code([0, 0], [1, 1], [[.6, .7], [.2, .3]])
+    assert not swapped
+    np.testing.assert_allclose(code, [.2, .3, .6, .7])
+    triangle, swapped = compute_quad_code([0, 0], [1, 1], [.8, .3])
+    assert swapped
+    np.testing.assert_allclose(triangle, [.2, .7])
+    ids, reflected = flip_quads_with_indices([[0, 1, 2]], triangle, dimquads=3)
+    np.testing.assert_array_equal(ids, [[1, 0, 2]])
+    np.testing.assert_allclose(reflected, [[.3, .8]])
+    pts = np.array([[0., 0.], [1., 1.], [.2, .3], [.6, .7]])
+    indices, codes = extract_quads(pts, circle_cut=False, use_c=False)
+    assert len(indices) == 1
+    np.testing.assert_allclose(codes[0], code)
+
+
+def test_invalid_quad_dimensions():
+    for dim, code in [(3, np.zeros(4)), (4, np.zeros(2)), (5, np.zeros(6))]:
+        with pytest.raises(ValueError, match='dimquads'):
+            flip_quad_codes(code, dimquads=dim)
+    with pytest.raises(ValueError, match='dimquads'):
+        extract_quads(np.eye(2), dimquads=2)
+    with pytest.raises(ValueError, match='diameter'):
+        extract_quads(np.eye(2), min_diam=10., max_diam=5.)
