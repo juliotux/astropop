@@ -1244,6 +1244,16 @@ class TestStellarGeometry:
         assert result.n_matches == 8
         assert result.n_inliers == 6
 
+    def test_sparse_auto(self):
+        # Three stars support translation but leave too few independent
+        # constraints for cross-validation of more complex models.
+        xy = self.stars[:3]
+        detector = self._detector([xy, xy + [2., -1.]])
+        reg = SourceMatchingRegister(transform='auto', detection_function=detector)
+        result = reg.estimate(*(f.data for f in self._frames(2)))
+        assert result.family == 'translation'
+        np.testing.assert_allclose(result.transform(xy), xy + [2., -1.])
+
     def test_degenerate_auto(self):
         # Collinear stars cannot constrain shear or polynomial distortion.
         xy = np.column_stack((np.arange(12)*10., np.zeros(12)))
