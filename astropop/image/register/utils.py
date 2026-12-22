@@ -19,17 +19,19 @@ from .asterism import AsterismRegister
 from .base import _BaseRegister, _keywords
 from .cross_correlation import CrossCorrelationRegister
 from .delaunay import DelaunayRegister
+from .small_offset import SmallOffsetRegister
 from .source_matching import SourceMatchingRegister
 from .sources import _SourceRegister
 from .transforms import Transform as _Transform
 
 
-_Algorithm = _t.Literal['cross-correlation', 'asterism-matching', 'source-matching', 'delaunay']
+_Algorithm = _t.Literal['cross-correlation', 'asterism-matching', 'source-matching', 'delaunay', 'small-offset']
 _ALGORITHMS: dict[_Algorithm, type[_BaseRegister]] = {
     'cross-correlation': CrossCorrelationRegister,
     'asterism-matching': AsterismRegister,
     'source-matching': SourceMatchingRegister,
     'delaunay': DelaunayRegister,
+    'small-offset': SmallOffsetRegister,
 }
 
 
@@ -183,8 +185,10 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
         (default). ``'source-matching'`` measures translation from stellar
         centroids. ``'asterism-matching'`` uses QuadHash to estimate rotation,
         uniform scale and translation. ``'delaunay'`` fits a similarity
-        from local triangles. Source matchers accept ``transform``,
-        ``order`` and ``distortion`` to change the fitted geometry.
+        from local triangles. ``'small-offset'`` finds the most one-to-one
+        matches near ``initial_offset`` and fits translation only. All
+        stellar matchers accept ``distortion``. The other stellar methods
+        also accept ``transform`` and ``order`` to change the fitted geometry.
     ref_image
         Reference image index to compute the registration.
         Default: 0
@@ -218,7 +222,8 @@ def compute_shift_list(frame_list: _t.Sequence[FrameData],
         retains the initial pair fits.
     **kwargs
         Options for `CrossCorrelationRegister`, `SourceMatchingRegister`,
-        `AsterismRegister` or `DelaunayRegister` according to ``algorithm``.
+        `AsterismRegister`, `SmallOffsetRegister` or `DelaunayRegister`
+        according to ``algorithm``.
 
     Returns
     -------
@@ -284,8 +289,10 @@ def register_framedata_list(frame_list: list[FrameData],
         (default). ``'source-matching'`` measures translation from stellar
         centroids. ``'asterism-matching'`` uses QuadHash to estimate rotation,
         uniform scale and translation. ``'delaunay'`` fits a similarity
-        from local triangles. Source matchers accept ``transform``,
-        ``order`` and ``distortion`` to change the fitted geometry.
+        from local triangles. ``'small-offset'`` finds the most one-to-one
+        matches near ``initial_offset`` and fits translation only. All
+        stellar matchers accept ``distortion``. The other stellar methods
+        also accept ``transform`` and ``order`` to change the fitted geometry.
     ref_image
         Reference image index to compute the registration.
         Default: 0
@@ -325,7 +332,8 @@ def register_framedata_list(frame_list: list[FrameData],
         retains the initial pair fits.
     **kwargs
         Options for `CrossCorrelationRegister`, `SourceMatchingRegister`,
-        `AsterismRegister` or `DelaunayRegister` according to ``algorithm``.
+        `AsterismRegister`, `SmallOffsetRegister` or `DelaunayRegister`
+        according to ``algorithm``.
 
     Returns
     -------

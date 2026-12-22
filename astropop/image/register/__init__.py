@@ -8,8 +8,9 @@ from .sources import _SourceRegister as _SourceRegister
 from .asterism import AsterismRegister
 from .cross_correlation import CrossCorrelationRegister
 from .delaunay import DelaunayRegister
+from .small_offset import SmallOffsetRegister
 from .source_matching import SourceMatchingRegister
 from .utils import compute_shift_list, register_framedata_list
 
 __all__ = ['CrossCorrelationRegister', 'AsterismRegister', 'SourceMatchingRegister',
-           'DelaunayRegister', 'register_framedata_list', 'compute_shift_list']
+           'DelaunayRegister', 'SmallOffsetRegister', 'register_framedata_list', 'compute_shift_list']

@@ -6,7 +6,7 @@ import warnings
 import pytest
 import numpy as np
 from astropop.image.register import AsterismRegister, DelaunayRegister, \
-                                    SourceMatchingRegister, \
+                                    SmallOffsetRegister, SourceMatchingRegister, \
                                     CrossCorrelationRegister, \
                                     register_framedata_list, \
                                     compute_shift_list
@@ -109,12 +109,13 @@ class Test_SourceMatchingRegister:
         pixels = gen_image((192, 128), *xy.T, flux, sky=100, rdnoise=1, sigma=1.5, skip_poisson=True)
         return np.random.default_rng(seed).poisson(pixels)
 
-    def test_fractional_drift(self):
+    @pytest.mark.parametrize('cls', [SourceMatchingRegister, SmallOffsetRegister])
+    def test_fractional_drift(self, cls):
         # The brightest star leaves the field. A different star is close
         # enough to pass the coarse search but has an inconsistent offset.
         reference = self._image(extra=[60, 91])
         moving = self._image(2.35, -1.75, seed=1, extra=[66, 89])
-        reg = SourceMatchingRegister()
+        reg = cls()
         aligned, mask, transform = reg.register_image(reference, moving)
         np.testing.assert_allclose(transform.translation, [2.35, -1.75], atol=0.03)
         np.testing.assert_array_equal(transform.params[:2, :2], np.eye(2))
@@ -123,7 +124,7 @@ class Test_SourceMatchingRegister:
         peak = np.unravel_index(aligned[69:80, 118:129].argmax(), (11, 11))
         assert peak == (5, 5)
 
-    @pytest.mark.parametrize('cls', [AsterismRegister, SourceMatchingRegister])
+    @pytest.mark.parametrize('cls', [AsterismRegister, SourceMatchingRegister, SmallOffsetRegister])
     def test_masked_bright_source(self, cls):
         reference = self._image(extra=[62, 96])
         moving = self._image(-3, 2, seed=1, extra=[62, 96])
@@ -959,3 +960,105 @@ class TestStellarGeometry:
             aligned = register_framedata_list(frames, progressive=True, cval=0)
         for frame in aligned:
             np.testing.assert_allclose(frame.data, image, atol=1e-8)
+
+    def test_small_offset_partial_overlap_and_flux_limit(self):
+        # Four common bright stars and two unmatched detections in each list.
+        # The more numerous faint stars follow a different translation.
+        ref = self.stars[:18]
+        mov = ref.copy()
+        mov[:12] += [4, 0]
+        mov[12:14] = [[1, 1], [180, 150]]
+        mov[14:] += [2.75, -1.25]
+        mov[14:] = mov[14:][::-1]
+        opts = dict(detection_function=self._detector([ref, mov], [8, 7]), window=self.window, match_radius=0.5)
+        frames = self._frames(2)
+        shifts = compute_shift_list(frames, 'small-offset', max_control_points=6, **opts)
+        np.testing.assert_allclose(shifts[1], [2.75, -1.25])
+        shifts = compute_shift_list(frames, 'small-offset', **opts)
+        np.testing.assert_allclose(shifts[1], [4, 0], atol=1e-10)
+
+    def test_small_offset_one_to_one(self):
+        # Both left stars prefer the same target. The second choice is
+        # required to beat a competing, perfectly aligned three-star group.
+        ref = np.array([[10., 10], [10.7, 10], [30, 30], [50, 50], [80, 80], [100, 100], [120, 120]])
+        mov = ref + [3., 0]
+        mov[0, 0], mov[1, 0] = 13.45, 14.25
+        mov[4:] -= [6, 0]
+        reg = SmallOffsetRegister(detection_function=self._detector([ref, mov]), match_radius=0.6)
+        model = reg.compute_transform(*(f.data for f in self._frames(2)))
+        np.testing.assert_allclose(model.translation, [3.25, 0])
+
+    def test_small_offset_equal_counts_prefer_tighter_fit(self):
+        ref = self.stars[:8]
+        mov = ref + [-3., 1]
+        mov[:4] += np.column_stack(([5.7, 6.1, 5.8, 6.4], np.zeros(4)))
+        reg = SmallOffsetRegister(detection_function=self._detector([ref, mov]))
+        model = reg.compute_transform(*(f.data for f in self._frames(2)))
+        np.testing.assert_allclose(model.translation, [-3, 1])
+
+    def test_small_offset_intersection(self):
+        # No single measured offset can match all three stars. The best
+        # bounded correction lies inside the overlap of their disks.
+        ref = self.stars[:3]
+        angles = np.arange(3) * 2*np.pi/3
+        mov = ref + [2., -3.] + 0.9*np.column_stack((np.cos(angles), np.sin(angles)))
+        shifts = compute_shift_list(self._frames(2), 'small-offset', detection_function=self._detector([ref, mov]))
+        np.testing.assert_allclose(shifts[1], [2, -3])
+
+    def test_small_offset_no_double_counting(self):
+        ref = np.array([[30., 40], [30.2, 40], [30.4, 40]])
+        mov = np.array([[31., 40], [90., 40], [60., 70]])
+        with pytest.raises(RuntimeError, match='distinct pairs'):
+            compute_shift_list(self._frames(2), 'small-offset', detection_function=self._detector([ref, mov]))
+
+    def test_small_offset_dual_beam(self):
+        # The wrong beam has more matches, but lies outside the prior.
+        ordinary = self.stars[:9]
+        extra = ordinary + [10, 42]
+        ref = np.vstack((ordinary, extra[:3]))
+        shift = np.array([15., -9.])
+        mov = np.vstack((ordinary[:3], extra)) + shift
+        opts = dict(detection_function=self._detector([ref, mov]), search_radius=3)
+        frames = self._frames(2)
+        with pytest.raises(RuntimeError, match='candidate pairs'):
+            compute_shift_list(frames, 'small-offset', **opts)
+        shifts = compute_shift_list(frames, 'small-offset', initial_offset=(14., -8.), **opts)
+        np.testing.assert_allclose(shifts[1], shift)
+        opts['search_radius'] = 55
+        shifts = compute_shift_list(frames, 'small-offset', **opts)
+        np.testing.assert_allclose(shifts[1], shift + [10, 42])
+
+    def test_small_offset_progressive(self):
+        frames = self._frames(4)
+        opts = dict(detection_function=self._detector([self.stars + [4*i, -i] for i in range(4)]),
+                    search_radius=5, skip_failure=True)
+        direct = compute_shift_list(frames, 'small-offset', **opts)
+        assert np.isnan(direct[-1]).all()
+        aligned = register_framedata_list(frames, 'small-offset', progressive=True, **opts)
+        assert aligned[-1].meta['astropop registration'] == 'small-offset'
+        assert aligned[-1].meta['astropop registration_shift_x'] == pytest.approx(12)
+        assert aligned[-1].meta['astropop registration_shift_y'] == pytest.approx(-3)
+
+    @pytest.mark.parametrize('options', [dict(initial_offset=(np.nan, 0)), dict(initial_offset=(1,)),
+                                         dict(search_radius=-1), dict(match_radius=0), dict(transform='affine')])
+    def test_small_offset_invalid_options(self, options):
+        with pytest.raises(ValueError):
+            SmallOffsetRegister(**options)
+
+    @pytest.mark.parametrize('offsets,expected', [([1, 1, 1, -0.8], 0.2), ([1.3, 1.3, 1.3], 1.0)])
+    def test_small_offset_constrained_mean(self, offsets, expected):
+        # A free mean would drop a star or leave the allowed search disk.
+        ref = self.stars[:len(offsets)]
+        mov = ref + np.column_stack((offsets, np.zeros(len(offsets))))
+        shifts = compute_shift_list(self._frames(2), 'small-offset', search_radius=1,
+                                    detection_function=self._detector([ref, mov]))
+        np.testing.assert_allclose(shifts[1], [expected, 0], atol=1e-10)
+
+    def test_small_offset_two_active_constraints(self):
+        # The two bottom pairs limit y to sqrt(1 - 0.8**2) = 0.6 at x=0.
+        # The unconstrained mean at y=0.775 would lose both of them.
+        ref = self.stars[:4]
+        mov = ref + [[-0.8, 0], [0.8, 0], [0, 1.55], [0, 1.55]]
+        shifts = compute_shift_list(self._frames(2), 'small-offset', match_radius=1,
+                                    detection_function=self._detector([ref, mov]))
+        np.testing.assert_allclose(shifts[1], [0, 0.6], atol=1e-10)
