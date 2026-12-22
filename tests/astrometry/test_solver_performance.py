@@ -72,7 +72,9 @@ def test_source_change_invalidates_cache(tmp_path):
     cache = tmp_path / 'cache'
     first = CatalogIndex.from_fits(path, cache=cache)
     stat = path.stat()
-    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
+    # A one-nanosecond change can round back to the original time on NTFS.
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+    assert path.stat().st_mtime_ns != stat.st_mtime_ns
     second = CatalogIndex.from_fits(path, cache=cache)
     np.testing.assert_array_equal(first.stars_xyz, second.stars_xyz)
     assert len(list((cache / 'decoded-v1').glob('*'))) == 2
