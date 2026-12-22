@@ -199,3 +199,50 @@ def test_logpolar_solver_from_astropop_catalog():
     bad_wcs.wcs.cd = w_true.wcs.cd
     with pytest.raises(RuntimeError):
         solver.check_wcs(xy_single, (1024, 1024), bad_wcs, center=(ra0, dec0), radius_deg=0.4, obstime=obs_time)
+
+
+def test_unconstrained_plate_errors():
+    from astropop.astrometry.logpolar.uncertainty import plate_errors, select_order
+
+    center = np.array([1., 0., 0.])
+    assert select_order([], 3) == 1
+    for n in (3, 10):
+        row = (0, np.ones((n, 6)), np.zeros((n, 2)), np.ones(n))
+        assert select_order([row], 2) == 1
+    for shared in (None, (np.zeros((1, 2)), np.eye(2)[None], np.zeros(3), np.zeros(3))):
+        for count in (0, 1, 400):
+            assert plate_errors([None] * count, np.ones(count, bool), 1, center, [], [], 1., 1., shared) == {}
+    # Too few constraints, a missing column and degenerate columns.
+    for design in (np.eye(2, 3), np.diag([1., 1., 0.]), np.ones((4, 3))):
+        row = (0, design, np.zeros((len(design), 2)), np.ones(len(design)))
+        assert plate_errors([None], np.ones(1, bool), 1, center, [row], [], 1., 1.) == {}
+
+
+def test_weakly_anchored_components():
+    from astropop.astrometry.logpolar.bundle import mad_clip_weights, solve_independent_step
+
+    weights = np.ones(6)
+    np.testing.assert_array_equal(mad_clip_weights(np.ones(6), weights, .1), weights)
+    # Links constrain relative offsets but a single common anchor cannot
+    # determine the absolute scale and orientation.
+    tie = (0, 1, np.eye(3), np.eye(3), np.ones(3))
+    anchor = (0, np.eye(3)[:1], np.ones((1, 2)), np.ones(1))
+    result = solve_independent_step(2, 3, [anchor], [tie], 1., 1.)
+    assert np.isnan(result).all()
+
+
+def test_shared_plate_missing_constraints():
+    from astropop.astrometry.core.polynomial import monomial_exponents
+    from astropop.astrometry.logpolar.bundle import solve_shared_step
+    from astropop.astrometry.logpolar.uncertainty import plate_errors
+
+    # Three noncollinear points constrain an affine pose, but leave
+    # quadratic distortion unidentifiable.
+    xy = np.array([[0., 0.], [1., 0.], [0., 1.]])
+    high = np.column_stack((xy**2, xy[:, 0] * xy[:, 1]))
+    ext = [(0, xy, xy, high, xy, np.ones(3)), (0, xy[:0], xy[:0], high[:0], xy[:0], np.empty(0))]
+    links = [(0, 0, xy[:0], xy[:0], high[:0], high[:0], np.empty(0))]
+    t, cd, cf, cg = solve_shared_step(1, monomial_exponents(2), ext, links, 1., 1.)
+    assert np.isnan(t).all() and np.isnan(cd).all()
+    shared = (np.zeros((1, 2)), np.eye(2)[None], cf, cg)
+    assert not plate_errors([None], np.ones(1, bool), 2, np.array([1., 0., 0.]), ext, links, 1., 1., shared)
