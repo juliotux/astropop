@@ -148,9 +148,18 @@ def test_source_version_changes_and_failed_loads(paths, monkeypatch):
             pass
 
 
-def test_concurrent_acquire_and_lazy_trees_build_once(paths):
+def test_concurrent_acquire_and_lazy_trees_build_once(paths, monkeypatch):
     with IndexStore(1_000_000) as store:
-        barrier = threading.Barrier(8)
+        barrier = threading.Barrier(8, timeout=10)
+        build = store._tree
+
+        def concurrent_tree(entry, kind):
+            # All workers must see the unbuilt tree before any one of them
+            # takes the store lock. The others must reuse the first result.
+            barrier.wait()
+            return build(entry, kind)
+
+        monkeypatch.setattr(store, '_tree', concurrent_tree)
 
         def worker(_):
             barrier.wait()
