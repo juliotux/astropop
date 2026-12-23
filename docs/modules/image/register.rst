@@ -674,12 +674,12 @@ zero stellar counts and no stellar residuals, coverage or shift errors.
 For stellar matching, Astropop finds the densest group of alternative
 offsets beyond twice the matching radius and divides its mutual match
 count by the inlier count. This diagnostic also checks alternatives
-outside a pointing prior. For correlation it compares the strongest
-positive score outside a five-by-five neighborhood to the main peak
-within the searched region. Values near one indicate competition.
+outside a pointing prior.
+:meth:`~astropop.image.register.CrossCorrelationRegister.estimate`
+divides the strongest positive correlation outside a five-by-five
+neighborhood of the main peak by the peak correlation. Both peaks must
+lie within the search region. Values near one indicate competition.
 This ratio cannot establish which beam was followed.
-
-.. automethod:: astropop.image.register.CrossCorrelationRegister.estimate
 
 .. automethod:: astropop.image.register.SourceMatchingRegister.estimate
 
